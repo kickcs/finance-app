@@ -13,6 +13,7 @@ import CompactTransactions from './compact/CompactTransactions.vue';
 import CompactDebts from './compact/CompactDebts.vue';
 import CompactSubscriptions from './compact/CompactSubscriptions.vue';
 import CompactSettingsLink from './compact/CompactSettingsLink.vue';
+import PortfolioInvite from '@/widgets/portfolio-widget/ui/PortfolioInvite.vue';
 
 // Виджет нужен только владельцам криптовалюты — его чанк грузится, когда он показан.
 const PortfolioWidget = defineAsyncComponent(
@@ -29,9 +30,11 @@ const {
   onRefresh,
   scrollContainerRef,
   hasCrypto,
+  showPortfolioInvite,
   userId,
   isHidden,
   nav,
+  dismissPortfolioInvite,
 } = useDashboardContext();
 
 function isVisible(id: WidgetId): boolean {
@@ -75,6 +78,13 @@ const hasConfiguredQuickActions = computed(() => quickActionSlots.value.some(Boo
           :user-id="userId"
           :hidden="isHidden"
           @open="nav.toPortfolio"
+        />
+
+        <PortfolioInvite
+          v-else-if="widgetId === 'portfolio' && showPortfolioInvite && isVisible('portfolio')"
+          data-testid="widget-portfolio-invite"
+          @open="nav.toPortfolio"
+          @dismiss="dismissPortfolioInvite"
         />
 
         <CompactTopExpenses v-else-if="widgetId === 'top_expenses' && isVisible('top_expenses')" />

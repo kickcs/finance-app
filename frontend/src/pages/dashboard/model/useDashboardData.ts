@@ -19,7 +19,7 @@ const MIN_DAYS_FOR_SPENDING_METRICS = 7;
 
 export function useDashboardData() {
   const { user, userId } = useCurrentUser();
-  const { profile } = useProfile(userId);
+  const { profile, updateDashboardSettings } = useProfile(userId);
   const currency = computed(() => profile.value?.currency ?? DEFAULT_CURRENCY);
 
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
@@ -86,6 +86,18 @@ export function useDashboardData() {
     () => new Set(dashboardSettings.value?.hidden_widgets ?? []),
   );
 
+  function setWidgetHidden(id: WidgetId, hidden: boolean) {
+    const settings = dashboardSettings.value;
+    const next = new Set(settings?.hidden_widgets ?? []);
+    if (hidden) next.add(id);
+    else next.delete(id);
+    return updateDashboardSettings({
+      widget_order: settings?.widget_order ?? DEFAULT_WIDGET_ORDER,
+      hidden_widgets: [...next],
+      hidden_account_ids: settings?.hidden_account_ids ?? [],
+    });
+  }
+
   const hiddenAccountIds = computed<Set<string>>(
     () => new Set(dashboardSettings.value?.hidden_account_ids ?? []),
   );
@@ -106,6 +118,11 @@ export function useDashboardData() {
     convert,
     isLoading: valuationLoading,
   } = useBalanceValuation(userId, currency, hasCrypto);
+  // Без крипты на месте виджета — приглашение. Пустой список (загрузка, ошибка, офлайн) ещё не значит
+  // «крипты нет»: владелец увидел бы приглашение и крестиком спрятал бы свой виджет.
+  const showPortfolioInvite = computed(
+    () => !accountsLoading.value && accounts.value.length > 0 && !hasCrypto.value,
+  );
 
   const balanceSummary = computed(() => valueOf(visibleBalances.value));
   const totalBalance = computed(() => balanceSummary.value.total);
@@ -158,6 +175,7 @@ export function useDashboardData() {
     visibleAccounts,
     hiddenAccountCount,
     hasCrypto,
+    showPortfolioInvite,
     debts,
     expenseCategories,
     allCategories,
@@ -177,6 +195,7 @@ export function useDashboardData() {
     balanceLoading,
     widgetOrder,
     hiddenWidgets,
+    setWidgetHidden,
     budget,
     budgetLoading,
     budgetSaving,

@@ -29,6 +29,8 @@ export interface DashboardContext {
   hiddenAccountCount: ComputedRef<number>;
   /** Криптовалюта есть хотя бы на одном счёте, в том числе скрытом. */
   hasCrypto: ComputedRef<boolean>;
+  /** Крипты нет — на месте виджета «Портфель» показывается приглашение. */
+  showPortfolioInvite: ComputedRef<boolean>;
   /** Стоимость криптосчёта в валюте пользователя; `null` — крипты нет или курс известен не у всей. */
   accountValue: (account: AccountWithBalances) => number | null;
   recentTransactions: Ref<Transaction[]>;
@@ -90,6 +92,7 @@ export interface DashboardContext {
   handleQuickActionClick: (action: QuickAction | null) => void;
   handleQuickActionLongPress: (action: QuickAction | null) => void;
   dismissQuickActionsHint: () => void;
+  dismissPortfolioInvite: () => void;
 }
 
 const DASHBOARD_CONTEXT_KEY: InjectionKey<DashboardContext> = Symbol('DashboardContext');

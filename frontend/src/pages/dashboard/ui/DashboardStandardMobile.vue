@@ -9,6 +9,7 @@ import { BudgetSection } from '@/widgets/budget-section';
 import DashboardQuickActions from './DashboardQuickActions.vue';
 import DashboardActivityColumn from './DashboardActivityColumn.vue';
 import DashboardTopExpenses from './DashboardTopExpenses.vue';
+import PortfolioInvite from '@/widgets/portfolio-widget/ui/PortfolioInvite.vue';
 import { useDashboardContext } from '../model/dashboardContext';
 import { useStaggerAnimation } from '../model/useStaggerAnimation';
 
@@ -30,6 +31,7 @@ const {
   visibleAccounts,
   hiddenAccountCount,
   hasCrypto,
+  showPortfolioInvite,
   accountValue,
   userId,
   recentTransactions,
@@ -50,6 +52,7 @@ const {
   openBudgetSheet,
   openFinancialPeriodModal,
   openDashboardSettings,
+  dismissPortfolioInvite,
 } = useDashboardContext();
 
 const { staggerClass } = useStaggerAnimation();
@@ -114,6 +117,14 @@ const firstActivityWidgetId = computed(() =>
           :class="staggerClass('delay-300')"
         >
           <PortfolioWidget :user-id="userId" :hidden="isHidden" @open="nav.toPortfolio" />
+        </section>
+
+        <section
+          v-if="widgetId === 'portfolio' && showPortfolioInvite && !hiddenWidgets.has('portfolio')"
+          data-testid="widget-portfolio-invite"
+          :class="staggerClass('delay-300')"
+        >
+          <PortfolioInvite @open="nav.toPortfolio" @dismiss="dismissPortfolioInvite" />
         </section>
 
         <section
