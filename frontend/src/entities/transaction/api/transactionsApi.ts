@@ -229,6 +229,8 @@ interface TransactionResponse {
   hasDebtReturns: boolean;
   paymentGroupId: string | null;
   settlementId: string | null;
+  /** Снимок в USD; только у операций с криптовалютой. */
+  usdValue?: number | null;
   paymentSibling: { id: string; accountId: string; amount: number } | null;
   /** Отсутствует в ответах до массовой правки. */
   bulkLocked?: boolean;
@@ -265,6 +267,7 @@ function transformTransaction(tx: TransactionResponse): Transaction {
     has_debt_returns: tx.hasDebtReturns,
     payment_group_id: tx.paymentGroupId ?? null,
     settlement_id: tx.settlementId ?? null,
+    usd_value: tx.usdValue ?? null,
     payment_sibling: tx.paymentSibling
       ? {
           id: tx.paymentSibling.id,

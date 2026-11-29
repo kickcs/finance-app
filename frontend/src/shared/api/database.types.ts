@@ -219,6 +219,8 @@ export type Database = {
           payment_group_id: string | null;
           /** Общий id записей одного расчёта по долгу; `null` у записей вне расчёта. */
           settlement_id: string | null;
+          /** Стоимость в USD на момент записи; только у операций с криптовалютой (ADR 0003). */
+          usd_value: number | null;
           /** Вторая часть группы; `null`, если операция оплачена с одного счёта. */
           payment_sibling: { id: string; account_id: string; amount: number } | null;
           /** Строка вне массовой правки; у строк, созданных на клиенте до ответа, поля нет. */

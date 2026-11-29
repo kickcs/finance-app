@@ -22,6 +22,7 @@ const transfer = (description: string | null): Transaction => ({
   to_currency: 'UZS',
   payment_group_id: null,
   settlement_id: null,
+  usd_value: null,
   payment_sibling: null,
   returned_amount: 0,
   net_amount: 50000,

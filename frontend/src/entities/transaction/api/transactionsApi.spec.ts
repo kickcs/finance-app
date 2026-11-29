@@ -43,6 +43,30 @@ describe('transactionsApi: settlement_id', () => {
   });
 });
 
+describe('transactionsApi: usd_value', () => {
+  afterEach(() => {
+    server.resetHandlers();
+  });
+
+  it('переносит снимок usdValue ответа в usd_value', async () => {
+    server.use(
+      http.get('*/api/transactions/:id', () =>
+        HttpResponse.json({ ...mockTransactionResponse, usdValue: 95.5 }),
+      ),
+    );
+
+    expect((await transactionsApi.getById('tx-1')).usd_value).toBe(95.5);
+  });
+
+  it('ответ без снимка даёт null, а не undefined', async () => {
+    server.use(
+      http.get('*/api/transactions/:id', () => HttpResponse.json(mockTransactionResponse)),
+    );
+
+    expect((await transactionsApi.getById('tx-1')).usd_value).toBeNull();
+  });
+});
+
 describe('transactionsApi: bulk_locked', () => {
   afterEach(() => {
     server.resetHandlers();
