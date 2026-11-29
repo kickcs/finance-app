@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { nextTick, defineComponent, ref } from 'vue';
+import { http, HttpResponse } from 'msw';
 import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import AccountForm from './ui/AccountForm.vue';
@@ -287,6 +288,117 @@ describe('AccountForm', () => {
       await flushPromises();
       expect(currentWrapper.find('[data-testid="currency-select-0"]').exists()).toBe(true);
       expect(currentWrapper.find('[data-testid="currency-select-1"]').exists()).toBe(true);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Crypto from the catalog
+  // -----------------------------------------------------------------------
+  describe('криптовалюта из каталога', () => {
+    const bitcoin = {
+      id: 'bitcoin',
+      code: 'CG:BITCOIN',
+      symbol: 'BTC',
+      name: 'Bitcoin',
+      iconUrl: '/crypto/icons/bitcoin',
+    };
+
+    it('поиск находит монету, выбор добавляет баланс с её ключом', async () => {
+      const searched: string[] = [];
+      const added: unknown[] = [];
+      server.use(
+        http.get('*/api/crypto/catalog/search', ({ request }) => {
+          searched.push(new URL(request.url).searchParams.get('q') ?? '');
+          return HttpResponse.json([
+            bitcoin,
+            {
+              ...bitcoin,
+              id: 'bitcoin-cash',
+              code: 'CG:BITCOIN-CASH',
+              symbol: 'BCH',
+              name: 'Bitcoin Cash',
+            },
+          ]);
+        }),
+        http.post('*/api/crypto/currencies', async ({ request }) => {
+          added.push(await request.json());
+          return HttpResponse.json({
+            ...bitcoin,
+            isStablecoin: false,
+            usdRate: 100_000,
+            usdChange24h: 1.2,
+            rateUpdatedAt: '2026-11-29T10:00:00.000Z',
+          });
+        }),
+      );
+      currentWrapper = renderForm(makeFormData());
+      await flushPromises();
+
+      await currentWrapper.find('[data-testid="add-currency-btn"]').trigger('click');
+      await currentWrapper.find('[data-testid="currency-search"] input').setValue('bit');
+
+      await vi.waitFor(async () => {
+        await flushPromises();
+        expect(currentWrapper!.find('[data-testid="pick-crypto-bitcoin"]').exists()).toBe(true);
+      });
+      expect(searched).toEqual(['bit']);
+      expect(currentWrapper.find('[data-testid="pick-crypto-bitcoin"]').text()).toContain('BTC');
+      expect(currentWrapper.find('[data-testid="pick-crypto-bitcoin-cash"]').text()).toContain(
+        'Bitcoin Cash',
+      );
+
+      await currentWrapper.find('[data-testid="pick-crypto-bitcoin"]').trigger('click');
+      await vi.waitFor(async () => {
+        await flushPromises();
+        expect(currentWrapper!.findComponent(AccountForm).emitted('addCurrency')).toEqual([
+          ['CG:BITCOIN'],
+        ]);
+      });
+      expect(added).toEqual([{ id: 'bitcoin' }]);
+    });
+
+    it('поиск по фиату фильтрует чипы валют', async () => {
+      currentWrapper = renderForm(makeFormData());
+      await flushPromises();
+
+      await currentWrapper.find('[data-testid="add-currency-btn"]').trigger('click');
+      await currentWrapper.find('[data-testid="currency-search"] input').setValue('rub');
+
+      expect(currentWrapper.find('[data-testid="pick-currency-RUB"]').exists()).toBe(true);
+      expect(currentWrapper.find('[data-testid="pick-currency-USD"]').exists()).toBe(false);
+    });
+
+    it('баланс в криптовалюте показан тикером и принимает 8 знаков', async () => {
+      server.use(
+        http.get('*/api/crypto/currencies', () =>
+          HttpResponse.json([
+            {
+              ...bitcoin,
+              isStablecoin: false,
+              usdRate: 100_000,
+              usdChange24h: null,
+              rateUpdatedAt: null,
+            },
+          ]),
+        ),
+      );
+      currentWrapper = renderForm(
+        makeFormData({
+          balances: [
+            { currency: 'UZS', balance: 0 },
+            { currency: 'CG:BITCOIN', balance: 0 },
+          ],
+        }),
+      );
+      await vi.waitFor(async () => {
+        await flushPromises();
+        expect(currentWrapper!.find('[data-testid="balance-item-1"]').text()).toContain('BTC');
+      });
+
+      const input = currentWrapper.find('[data-testid="balance-item-1"] input');
+      await input.setValue('0.12345678');
+      const emitted = currentWrapper.findComponent(AccountForm).emitted('updateBalance');
+      expect(emitted?.at(-1)).toEqual([1, 0.12345678]);
     });
   });
 

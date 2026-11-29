@@ -3,6 +3,7 @@ import { accountHandlers } from './handlers/accounts';
 import { analyticsHandlers } from './handlers/analytics';
 import { budgetHandlers } from './handlers/budgets';
 import { categoryHandlers } from './handlers/categories';
+import { cryptoHandlers } from './handlers/crypto';
 import { debtHandlers } from './handlers/debts';
 import { exchangeRateHandlers } from './handlers/exchange-rates';
 import { peopleHandlers } from './handlers/people';
@@ -16,6 +17,7 @@ export const handlers: RequestHandler[] = [
   ...analyticsHandlers,
   ...budgetHandlers,
   ...categoryHandlers,
+  ...cryptoHandlers,
   ...debtHandlers,
   ...exchangeRateHandlers,
   ...peopleHandlers,

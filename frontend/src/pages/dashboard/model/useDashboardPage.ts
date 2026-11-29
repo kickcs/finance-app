@@ -174,6 +174,7 @@ export function useDashboardPage() {
 
   provideDashboardContext({
     totalBalance: data.totalBalance,
+    totalBalanceNote: data.totalBalanceNote,
     currency: data.currency,
     avgDailyExpense: data.avgDailyExpense,
     safeDailyLimit: data.safeDailyLimit,

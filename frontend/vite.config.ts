@@ -55,6 +55,18 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^(?!\/?api\/).*/],
         runtimeCaching: [
           {
+            // Иконки криптовалют не меняются: CacheFirst держит их офлайн. Правило стоит раньше
+            // api-cache — тот NetworkFirst и живёт 5 минут. Статус 0 — `<img>` с другого origin в dev.
+            urlPattern: ({ request, url }) =>
+              request.method === 'GET' && /\/api\/crypto\/icons\//.test(url.pathname),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'crypto-icons',
+              expiration: { maxEntries: 150, maxAgeSeconds: 30 * 24 * 60 * 60 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             urlPattern: ({ request, url }) =>
               request.method === 'GET' && /\/api\/(?!auth\/)/.test(url.pathname),
             handler: 'NetworkFirst',

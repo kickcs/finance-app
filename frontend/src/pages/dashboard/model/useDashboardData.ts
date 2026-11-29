@@ -1,6 +1,12 @@
 import { computed } from 'vue';
 import { useTimestamp } from '@vueuse/core';
 import { useAccounts } from '@/entities/account';
+import {
+  describeTotalBalance,
+  hasCryptoBalances,
+  sumBalances,
+  useCryptoCurrencies,
+} from '@/entities/crypto';
 import { useRecentTransactions, useAnalyticsStats } from '@/entities/transaction';
 import { useDebts } from '@/entities/debt';
 import { useCategories } from '@/entities/category';
@@ -96,20 +102,18 @@ export function useDashboardData() {
 
   const hiddenAccountCount = computed(() => accounts.value.length - visibleAccounts.value.length);
 
-  const totalBalance = computed(() => {
-    const filteredByCurrency: Record<string, number> = {};
-    for (const account of visibleAccounts.value) {
-      for (const balance of account.balances) {
-        filteredByCurrency[balance.currency] =
-          (filteredByCurrency[balance.currency] ?? 0) + balance.balance;
-      }
-    }
-    let total = 0;
-    for (const [curr, amount] of Object.entries(filteredByCurrency)) {
-      total += convert(amount, curr);
-    }
-    return total;
-  });
+  const visibleBalances = computed(() => visibleAccounts.value.flatMap((a) => a.balances));
+
+  // Справочник крипты нужен только тем, у кого она есть на балансах.
+  const { byCode: cryptoByCode, isLoading: cryptoLoading } = useCryptoCurrencies(userId, () =>
+    hasCryptoBalances(accounts.value.flatMap((a) => a.balances)),
+  );
+
+  const balanceSummary = computed(() =>
+    sumBalances(visibleBalances.value, convert, cryptoByCode.value),
+  );
+  const totalBalance = computed(() => balanceSummary.value.total);
+  const totalBalanceNote = computed(() => describeTotalBalance(balanceSummary.value));
 
   const daysElapsedInMonth = computed(() => {
     const start = currentBounds.value.start;
@@ -144,7 +148,8 @@ export function useDashboardData() {
   });
 
   const balanceLoading = computed(
-    () => accountsLoading.value || ratesLoading.value || analyticsLoading.value,
+    () =>
+      accountsLoading.value || ratesLoading.value || analyticsLoading.value || cryptoLoading.value,
   );
 
   return {
@@ -162,6 +167,7 @@ export function useDashboardData() {
     recentTransactions,
     upcomingSubscriptions,
     totalBalance,
+    totalBalanceNote,
     categoryBreakdown,
     accountsLoading,
     debtsLoading,

@@ -44,6 +44,7 @@ const {
 
 const {
   totalBalance,
+  totalBalanceNote,
   currency,
   avgDailyExpense,
   safeDailyLimit,
@@ -105,6 +106,7 @@ watch(
           <div data-testid="dashboard-desktop-main" class="flex flex-col gap-6">
             <BalanceCard
               :total-balance="totalBalance"
+              :note="totalBalanceNote"
               :currency="currency"
               :avg-daily-expense="avgDailyExpense"
               :safe-daily-limit="safeDailyLimit"

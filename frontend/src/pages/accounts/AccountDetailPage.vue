@@ -5,7 +5,8 @@ import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { UButton, UIcon, UCard, EmptyState, USpinner, NotFoundState } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, getCurrencyLabel } from '@/shared/lib/format/currency';
+import { CurrencyAmount } from '@/shared/ui/amount';
 import {
   useAccounts,
   getAccountTypeLabel,
@@ -285,14 +286,14 @@ async function handleAdjustBalance(data: {
                 class="flex justify-between items-center"
               >
                 <span class="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                  {{ balance.currency }}
+                  {{ getCurrencyLabel(balance.currency) }}
                 </span>
                 <div class="flex items-center gap-2">
-                  <span
+                  <CurrencyAmount
+                    :amount="balance.balance"
+                    :currency="balance.currency"
                     class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark"
-                  >
-                    {{ formatCurrency(balance.balance, balance.currency) }}
-                  </span>
+                  />
                   <button
                     v-if="account.balances.length > 1"
                     class="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-text-tertiary-light dark:text-text-tertiary-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-colors"

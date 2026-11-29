@@ -16,6 +16,7 @@ const MOBILE_TX_LIMIT = 5;
 
 const {
   totalBalance,
+  totalBalanceNote,
   currency,
   convert,
   avgDailyExpense,
@@ -56,6 +57,7 @@ const firstActivityWidgetId = computed(() =>
       <section :class="staggerClass('delay-75')">
         <BalanceCard
           :total-balance="totalBalance"
+          :note="totalBalanceNote"
           :currency="currency"
           :avg-daily-expense="avgDailyExpense"
           :safe-daily-limit="safeDailyLimit"

@@ -227,6 +227,135 @@ describe('DashboardPage', () => {
   });
 
   // -----------------------------------------------------------------------
+  // Crypto in total balance
+  // -----------------------------------------------------------------------
+  describe('криптовалюта в общем балансе', () => {
+    const rateTime = new Date();
+    rateTime.setHours(14, 5, 0, 0);
+
+    function cryptoCurrency(code: string, symbol: string, usdRate: number | null) {
+      return {
+        id: code.slice(3).toLowerCase(),
+        code,
+        symbol,
+        name: symbol,
+        iconUrl: `/crypto/icons/${code.slice(3).toLowerCase()}`,
+        isStablecoin: false,
+        usdRate,
+        usdChange24h: null,
+        rateUpdatedAt: usdRate === null ? null : rateTime.toISOString(),
+      };
+    }
+
+    function balance(accountId: string, currency: string, amount: number) {
+      return {
+        id: `${accountId}-${currency}`,
+        accountId,
+        currency,
+        balance: amount,
+        createdAt: '',
+      };
+    }
+
+    function useCryptoScenario(options: {
+      cryptoBalances: Array<[string, number]>;
+      currencies: ReturnType<typeof cryptoCurrency>[];
+      hiddenAccount?: { currency: string; amount: number };
+    }) {
+      const exchange = {
+        ...mockAccountResponse,
+        balances: [
+          balance('acc-1', 'UZS', 50_000),
+          ...options.cryptoBalances.map(([code, amount]) => balance('acc-1', code, amount)),
+        ],
+      };
+      const accounts = [exchange];
+      if (options.hiddenAccount) {
+        const { currency, amount } = options.hiddenAccount;
+        accounts.push({
+          ...mockSecondAccountResponse,
+          balances: [balance('acc-2', currency, amount)],
+        });
+      }
+      server.use(
+        http.get('*/api/accounts', () => HttpResponse.json(accounts)),
+        http.get('*/api/crypto/currencies', () => HttpResponse.json(options.currencies)),
+        // 1 USD = 10 000 UZS
+        http.get('*/api/exchange-rates/batch', () =>
+          HttpResponse.json({
+            baseCurrency: 'UZS',
+            rates: { USD: { rate: 0.0001, updatedAt: '' } },
+          }),
+        ),
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({
+            ...mockProfileResponse,
+            dashboardSettings: {
+              widgetOrder: [],
+              hiddenWidgets: [],
+              hiddenAccountIds: options.hiddenAccount ? ['acc-2'] : [],
+            },
+          }),
+        ),
+      );
+    }
+
+    it('входит по живому курсу, рядом время курса', async () => {
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
+      // 50 000 сумов + 0,5 BTC × 100 000 $ × 10 000
+      expect(balanceCard.props('totalBalance')).toBe(500_050_000);
+      expect(wrapper.find('[data-testid="balance-note"]').text()).toContain('По курсу на 14:05');
+    });
+
+    it('скрытый счёт с криптовалютой в итог не входит', async () => {
+      useCryptoScenario({
+        cryptoBalances: [],
+        currencies: [cryptoCurrency('CG:ETHEREUM', 'ETH', 4_000)],
+        hiddenAccount: { currency: 'CG:ETHEREUM', amount: 2 },
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(50_000);
+    });
+
+    it('валюта без курса исключена, итог помечен неполным', async () => {
+      useCryptoScenario({
+        cryptoBalances: [
+          ['CG:BITCOIN', 0.5],
+          ['CG:SOLANA', 10],
+        ],
+        currencies: [
+          cryptoCurrency('CG:BITCOIN', 'BTC', 100_000),
+          cryptoCurrency('CG:SOLANA', 'SOL', null),
+        ],
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(
+        500_050_000,
+      );
+      const note = wrapper.find('[data-testid="balance-note"]').text();
+      expect(note).toContain('Итог неполный');
+      expect(note).toContain('SOL');
+    });
+
+    it('без криптовалюты подписи о курсе нет', async () => {
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="balance-note"]').exists()).toBe(false);
+    });
+  });
+
+  // -----------------------------------------------------------------------
   // Account stack
   // -----------------------------------------------------------------------
   describe('account stack', () => {

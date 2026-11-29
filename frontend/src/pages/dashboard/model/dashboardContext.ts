@@ -18,6 +18,7 @@ export interface DashboardCategoryMeta {
 export interface DashboardContext {
   // Money / metrics
   totalBalance: ComputedRef<number>;
+  totalBalanceNote: ComputedRef<string | null>;
   currency: ComputedRef<string>;
   avgDailyExpense: ComputedRef<number | null>;
   safeDailyLimit: ComputedRef<number | null>;

@@ -3,11 +3,14 @@ import {
   formatCurrency,
   isFiatCurrencyCode,
   getCurrencySymbol,
+  getCurrencyLabel,
   formatPercentage,
   formatShare,
   formatPercentDelta,
   formatNumberWithSpaces,
   formatMasked,
+  formatQuantityParts,
+  registerCurrencySymbols,
   CURRENCIES,
 } from './currency';
 
@@ -63,6 +66,52 @@ describe('getCurrencySymbol', () => {
   });
 });
 
+describe('тикер криптовалюты', () => {
+  it('ключ криптовалюты показывается тикером из справочника', () => {
+    registerCurrencySymbols([['CG:THE-OPEN-NETWORK', 'TON']]);
+
+    expect(getCurrencySymbol('CG:THE-OPEN-NETWORK')).toBe('TON');
+    expect(formatCurrency(1.5, 'CG:THE-OPEN-NETWORK')).toBe(`1,5${NBSP}TON`);
+  });
+
+  it('в подписи валюты фиат остаётся кодом, криптовалюта — тикером', () => {
+    registerCurrencySymbols([['CG:THE-OPEN-NETWORK', 'TON']]);
+
+    expect(getCurrencyLabel('UZS')).toBe('UZS');
+    expect(getCurrencyLabel('CG:THE-OPEN-NETWORK')).toBe('TON');
+  });
+});
+
+describe('formatQuantityParts', () => {
+  it('количество криптовалюты всегда с 8 знаками, хвостовые нули отдельно', () => {
+    registerCurrencySymbols([['CG:BITCOIN', 'BTC']]);
+
+    expect(formatQuantityParts(0.5, 'CG:BITCOIN')).toEqual({
+      value: '0,5',
+      trailingZeros: '0000000',
+      symbol: 'BTC',
+    });
+    expect(formatQuantityParts(1234.12345678, 'CG:BITCOIN')).toEqual({
+      value: `1${NBSP}234,12345678`,
+      trailingZeros: '',
+      symbol: 'BTC',
+    });
+    expect(formatQuantityParts(2, 'CG:BITCOIN')).toEqual({
+      value: '2,',
+      trailingZeros: '00000000',
+      symbol: 'BTC',
+    });
+  });
+
+  it('фиат выглядит как обычная сумма, без хвоста', () => {
+    expect(formatQuantityParts(1234.5, 'USD')).toEqual({
+      value: '$1,234.50',
+      trailingZeros: '',
+      symbol: '',
+    });
+  });
+});
+
 describe('formatPercentage', () => {
   it('formats percentage with default decimals', () => {
     expect(formatPercentage(5)).toBe('5,0%');
@@ -105,6 +154,11 @@ describe('formatPercentDelta', () => {
 describe('formatNumberWithSpaces', () => {
   it('formats large numbers with spaces', () => {
     expect(formatNumberWithSpaces(1000000)).toBe('1 000 000');
+  });
+
+  it('мелкое количество не уходит в экспоненту', () => {
+    expect(formatNumberWithSpaces(0.00000001)).toBe('0.00000001');
+    expect(formatNumberWithSpaces(1234.00000005)).toBe('1 234.00000005');
   });
 
   it('returns empty string for zero', () => {

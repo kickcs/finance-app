@@ -2,6 +2,7 @@
  * Currency formatting utilities
  */
 
+import { shallowReactive } from 'vue';
 import { getCachedNumberFormat } from './intlCache';
 
 export interface CurrencyConfig {
@@ -86,10 +87,48 @@ export const COMPACT_FORMAT = { compact: true } as const;
 export const COMPACT_BARE_FORMAT = { compact: true, showSymbol: false } as const;
 
 /**
+ * Тикеры криптовалют по ключу валюты: сам ключ выводится из id каталога и человеку ничего не
+ * говорит. Реактивно, чтобы суммы, нарисованные до загрузки справочника, сменили подпись.
+ */
+const registeredSymbols = shallowReactive(new Map<string, string>());
+
+export function registerCurrencySymbols(entries: Iterable<readonly [string, string]>): void {
+  for (const [code, symbol] of entries) registeredSymbols.set(code, symbol);
+}
+
+/**
  * Get currency symbol
  */
 export function getCurrencySymbol(currencyCode: string): string {
-  return CURRENCIES[currencyCode]?.symbol ?? currencyCode;
+  return CURRENCIES[currencyCode]?.symbol ?? registeredSymbols.get(currencyCode) ?? currencyCode;
+}
+
+/** Название валюты в подписях: код у фиата, тикер у криптовалюты вместо её ключа. */
+export function getCurrencyLabel(currencyCode: string): string {
+  return isFiatCurrencyCode(currencyCode) ? currencyCode : getCurrencySymbol(currencyCode);
+}
+
+export interface QuantityParts {
+  value: string;
+  /** Незначащие нули дробной части: интерфейс их приглушает. */
+  trailingZeros: string;
+  /** Подпись валюты отдельно; у фиата она уже внутри `value`. */
+  symbol: string;
+}
+
+const TRAILING_ZEROS = /^(.*?[,.]\d*?)(0*)$/;
+
+/** Количество криптовалюты всегда с 8 знаками, чтобы совпадать с биржей; фиат — обычная сумма. */
+export function formatQuantityParts(amount: number, currencyCode: string): QuantityParts {
+  if (isFiatCurrencyCode(currencyCode)) {
+    return { value: formatCurrency(amount, currencyCode), trailingZeros: '', symbol: '' };
+  }
+  const formatted = getCachedNumberFormat(NON_FIAT_LOCALE, {
+    minimumFractionDigits: NON_FIAT_DECIMALS,
+    maximumFractionDigits: NON_FIAT_DECIMALS,
+  }).format(amount);
+  const [, value = formatted, trailingZeros = ''] = TRAILING_ZEROS.exec(formatted) ?? [];
+  return { value, trailingZeros, symbol: getCurrencySymbol(currencyCode) };
 }
 
 /** Проценты не привязаны к валюте, а интерфейс русскоязычный. */
@@ -144,7 +183,10 @@ export function formatPercentDelta(delta: number, showSign = false): string {
  * 1000000 → "1 000 000"
  */
 export function formatNumberWithSpaces(value: number | string): string {
-  const strValue = String(value).replace(/\s/g, '');
+  const strValue = (typeof value === 'number' ? toPlainNumberString(value) : value).replace(
+    /\s/g,
+    '',
+  );
   if (!strValue || strValue === '0') return '';
 
   // Handle negative numbers
@@ -164,6 +206,21 @@ export function formatNumberWithSpaces(value: number | string): string {
   }
 
   return isNegative ? `-${result}` : result;
+}
+
+/**
+ * Число без экспоненты: `String(0.00000001)` даёт «1e-8», а количество криптовалюты бывает таким.
+ */
+export function toPlainNumberString(value: number): string {
+  const str = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(str);
+  if (!match) return str;
+  const [, sign, intPart, fracPart = '', exponent] = match;
+  const digits = intPart + fracPart;
+  const point = intPart.length + Number(exponent);
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 /**

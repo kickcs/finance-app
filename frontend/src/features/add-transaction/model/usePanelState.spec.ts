@@ -55,3 +55,52 @@ describe('hasSufficientFunds', () => {
     expect(state({ type: 'transfer', amount: 2_000_000 }).hasSufficientFunds.value).toBe(false);
   });
 });
+
+describe('валюта долга', () => {
+  const EXCHANGE = {
+    ...ACCOUNT,
+    id: 'acc-exchange',
+    balances: [
+      { currency: 'CG:BITCOIN', balance: 0.5 },
+      { currency: 'USD', balance: 100 },
+    ],
+  } as unknown as AccountWithBalances;
+
+  function debtState(currency: string, type: TransactionType = 'debt') {
+    const emitted: TransactionFormData[] = [];
+    const formData = {
+      accountId: EXCHANGE.id,
+      categoryId: null,
+      amount: 0,
+      currency,
+      description: '',
+      date: Date.now(),
+      toAccountId: null,
+      toAmount: null,
+      toCurrency: null,
+      feeAmount: 0,
+      feeType: 'fixed',
+      secondPart: null,
+      type,
+    } as unknown as TransactionFormData;
+    const panel = usePanelState({ formData, accounts: [EXCHANGE] }, (_e, value) =>
+      emitted.push(value),
+    );
+    return { panel, emitted };
+  }
+
+  it('криптовалюту в выбор валюты долга не предлагает', () => {
+    expect(debtState('USD').panel.availableCurrencies.value).toEqual(['USD']);
+  });
+
+  it('криптовалюта, выбранная до переключения на долг, меняется на фиат счёта', () => {
+    expect(debtState('CG:BITCOIN').emitted.at(-1)?.currency).toBe('USD');
+  });
+
+  it('для расхода криптовалюта счёта остаётся в выборе', () => {
+    const { panel, emitted } = debtState('CG:BITCOIN', 'expense');
+
+    expect(panel.availableCurrencies.value).toEqual(['CG:BITCOIN', 'USD']);
+    expect(emitted).toEqual([]);
+  });
+});

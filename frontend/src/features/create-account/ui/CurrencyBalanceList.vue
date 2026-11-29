@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { UInput, UButton, UIcon } from '@/shared/ui';
-import { CURRENCIES, getCurrencyByCode } from '@/entities/currency';
+import { CURRENCIES } from '@/entities/currency';
+import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
+import {
+  getCurrencyLabel,
+  getCurrencySymbol,
+  isFiatCurrencyCode,
+} from '@/shared/lib/format/currency';
+import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import type { CurrencyBalance } from '../model/useCreateAccount';
 
 const props = defineProps<{
@@ -17,17 +24,37 @@ const emit = defineEmits<{
   updateCurrency: [index: number, currency: string];
 }>();
 
+// Поиск по каталогу нужен редко — грузим его, только когда пользователь начал искать.
+const CryptoCatalogResults = defineAsyncComponent(() => import('./CryptoCatalogResults.vue'));
+const CRYPTO_DECIMALS = 8;
+
 const showCurrencyPicker = ref(false);
+const query = ref('');
+
+const usedCodes = computed(() => props.balances.map((b) => b.currency));
 
 // Currencies not yet added
 const availableCurrencies = computed(() => {
-  const usedCurrencies = props.balances.map((b) => b.currency);
-  return CURRENCIES.filter((c) => !usedCurrencies.includes(c.code));
+  const q = query.value.trim().toLowerCase();
+  return CURRENCIES.filter(
+    (c) =>
+      !usedCodes.value.includes(c.code) &&
+      (!q || c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)),
+  );
 });
+
+// Тикеры уже стоящих на счёте криптовалют: без справочника строка показала бы ключ валюты.
+const { userId } = useCurrentUser();
+useCryptoCurrencies(userId, () => props.balances.some((b) => !isFiatCurrencyCode(b.currency)));
 
 function addCurrency(code: string) {
   emit('add', code);
+  closePicker();
+}
+
+function closePicker() {
   showCurrencyPicker.value = false;
+  query.value = '';
 }
 </script>
 
@@ -68,6 +95,9 @@ function addCurrency(code: string) {
             >
               {{ curr.flag }} {{ curr.code }}
             </option>
+            <option v-if="!isFiatCurrencyCode(balance.currency)" :value="balance.currency">
+              {{ getCurrencyLabel(balance.currency) }}
+            </option>
           </select>
           <UIcon
             name="expand_more"
@@ -82,7 +112,8 @@ function addCurrency(code: string) {
             :model-value="String(balance.balance)"
             placeholder="0"
             variant="currency"
-            :suffix="getCurrencyByCode(balance.currency)?.symbol || balance.currency"
+            :suffix="getCurrencySymbol(balance.currency)"
+            :max-decimals="isFiatCurrencyCode(balance.currency) ? undefined : CRYPTO_DECIMALS"
             @update:model-value="$emit('updateBalance', index, Number($event) || 0)"
           />
         </div>
@@ -104,8 +135,8 @@ function addCurrency(code: string) {
       </div>
     </div>
 
-    <!-- Add currency button -->
-    <div v-if="availableCurrencies.length > 0">
+    <!-- Add currency button: криптовалют в каталоге всегда больше, чем на счёте -->
+    <div>
       <div v-if="!showCurrencyPicker">
         <UButton
           type="button"
@@ -125,6 +156,13 @@ function addCurrency(code: string) {
         data-testid="currency-picker"
         class="flex flex-wrap gap-2 p-3 bg-surface-light dark:bg-surface-dark rounded-xl"
       >
+        <UInput
+          v-model="query"
+          data-testid="currency-search"
+          variant="search"
+          size="sm"
+          :placeholder="$t('features.createAccount.currencySearchPlaceholder')"
+        />
         <button
           v-for="currency in availableCurrencies"
           :key="currency.code"
@@ -140,10 +178,16 @@ function addCurrency(code: string) {
           type="button"
           data-testid="cancel-currency-picker"
           class="px-3 py-2 text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
-          @click="showCurrencyPicker = false"
+          @click="closePicker"
         >
           {{ $t('features.createAccount.cancelButton') }}
         </button>
+        <CryptoCatalogResults
+          v-if="query.trim().length >= 2"
+          :query="query"
+          :used-codes="usedCodes"
+          @pick="addCurrency"
+        />
       </div>
     </div>
   </div>

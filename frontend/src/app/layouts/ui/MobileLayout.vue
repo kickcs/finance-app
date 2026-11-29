@@ -6,12 +6,15 @@ import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { isBottomNavSuppressed, useNavbarStyle } from '@/shared/lib/composables';
 import { useFeatureHints } from '@/features/feature-hints';
 import AppShell from './AppShell.vue';
+import { useCryptoTickers } from '../model/useCryptoTickers';
 
 const LiquidGlassBottomNav = defineAsyncComponent({
   loader: () => import('@/widgets/bottom-nav/ui/LibLiquidGlassBottomNav.vue'),
   errorComponent: BottomNav,
   timeout: 10000,
 });
+
+useCryptoTickers();
 
 const { isDotDismissed, dismissDot } = useFeatureHints();
 const showAddDot = computed(() => !isDotDismissed('add-button'));
