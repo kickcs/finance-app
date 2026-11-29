@@ -82,12 +82,15 @@ describe('useChangelog', () => {
       expect(latestEntry.value?.items.length).toBeGreaterThan(0);
     });
 
-    it('точка входа релиза — 1.0.99 с крипто-портфелем', () => {
-      expect(CURRENT_VERSION).toBe('1.0.99');
-      expect(CHANGELOG_ENTRIES[0].version).toBe('1.0.99');
-      expect(CHANGELOG_ENTRIES[0].date).toBe('2026-11-29');
-      expect(CHANGELOG_ENTRIES[0].items.every((item) => item.type === 'feature')).toBe(true);
-      expect(CHANGELOG_ENTRIES[0].items.map((item) => item.text).join(' ')).toContain('Портфель');
+    it('текущая версия — верхняя запись', () => {
+      expect(CURRENT_VERSION).toBe(CHANGELOG_ENTRIES[0].version);
+    });
+
+    it('1.0.99 описывает крипто-портфель', () => {
+      const entry = CHANGELOG_ENTRIES.find((e) => e.version === '1.0.99');
+      expect(entry?.date).toBe('2026-11-29');
+      expect(entry?.items.every((item) => item.type === 'feature')).toBe(true);
+      expect(entry?.items.map((item) => item.text).join(' ')).toContain('Портфель');
     });
   });
 

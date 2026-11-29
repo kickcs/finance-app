@@ -1,4 +1,4 @@
-export const CURRENT_VERSION = '1.0.99';
+export const CURRENT_VERSION = '1.0.100';
 
 export type ChangelogItemType = 'feature' | 'fix' | 'improvement';
 
@@ -27,6 +27,17 @@ export const CHANGELOG_TYPE_CONFIG: Record<
 };
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: '1.0.100',
+    date: '2026-11-29',
+    title: 'Портфель на главной',
+    items: [
+      {
+        type: 'improvement',
+        text: 'Если криптовалюты на счетах ещё нет, на главной появилась карточка «Портфель криптовалюты» — из неё можно сразу перейти в портфель и добавить монету. Карточку можно убрать крестиком, а вернуть — в настройках главной.',
+      },
+    ],
+  },
   {
     version: '1.0.99',
     date: '2026-11-29',

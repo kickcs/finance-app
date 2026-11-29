@@ -6,6 +6,7 @@ import { UpcomingSubscriptionsSkeleton } from '@/widgets/upcoming-subscriptions'
 import { SIDE_PANEL_WIDGET_IDS } from '@/shared/config/dashboard';
 import DashboardQuickActions from '../ui/DashboardQuickActions.vue';
 import DashboardTopExpenses from '../ui/DashboardTopExpenses.vue';
+import PortfolioInvite from '@/widgets/portfolio-widget/ui/PortfolioInvite.vue';
 import { useDashboardContext } from '../model/dashboardContext';
 
 const {
@@ -22,9 +23,11 @@ const {
   widgetOrder,
   hiddenWidgets,
   hasCrypto,
+  showPortfolioInvite,
   nav,
   openBudgetSheet,
   openFinancialPeriodModal,
+  dismissPortfolioInvite,
 } = useDashboardContext();
 
 // 'accounts' переехали в сетку основной колонки (см. DashboardDesktopPage) —
@@ -35,7 +38,7 @@ const orderedWidgets = computed(() =>
       SIDE_PANEL_WIDGET_IDS.has(id) &&
       id !== 'accounts' &&
       !hiddenWidgets.value.has(id) &&
-      (id !== 'portfolio' || hasCrypto.value),
+      (id !== 'portfolio' || hasCrypto.value || showPortfolioInvite.value),
   ),
 );
 
@@ -87,8 +90,12 @@ const UpcomingSubscriptions = defineAsyncComponent({
         />
       </section>
 
-      <section v-else-if="widgetId === 'portfolio'" data-testid="widget-portfolio">
+      <section v-else-if="widgetId === 'portfolio' && hasCrypto" data-testid="widget-portfolio">
         <PortfolioWidget :user-id="userId" :hidden="isHidden" @open="nav.toPortfolio" />
+      </section>
+
+      <section v-else-if="widgetId === 'portfolio'" data-testid="widget-portfolio-invite">
+        <PortfolioInvite @open="nav.toPortfolio" @dismiss="dismissPortfolioInvite" />
       </section>
 
       <section v-else-if="widgetId === 'debts'">

@@ -72,6 +72,7 @@ vi.mock('@/features/feature-hints', () => ({
 
 vi.mock('@/shared/lib/haptics', () => ({
   useHaptics: () => ({ trigger: vi.fn() }),
+  trigger: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -483,6 +484,85 @@ describe('DashboardPage', () => {
       expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
       expect(portfolioRequests).toEqual([]);
+    });
+
+    it('без криптовалюты на его месте приглашение, которое ведёт в «Портфель»', async () => {
+      const router = createTestRouter(routes);
+      router.push('/');
+      await router.isReady();
+      const wrapper = await renderPage({ router });
+
+      const invite = wrapper.find('[data-testid="portfolio-invite"]');
+      expect(invite.exists()).toBe(true);
+      expect(invite.text()).toContain('Криптопортфель');
+
+      await wrapper.find('[data-testid="portfolio-invite-open"]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('portfolio');
+    });
+
+    it('без загруженных счетов приглашения нет', async () => {
+      server.use(http.get('*/api/accounts', () => HttpResponse.json([], { status: 500 })));
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
+    });
+
+    it('у владельца криптовалюты приглашения нет', async () => {
+      useCryptoAccount();
+      const wrapper = await renderPage({ realAsync: true });
+
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="portfolio-widget"]').exists()).toBe(true),
+      );
+      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
+    });
+
+    it('скрытый в настройках главной не показывает и приглашение', async () => {
+      server.use(
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({
+            ...mockProfileResponse,
+            dashboardSettings: {
+              widgetOrder: [],
+              hiddenWidgets: ['portfolio'],
+              hiddenAccountIds: [],
+            },
+          }),
+        ),
+      );
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
+    });
+
+    it('крестик убирает приглашение и прячет «Портфель» в настройках главной', async () => {
+      let hiddenWidgets: string[] = [];
+      const patches: Array<{ hiddenWidgets?: string[] }> = [];
+      const profile = () => ({
+        ...mockProfileResponse,
+        dashboardSettings: { widgetOrder: [], hiddenWidgets, hiddenAccountIds: [] },
+      });
+      server.use(
+        http.post('*/api/profiles/get-or-create', () => HttpResponse.json(profile())),
+        http.patch('*/api/profiles/me', async ({ request }) => {
+          const body = (await request.json()) as {
+            dashboardSettings?: { hiddenWidgets?: string[] };
+          };
+          patches.push({ hiddenWidgets: body.dashboardSettings?.hiddenWidgets });
+          hiddenWidgets = body.dashboardSettings?.hiddenWidgets ?? hiddenWidgets;
+          return HttpResponse.json(profile());
+        }),
+      );
+      const wrapper = await renderPage();
+
+      await wrapper.find('[data-testid="portfolio-invite-dismiss"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
+      expect(patches).toEqual([{ hiddenWidgets: ['portfolio'] }]);
     });
   });
 

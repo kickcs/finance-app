@@ -152,6 +152,22 @@ export function useDashboardPage() {
     }
   }
 
+  // Кэш профиля правится оптимистично, поэтому тост не ждёт ответа сервера.
+  function dismissPortfolioInvite() {
+    const setHidden = (hidden: boolean) =>
+      data.setWidgetHidden('portfolio', hidden).catch(() => {
+        toast({ title: 'Не удалось сохранить настройки главной', variant: 'error' });
+      });
+    void setHidden(true);
+    toast({
+      title: 'Портфель убран с главной',
+      description: 'Вернуть можно в настройках главной',
+      variant: 'undo',
+      duration: 5000,
+      action: { label: 'Вернуть', onClick: () => void setHidden(false) },
+    });
+  }
+
   function toggleHidden() {
     isHidden.value = !isHidden.value;
   }
@@ -182,6 +198,7 @@ export function useDashboardPage() {
     visibleAccounts: data.visibleAccounts,
     hiddenAccountCount: data.hiddenAccountCount,
     hasCrypto: data.hasCrypto,
+    showPortfolioInvite: data.showPortfolioInvite,
     accountValue: data.accountValue,
     recentTransactions: data.recentTransactions,
     categoryBreakdown: data.categoryBreakdown,
@@ -224,6 +241,7 @@ export function useDashboardPage() {
     handleQuickActionClick: quickActions.handleClick,
     handleQuickActionLongPress: quickActions.handleLongPress,
     dismissQuickActionsHint: quickActions.dismissHint,
+    dismissPortfolioInvite,
   });
 
   return {
