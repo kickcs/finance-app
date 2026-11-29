@@ -81,6 +81,19 @@ function makeFormData(overrides: Partial<TransactionFormData> = {}): Transaction
   };
 }
 
+async function captureCreateBody(run: () => void | Promise<void>) {
+  let body: Record<string, unknown> | null = null;
+  server.use(
+    http.post('*/api/transactions', async ({ request }) => {
+      body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(mockTransactionResponse);
+    }),
+  );
+  await run();
+  await vi.waitFor(() => expect(body).not.toBeNull());
+  return body as unknown as Record<string, unknown>;
+}
+
 describe('useSubmitTransaction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -153,6 +166,87 @@ describe('useSubmitTransaction', () => {
 
   // ── Оплата с двух счетов ─────────────────────────────────────────────────
 
+  describe('перевод с криптовалютой', () => {
+    const BTC = 'CG:BITCOIN';
+
+    function cryptoTransfer(overrides: Partial<TransactionFormData> = {}) {
+      return makeFormData({
+        type: 'transfer',
+        currency: BTC,
+        amount: 0.01,
+        toAccountId: 'acc-2',
+        toAmount: 0.0099,
+        toCurrency: BTC,
+        ...overrides,
+      });
+    }
+
+    it('не шлёт комиссию, даже если она осталась в форме', async () => {
+      const c = mountComposable();
+      const body = await captureCreateBody(() =>
+        c.submit(USER_ID, cryptoTransfer({ feeAmount: 0.0001 })),
+      );
+
+      expect(body).not.toHaveProperty('feeAmount');
+      expect(body.toAmount).toBe(0.0099);
+      await flushPromises();
+    });
+
+    it('фиатный перевод по-прежнему шлёт комиссию', async () => {
+      const c = mountComposable();
+      const body = await captureCreateBody(() =>
+        c.submit(
+          USER_ID,
+          makeFormData({
+            type: 'transfer',
+            toAccountId: 'acc-2',
+            toAmount: 15000,
+            toCurrency: 'UZS',
+            feeAmount: 1000,
+          }),
+        ),
+      );
+
+      expect(body.feeAmount).toBe(1000);
+      await flushPromises();
+    });
+
+    it('не списывает комиссию с баланса оптимистично', async () => {
+      queryClient.setQueryData(accountQueryKeys.list(USER_ID), [
+        makeAccount({ id: 'acc-1', balances: [{ currency: BTC, balance: 1 }] } as never),
+      ]);
+      const c = mountComposable();
+      c.submit(USER_ID, cryptoTransfer({ feeAmount: 0.0001 }));
+
+      const [account] = queryClient.getQueryData<AccountWithBalances[]>(
+        accountQueryKeys.list(USER_ID),
+      )!;
+      expect(account.balances[0].balance).toBe(0.99);
+      await flushPromises();
+    });
+
+    it('итоги месяца не правит: сервер считает криптовалюту в долларах по снимку', async () => {
+      const date = new Date();
+      const key = transactionQueryKeys.monthlyStats(
+        USER_ID,
+        date.getFullYear(),
+        date.getMonth() + 1,
+      );
+      const before = {
+        total_income: 0,
+        total_expense: 1000,
+        income_by_currency: {},
+        expense_by_currency: { UZS: 1000 },
+      };
+      queryClient.setQueryData(key, before);
+      const c = mountComposable();
+      c.submit(USER_ID, makeFormData({ currency: BTC, amount: 0.001, date: date.getTime() }));
+
+      expect(queryClient.getQueryData(key)).toEqual(before);
+      await flushPromises();
+    });
+  });
+
   describe('payment group (second part)', () => {
     const TOTAL = 100000;
     const SECOND = { accountId: 'acc-2', amount: 40000 };
@@ -172,19 +266,6 @@ describe('useSubmitTransaction', () => {
       queryClient
         .getQueryData<AccountWithBalances[]>(accountQueryKeys.list(USER_ID))!
         .map((a) => a.balances[0].balance);
-
-    async function captureCreateBody(run: () => void | Promise<void>) {
-      let body: Record<string, unknown> | null = null;
-      server.use(
-        http.post('*/api/transactions', async ({ request }) => {
-          body = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockTransactionResponse);
-        }),
-      );
-      await run();
-      await vi.waitFor(() => expect(body).not.toBeNull());
-      return body as unknown as Record<string, unknown>;
-    }
 
     it('sends the first part as amount and the second as secondPart', async () => {
       const c = mountComposable();

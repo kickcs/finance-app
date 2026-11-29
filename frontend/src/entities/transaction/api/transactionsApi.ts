@@ -124,6 +124,8 @@ export interface AnalyticsStats {
   income_by_currency: Record<string, number>;
   expense_by_currency: Record<string, number>;
   category_breakdown: CategoryBreakdown[];
+  /** Часть криптовалюты без курса и без снимка в итог не вошла. */
+  is_incomplete: boolean;
 }
 
 export interface AnalyticsOptions {
@@ -152,6 +154,7 @@ interface AnalyticsStatsResponse {
   incomeByCurrency: Record<string, number>;
   expenseByCurrency: Record<string, number>;
   categoryBreakdown: CategoryBreakdownResponse[];
+  isIncomplete?: boolean;
 }
 
 interface CategoryBreakdownResponse {
@@ -189,6 +192,7 @@ function transformAnalyticsStats(data: AnalyticsStatsResponse): AnalyticsStats {
     income_by_currency: data.incomeByCurrency,
     expense_by_currency: data.expenseByCurrency,
     category_breakdown: data.categoryBreakdown.map(transformCategoryBreakdown),
+    is_incomplete: data.isIncomplete ?? false,
   };
 }
 

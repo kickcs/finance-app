@@ -223,12 +223,30 @@ export function toPlainNumberString(value: number): string {
   return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
+/** В поле фиатной суммы до 3 знаков: хватает и копейкам, и валютам с тысячными долями. */
+const FIAT_INPUT_DECIMALS = 3;
+
+function isNonFiat(currency: string | null | undefined): boolean {
+  return !!currency && !isFiatCurrencyCode(currency);
+}
+
+/** Сколько знаков после точки принимает поле суммы в этой валюте. */
+export function inputDecimalsFor(currency: string | null | undefined): number {
+  return isNonFiat(currency) ? NON_FIAT_DECIMALS : FIAT_INPUT_DECIMALS;
+}
+
+/** Расчётная сумма (по курсу, недостача, доля): фиат до копеек, криптовалюта до 8 знаков. */
+export function roundAmount(value: number, currency: string | null | undefined): number {
+  const factor = 10 ** (isNonFiat(currency) ? NON_FIAT_DECIMALS : 2);
+  return Math.round(value * factor) / factor;
+}
+
 /**
  * Normalize a raw amount input string to a valid decimal string.
  * Replaces commas with dots, strips non-numeric chars, and enforces a single decimal point.
  * "1,5" → "1.5", "1..2" → "1.2", "abc" → ""
  */
-export function sanitizeCurrencyInput(value: string, maxDecimals = 3): string {
+export function sanitizeCurrencyInput(value: string, maxDecimals = FIAT_INPUT_DECIMALS): string {
   const withDot = value.replace(/,/g, '.');
   const cleaned = withDot.replace(/[^\d.]/g, '');
   const parts = cleaned.split('.');

@@ -3,7 +3,7 @@ import { computed, ref, useId } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
 import { AccountPopover, type AccountWithBalances } from '@/entities/account';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import PaymentPartsEditor from '@/features/payment-group/ui/PaymentPartsEditor.vue';
@@ -73,6 +73,7 @@ const {
   onInput,
 } = useAmountInput({
   amount: () => props.amount,
+  currency: () => props.currency,
   autofocus: () => props.autofocus,
   onChange: (value) => emit('update:amount', value),
 });
@@ -131,8 +132,8 @@ const shortfallPart = computed<SecondPart | null>(() => {
   }
   const candidates = secondPartCandidates(props.accounts, props.accountId, props.currency);
   if (candidates.length === 0) return null;
-  // Суммы с копейками: без округления 0.3 − 0.1 оставит хвост float.
-  const shortfall = Math.round((props.amount - props.currentBalance) * 100) / 100;
+  // Без округления 0.3 − 0.1 оставит хвост float; точность — по валюте.
+  const shortfall = roundAmount(props.amount - props.currentBalance, props.currency);
   return startSecondPart(candidates, shortfall);
 });
 

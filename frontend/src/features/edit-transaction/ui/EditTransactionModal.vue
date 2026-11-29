@@ -4,7 +4,11 @@ import { UModal, UInput, UButton, UTabs, UIcon } from '@/shared/ui';
 import { CategoryChips, useCategories } from '@/entities/category';
 import { AccountSelector } from '@/entities/account';
 import type { AccountWithBalances } from '@/entities/account';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import {
+  formatCurrency,
+  inputDecimalsFor,
+  toPlainNumberString,
+} from '@/shared/lib/format/currency';
 import type { Transaction } from '@/shared/api/database.types';
 import {
   isDebtRecordOutsideSettlement,
@@ -245,7 +249,7 @@ async function confirm() {
         type: type.value,
         // Первая часть = итог − вторая; убранная пара уходит явным null.
         ...(!isSettlementRecord.value && {
-          ...buildSecondPartPayload(amount.value, secondPart.value),
+          ...buildSecondPartPayload(amount.value, secondPart.value, props.transaction?.currency),
           ...(!secondPart.value && props.transaction?.payment_sibling && { second_part: null }),
         }),
         account_id: accountId.value,
@@ -453,11 +457,12 @@ const isFormValid = computed(() => {
         <!-- Amount -->
         <div class="space-y-2">
           <UInput
-            :model-value="String(amount)"
+            :model-value="toPlainNumberString(amount)"
             :label="secondPart ? 'Сумма операции' : 'Сумма'"
             placeholder="0"
             variant="currency"
             type="number"
+            :max-decimals="inputDecimalsFor(transaction!.currency)"
             :suffix="transaction!.currency"
             :disabled="isSettlementRecord"
             @update:model-value="handleAmountInput($event)"

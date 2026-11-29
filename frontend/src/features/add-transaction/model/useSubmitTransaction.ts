@@ -21,9 +21,10 @@ import {
 import { useToast } from '@/shared/ui';
 import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS, getCategoryById } from '@/entities/category';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
 import type { TransactionFormData } from './useTransactionForm';
+import { transferFee } from './transferFee';
 import type { Transaction, AccountWithBalances } from '@/shared/api/database.types';
 import type { MonthlyStats, PaginatedResult } from '@/entities/transaction/api/transactionsApi';
 
@@ -71,19 +72,18 @@ function buildApiPayload(userId: string, formData: TransactionFormData) {
   const isTransfer = formData.type === 'transfer';
   const categoryId = isTransfer ? CATEGORY_IDS.TRANSFER : formData.categoryId;
 
-  const computedFee =
-    isTransfer && formData.feeAmount > 0
-      ? formData.feeType === 'percent'
-        ? Math.round(((formData.amount * formData.feeAmount) / 100) * 100) / 100
-        : formData.feeAmount
-      : undefined;
+  const fee = transferFee(formData);
 
   return {
     user_id: userId,
     account_id: formData.accountId!,
     category_id: categoryId,
     // formData.amount — итог операции; при второй части сюда уходит только первая.
-    ...buildSecondPartPayload(formData.amount, isTransfer ? null : formData.secondPart),
+    ...buildSecondPartPayload(
+      formData.amount,
+      isTransfer ? null : formData.secondPart,
+      formData.currency,
+    ),
     currency: formData.currency,
     type: formData.type,
     description: formData.description || null,
@@ -91,7 +91,7 @@ function buildApiPayload(userId: string, formData: TransactionFormData) {
     to_account_id: isTransfer ? formData.toAccountId : null,
     to_amount: isTransfer ? formData.toAmount : null,
     to_currency: isTransfer ? formData.toCurrency : null,
-    fee_amount: computedFee,
+    fee_amount: fee > 0 ? fee : undefined,
   };
 }
 
@@ -231,13 +231,7 @@ function snapshotAndApplyOptimistic(
         if (account.id === formData.accountId) {
           // С второй частью первый счёт получает только свою долю итога.
           let balanceChange = formData.type === 'income' ? apiPayload.amount : -apiPayload.amount;
-          if (formData.type === 'transfer' && formData.feeAmount > 0) {
-            const computedFee =
-              formData.feeType === 'percent'
-                ? Math.round(((formData.amount * formData.feeAmount) / 100) * 100) / 100
-                : formData.feeAmount;
-            balanceChange -= computedFee;
-          }
+          balanceChange -= transferFee(formData);
           return {
             ...account,
             balances: account.balances.map((b) =>
@@ -274,8 +268,9 @@ function snapshotAndApplyOptimistic(
     });
   }
 
-  // 5. Update monthly stats (only for non-transfer)
-  if (!isTransfer && previousMonthlyStats) {
+  // 5. Update monthly stats (only for non-transfer). Криптовалюту сервер считает в USD по снимку —
+  // корзину с её кодом не дорисовываем, итог приедет с рефетчем.
+  if (!isTransfer && previousMonthlyStats && isFiatCurrencyCode(formData.currency)) {
     queryClient.setQueryData<MonthlyStats>(keys.monthlyStatsKey, (old) => {
       if (!old) return old;
       if (formData.type === 'income') {

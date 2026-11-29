@@ -15,6 +15,7 @@ const emptyStats: AnalyticsStats = {
   income_by_currency: {},
   expense_by_currency: {},
   category_breakdown: [],
+  is_incomplete: false,
 };
 
 export function useAnalyticsStats(options: UseAnalyticsStatsOptions) {

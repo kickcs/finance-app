@@ -1,6 +1,11 @@
 import { computed, nextTick, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useEventListener } from '@vueuse/core';
-import { formatNumberWithSpaces, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
+import {
+  formatNumberWithSpaces,
+  inputDecimalsFor,
+  sanitizeCurrencyInput,
+  toPlainNumberString,
+} from '@/shared/lib/format/currency';
 
 /**
  * Поле ввода суммы: скрытый `input` под нарисованной строкой.
@@ -13,12 +18,14 @@ import { formatNumberWithSpaces, sanitizeCurrencyInput } from '@/shared/lib/form
  */
 export function useAmountInput(options: {
   amount: MaybeRefOrGetter<number>;
+  /** Валюта суммы: от неё зависит, сколько знаков после точки принимает поле. */
+  currency?: MaybeRefOrGetter<string | null | undefined>;
   autofocus?: MaybeRefOrGetter<boolean | undefined>;
   onChange: (value: number) => void;
 }) {
   const inputRef = ref<HTMLInputElement | null>(null);
   const isFocused = ref(false);
-  const rawValue = ref(toValue(options.amount) ? String(toValue(options.amount)) : '');
+  const rawValue = ref(toValue(options.amount) ? toPlainNumberString(toValue(options.amount)) : '');
 
   useEventListener(inputRef, 'focus', () => (isFocused.value = true));
   useEventListener(inputRef, 'blur', () => (isFocused.value = false));
@@ -34,7 +41,7 @@ export function useAmountInput(options: {
     () => toValue(options.amount),
     (newAmount) => {
       if ((parseFloat(rawValue.value) || 0) !== newAmount) {
-        rawValue.value = newAmount ? String(newAmount) : '';
+        rawValue.value = newAmount ? toPlainNumberString(newAmount) : '';
       }
     },
   );
@@ -49,7 +56,10 @@ export function useAmountInput(options: {
   });
 
   function onInput(event: Event) {
-    const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value);
+    const sanitized = sanitizeCurrencyInput(
+      (event.target as HTMLInputElement).value,
+      inputDecimalsFor(toValue(options.currency)),
+    );
     rawValue.value = sanitized;
     options.onChange(parseFloat(sanitized) || 0);
   }

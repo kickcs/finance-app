@@ -10,7 +10,7 @@ import {
   SpendingPaceChart,
   type DonutSegment,
 } from '@/widgets/analytics';
-import { PageContainer, UCard, EmptyState } from '@/shared/ui';
+import { PageContainer, UCard, EmptyState, UIcon } from '@/shared/ui';
 import { useDailyStats, transactionQueryKeys } from '@/entities/transaction';
 import { useBudget } from '@/entities/budget';
 import { useAccounts } from '@/entities/account';
@@ -86,6 +86,7 @@ const {
   savingsRate,
   categoryBreakdown,
   convertAmount,
+  isIncomplete,
   isLoading: analyticsLoading,
   isFetching: analyticsFetching,
 } = useConvertedAnalytics(analyticsOptions, currency);
@@ -452,6 +453,15 @@ onMounted(() => {
               "
               :loading="analyticsLoading"
             />
+
+            <p
+              v-if="isIncomplete"
+              data-testid="analytics-incomplete"
+              class="flex items-center gap-1.5 px-1 text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
+            >
+              <UIcon name="info" size="xs" class="shrink-0" />
+              Итог неполный: у части криптовалюты нет курса
+            </p>
 
             <SpendingPaceChart
               v-if="showPace || paceLoading"
