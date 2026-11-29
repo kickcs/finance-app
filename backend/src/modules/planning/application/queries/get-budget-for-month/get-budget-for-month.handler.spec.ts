@@ -5,6 +5,7 @@ import { Budget } from '../../../domain/aggregates/budget';
 import { BUDGET_REPOSITORY } from '../../../domain/repositories';
 import { TRANSACTION_REPOSITORY } from '../../../../accounting/domain/repositories';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 describe('GetBudgetForMonthHandler', () => {
   let handler: GetBudgetForMonthHandler;
@@ -26,6 +27,7 @@ describe('GetBudgetForMonthHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GetBudgetForMonthHandler,
+        UsdValuationService,
         { provide: BUDGET_REPOSITORY, useValue: mockBudgetRepository },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: EXCHANGE_RATE_CACHE, useValue: mockExchangeRateCache },

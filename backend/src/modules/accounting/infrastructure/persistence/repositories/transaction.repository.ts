@@ -57,6 +57,13 @@ function localYMD(date: Date): string {
 // tiebreaker decides — otherwise such rows are skipped on page boundaries.
 const TRUNCATED_CREATED_AT = "date_trunc('milliseconds', t.created_at)";
 
+/**
+ * Валюта и сумма для итогов аналитики: операция со снимком считается в USD по снимку и не
+ * меняется вместе с курсом криптовалюты (ADR 0003). Снимок бывает только у крипто-операций.
+ */
+const VALUED_CURRENCY_SQL = "CASE WHEN t.usd_value IS NULL THEN t.currency ELSE 'USD' END";
+const VALUED_AMOUNT_SQL = 'COALESCE(t.usd_value, t.amount)';
+
 const CURSOR_CONDITION_WITH_ID =
   `(t.date < :cursorDate` +
   ` OR (t.date = :cursorDate AND ${TRUNCATED_CREATED_AT} < :cursorCreatedAt)` +
@@ -694,12 +701,12 @@ export class TransactionRepository implements ITransactionRepository {
     const rows = await createBaseQuery()
       .select('t.type', 'type')
       .addSelect('t.category_id', 'categoryId')
-      .addSelect('t.currency', 'currency')
+      .addSelect(VALUED_CURRENCY_SQL, 'currency')
       .addSelect('COALESCE(t.is_debt_related, false)', 'isDebtRelated')
-      .addSelect('SUM(t.amount)', 'total')
+      .addSelect(`SUM(${VALUED_AMOUNT_SQL})`, 'total')
       .groupBy('t.type')
       .addGroupBy('t.category_id')
-      .addGroupBy('t.currency')
+      .addGroupBy(VALUED_CURRENCY_SQL)
       .addGroupBy('COALESCE(t.is_debt_related, false)')
       .getRawMany<{
         type: string;
@@ -768,14 +775,14 @@ export class TransactionRepository implements ITransactionRepository {
       .addSelect('c.icon', 'categoryIcon')
       .addSelect('c.color', 'categoryColor')
       .addSelect('t.type', 'type')
-      .addSelect('t.currency', 'currency')
-      .addSelect('SUM(t.amount)', 'amount')
+      .addSelect(VALUED_CURRENCY_SQL, 'currency')
+      .addSelect(`SUM(${VALUED_AMOUNT_SQL})`, 'amount')
       .groupBy('t.category_id')
       .addGroupBy('c.name')
       .addGroupBy('c.icon')
       .addGroupBy('c.color')
       .addGroupBy('t.type')
-      .addGroupBy('t.currency');
+      .addGroupBy(VALUED_CURRENCY_SQL);
 
     // When someone returns money to me, subtract from the original expense category.
     // Pure-loan returns (source is debt_given) are excluded here — they feed the
@@ -1065,11 +1072,11 @@ export class TransactionRepository implements ITransactionRepository {
       query
         .select(`date_trunc('${safeGroupBy}', t.date)`, 'period')
         .addSelect('t.type', 'type')
-        .addSelect('t.currency', 'currency')
-        .addSelect('SUM(t.amount)', 'total')
+        .addSelect(VALUED_CURRENCY_SQL, 'currency')
+        .addSelect(`SUM(${VALUED_AMOUNT_SQL})`, 'total')
         .groupBy('period')
         .addGroupBy('t.type')
-        .addGroupBy('t.currency')
+        .addGroupBy(VALUED_CURRENCY_SQL)
         .orderBy('period', 'ASC')
         .getRawMany<{
           period: Date;

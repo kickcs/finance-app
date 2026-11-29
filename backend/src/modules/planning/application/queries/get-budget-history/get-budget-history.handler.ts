@@ -11,6 +11,8 @@ import {
   EXCHANGE_RATE_CACHE,
 } from '../../../../exchange/application/services/exchange-rate-cache.service';
 import { convertExpensesToCurrency, calcBudgetPercentage } from '../convert-expenses';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { valueMonthlyInUsd } from '../../../../accounting/application/helpers/value-stats-in-usd';
 import { Budget } from '../../../domain/aggregates/budget';
 import { getCurrentFinancialMonthInTz } from '../../../../../shared/utils/financial-period';
 
@@ -23,6 +25,7 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
     private readonly transactionRepository: ITransactionRepository,
     @Inject(EXCHANGE_RATE_CACHE)
     private readonly exchangeRateCache: IExchangeRateCache,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(query: GetBudgetHistoryQuery) {
@@ -56,13 +59,16 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
 
     // Fetch all monthly stats in parallel
     const statsResults = await Promise.all(
-      monthsWithBudgets.map((m) =>
-        this.transactionRepository.getMonthlyStats(
-          query.userId,
-          m.year,
-          m.month,
-          query.startDay,
-          query.timezone,
+      monthsWithBudgets.map(async (m) =>
+        valueMonthlyInUsd(
+          await this.transactionRepository.getMonthlyStats(
+            query.userId,
+            m.year,
+            m.month,
+            query.startDay,
+            query.timezone,
+          ),
+          this.usdValuation,
         ),
       ),
     );
@@ -82,6 +88,7 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
           currency: m.budget.currency,
           spent,
           percentage: calcBudgetPercentage(spent, m.budget.amount),
+          isIncomplete: statsResults[i].isIncomplete,
         };
       }),
     };

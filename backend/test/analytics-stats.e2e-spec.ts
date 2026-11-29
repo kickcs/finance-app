@@ -6,6 +6,13 @@ import {
   seedExtraAccount,
   type AnalyticsTestContext,
 } from './helpers/analytics-test-db';
+import {
+  addCryptoCurrency,
+  addStablecoinCurrency,
+  setCryptoRate,
+  setupCryptoTestContext,
+  type CryptoTestContext,
+} from './helpers/crypto-test-db';
 import { UNRETURNED_DEBT_CATEGORY_ID } from '../src/modules/accounting/domain/constants/default-categories';
 
 const RANGE_START = new Date('2026-04-01T00:00:00Z');
@@ -469,5 +476,201 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     );
     expect(bucket?.amount).toBe(30000); // 50k given − 20k returned in May
     expect(stats.totalExpense).toBe(30000);
+  });
+});
+
+interface AnalyticsBody {
+  totalExpense: number;
+  totalIncome: number;
+  incomeByCurrency: Record<string, number>;
+  expenseByCurrency: Record<string, number>;
+  categoryBreakdown: Array<{
+    categoryId: string;
+    type: string;
+    amount: number;
+    amountByCurrency: Record<string, number>;
+  }>;
+  isIncomplete: boolean;
+}
+
+interface DailyEntryBody {
+  date: string;
+  expenseByCurrency: Record<string, number>;
+  isIncomplete: boolean;
+}
+
+interface BudgetBody {
+  spent: number;
+  isIncomplete: boolean;
+}
+
+describe('Аналитика и бюджеты: операции в криптовалюте по снимку в USD', () => {
+  let ctx: CryptoTestContext;
+
+  beforeEach(async () => {
+    ctx = await setupCryptoTestContext();
+  });
+
+  afterEach(async () => {
+    await ctx.closeAndCleanup();
+  });
+
+  const record = async (body: Record<string, unknown>) => {
+    const res = await ctx.post('/transactions', {
+      accountId: ctx.accountId,
+      date: IN_RANGE.toISOString(),
+      ...body,
+    });
+    expect(res.status).toBe(201);
+  };
+
+  const expense = (amount: number, currency: string, categoryId = 'groceries', date?: Date) =>
+    record({
+      type: 'expense',
+      categoryId,
+      amount,
+      currency,
+      ...(date && { date: date.toISOString() }),
+    });
+
+  const analytics = async (): Promise<AnalyticsBody> => {
+    const res = await ctx.get(
+      '/transactions/stats/analytics?startDate=2026-04-01&endDate=2026-04-30',
+    );
+    expect(res.status).toBe(200);
+    return res.body as AnalyticsBody;
+  };
+
+  const category = (stats: AnalyticsBody, categoryId: string) =>
+    stats.categoryBreakdown.find((c) => c.categoryId === categoryId);
+
+  it('трата в криптовалюте считается по снимку и не меняется при смене курса', async () => {
+    const btc = await addCryptoCurrency(ctx, 'bitcoin', 90_000);
+    await expense(0.001, btc);
+    await record({ type: 'income', categoryId: 'salary', amount: 0.01, currency: btc });
+
+    await setCryptoRate(ctx, btc, 120_000);
+    const stats = await analytics();
+
+    expect(stats.expenseByCurrency).toEqual({ USD: 90 });
+    expect(stats.incomeByCurrency).toEqual({ USD: 900 });
+    expect(stats.totalExpense).toBe(90);
+    expect(category(stats, 'groceries')).toMatchObject({
+      amount: 90,
+      amountByCurrency: { USD: 90 },
+    });
+    expect(stats.isIncomplete).toBe(false);
+  });
+
+  it('трата в стейблкоине считается долларами', async () => {
+    const usdt = await addStablecoinCurrency(ctx, 'tether');
+    await expense(25.5, usdt);
+
+    expect((await analytics()).expenseByCurrency).toEqual({ USD: 25.5 });
+  });
+
+  it('сумма без снимка и без курса исключена из итога, ответ помечен неполным', async () => {
+    const pepe = await addCryptoCurrency(ctx, 'pepe');
+    await expense(1_000_000, pepe);
+    await expense(50_000, 'UZS');
+    await expense(500, pepe, 'transport');
+
+    const stats = await analytics();
+
+    expect(stats.expenseByCurrency).toEqual({ UZS: 50_000 });
+    expect(stats.totalExpense).toBe(50_000);
+    expect(category(stats, 'groceries')).toMatchObject({ amountByCurrency: { UZS: 50_000 } });
+    expect(category(stats, 'transport')).toBeUndefined();
+    expect(stats.isIncomplete).toBe(true);
+  });
+
+  it('операция без снимка, но с курсом, считается по текущему курсу', async () => {
+    const btc = await addCryptoCurrency(ctx, 'bitcoin', 90_000);
+    // Запись из времени до снимков: в базе её стоимости в USD нет.
+    await ctx.dataSource.query(
+      `INSERT INTO transactions (id, user_id, account_id, category_id, amount, currency, type, date)
+       VALUES (gen_random_uuid(), $1, $2, 'groceries', 0.002, $3, 'expense', $4)`,
+      [ctx.userId, ctx.accountId, btc, IN_RANGE],
+    );
+
+    const stats = await analytics();
+
+    expect(stats.expenseByCurrency).toEqual({ USD: 180 });
+    expect(stats.isIncomplete).toBe(false);
+  });
+
+  it('фиатные суммы остаются в своих валютах, ответ полный', async () => {
+    await expense(50_000, 'UZS');
+    await expense(12.5, 'USD', 'transport');
+
+    const stats = await analytics();
+
+    expect(stats.expenseByCurrency).toEqual({ UZS: 50_000, USD: 12.5 });
+    expect(category(stats, 'groceries')).toMatchObject({ amountByCurrency: { UZS: 50_000 } });
+    expect(stats.isIncomplete).toBe(false);
+  });
+
+  it('ряд по дням тоже считает криптовалюту по снимку', async () => {
+    const btc = await addCryptoCurrency(ctx, 'bitcoin', 90_000);
+    const pepe = await addCryptoCurrency(ctx, 'pepe');
+    await expense(0.001, btc);
+    await expense(10, pepe);
+    await setCryptoRate(ctx, btc, 120_000);
+
+    // Ряд строится по локальным суткам сервера: берём окно шире и ищем нужный день по ключу.
+    const res = await ctx.get('/transactions/stats/daily?startDate=2026-04-14&endDate=2026-04-16');
+    expect(res.status).toBe(200);
+    const day = (res.body as DailyEntryBody[]).find((entry) => entry.date === '2026-04-15')!;
+
+    expect(day.expenseByCurrency).toEqual({ USD: 90 });
+    expect(day.isIncomplete).toBe(true);
+  });
+
+  it('итоги месяца главной считают криптовалюту так же', async () => {
+    const btc = await addCryptoCurrency(ctx, 'bitcoin', 90_000);
+    const pepe = await addCryptoCurrency(ctx, 'pepe');
+    await expense(0.001, btc);
+    await expense(10, pepe);
+    await setCryptoRate(ctx, btc, 120_000);
+
+    const res = await ctx.get('/transactions/stats/monthly?year=2026&month=4');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      totalExpense: 90,
+      expenseByCurrency: { USD: 90 },
+      isIncomplete: true,
+    });
+  });
+
+  describe('бюджет', () => {
+    const currentBudget = async (): Promise<BudgetBody> => {
+      const res = await ctx.get('/budgets/current');
+      expect(res.status).toBe(200);
+      return res.body as BudgetBody;
+    };
+
+    beforeEach(async () => {
+      await ctx.dataSource.query(`UPDATE profiles SET currency = 'USD' WHERE id = $1`, [
+        ctx.userId,
+      ]);
+      expect((await ctx.put('/budgets/default', { amount: 1000 })).status).toBe(200);
+    });
+
+    it('трата в криптовалюте входит в бюджет по снимку и не меняется при смене курса', async () => {
+      const btc = await addCryptoCurrency(ctx, 'bitcoin', 90_000);
+      await expense(0.001, btc, 'groceries', new Date());
+      await setCryptoRate(ctx, btc, 120_000);
+
+      expect(await currentBudget()).toMatchObject({ spent: 90, isIncomplete: false });
+    });
+
+    it('криптовалюта без снимка и без курса не входит в бюджет по курсу 1', async () => {
+      const pepe = await addCryptoCurrency(ctx, 'pepe');
+      await expense(500, pepe, 'groceries', new Date());
+      await expense(40, 'USD', 'groceries', new Date());
+
+      expect(await currentBudget()).toMatchObject({ spent: 40, isIncomplete: true });
+    });
   });
 });

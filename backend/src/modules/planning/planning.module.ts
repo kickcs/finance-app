@@ -10,6 +10,7 @@ import { BudgetRepository, GoalRepository } from './infrastructure/persistence/r
 import { BudgetsController, GoalsController } from './presentation/controllers';
 import { AccountingModule } from '../accounting/accounting.module';
 import { ExchangeModule } from '../exchange/exchange.module';
+import { CryptoModule } from '../crypto/crypto.module';
 import { IdentityModule } from '../identity/identity.module';
 
 @Module({
@@ -17,6 +18,7 @@ import { IdentityModule } from '../identity/identity.module';
     CqrsModule,
     AccountingModule,
     ExchangeModule,
+    CryptoModule,
     forwardRef(() => IdentityModule),
     TypeOrmModule.forFeature([BudgetOrmEntity, GoalOrmEntity]),
   ],
