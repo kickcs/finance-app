@@ -35,6 +35,7 @@ import {
   GoalOrmEntity,
 } from './modules/planning/infrastructure/persistence/typeorm';
 import { ExchangeRateOrmEntity } from './modules/exchange/infrastructure/persistence/typeorm';
+import { CryptoCurrencyOrmEntity } from './modules/crypto/infrastructure/persistence/typeorm/crypto-currency.orm-entity';
 import { UserSubscriptionOrmEntity } from './modules/subscription/infrastructure/persistence/typeorm';
 import { PersonOrmEntity } from './modules/person/infrastructure/persistence/typeorm';
 import { SharedReceiptOrmEntity } from './modules/receipt/infrastructure/persistence/typeorm';
@@ -57,6 +58,7 @@ import { AccountingModule } from './modules/accounting';
 import { DebtModule } from './modules/debt';
 import { PlanningModule } from './modules/planning';
 import { ExchangeModule } from './modules/exchange';
+import { CryptoModule } from './modules/crypto/crypto.module';
 import { SubscriptionModule } from './modules/subscription';
 import { ReceiptModule } from './modules/receipt/receipt.module';
 import { PersonModule } from './modules/person';
@@ -103,6 +105,7 @@ import { TelegramImportModule } from './modules/telegram-import/telegram-import.
           BudgetOrmEntity,
           GoalOrmEntity,
           ExchangeRateOrmEntity,
+          CryptoCurrencyOrmEntity,
           UserSubscriptionOrmEntity,
           PersonOrmEntity,
           SharedReceiptOrmEntity,
@@ -144,6 +147,7 @@ import { TelegramImportModule } from './modules/telegram-import/telegram-import.
     DebtModule,
     PlanningModule,
     ExchangeModule,
+    CryptoModule,
     SubscriptionModule,
     ReceiptModule,
     PersonModule,

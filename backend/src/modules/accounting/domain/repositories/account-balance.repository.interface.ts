@@ -29,4 +29,6 @@ export interface IAccountBalanceRepository {
   ): Promise<AccountBalanceData | null>;
   delete(accountId: string, currency: string): Promise<void>;
   deleteByAccountId(accountId: string, manager?: EntityManager): Promise<void>;
+  /** Валюты, которые лежат хоть на одном счёте любого пользователя. */
+  findCurrenciesInUse(): Promise<string[]>;
 }

@@ -8,7 +8,7 @@ export class ExchangeRateOrmEntity {
   @PrimaryColumn({ name: 'target_currency', type: 'varchar' })
   targetCurrency: string;
 
-  @Column({ type: 'decimal', precision: 18, scale: 8 })
+  @Column({ type: 'decimal', precision: 36, scale: 18 })
   rate: number;
 
   @UpdateDateColumn({ name: 'updated_at' })

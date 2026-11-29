@@ -1,0 +1,67 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  Query,
+  StreamableFile,
+} from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { SkipThrottle } from '@nestjs/throttler';
+import { Public } from '../../../../common/decorators/public.decorator';
+import { AddCryptoCurrencyDto, SearchCryptoCatalogDto } from '../dto/crypto.dto';
+import {
+  GetCryptoCurrenciesQuery,
+  GetCryptoIconQuery,
+  SearchCryptoCatalogQuery,
+} from '../../application/queries';
+import { AddCryptoCurrencyCommand } from '../../application/commands';
+import { CATALOG_ID_PATTERN } from '../../domain/crypto-key';
+import type { CryptoImage } from '../../domain/crypto-catalog.provider';
+
+const ICON_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+@Controller('crypto')
+export class CryptoController {
+  constructor(
+    private readonly queryBus: QueryBus,
+    private readonly commandBus: CommandBus,
+  ) {}
+
+  /** GET /crypto/catalog/search?q=ton — поиск по каталогу CoinGecko. */
+  @Get('catalog/search')
+  async search(@Query() dto: SearchCryptoCatalogDto): Promise<unknown> {
+    return this.queryBus.execute(new SearchCryptoCatalogQuery(dto.q));
+  }
+
+  /** GET /crypto/currencies — справочник выбранных криптовалют с курсом к USD. */
+  @Get('currencies')
+  async list(): Promise<unknown> {
+    return this.queryBus.execute(new GetCryptoCurrenciesQuery());
+  }
+
+  /** POST /crypto/currencies — выбрать криптовалюту из каталога. */
+  @Post('currencies')
+  async add(@Body() dto: AddCryptoCurrencyDto): Promise<unknown> {
+    return this.commandBus.execute(new AddCryptoCurrencyCommand(dto.id));
+  }
+
+  /**
+   * GET /crypto/icons/:id. Открыт без токена: `<img>` не шлёт заголовок авторизации. Троттлинг
+   * снят, потому что выдача поиска тянет десятки иконок разом, а отдаются они из кэша.
+   */
+  @Public()
+  @SkipThrottle()
+  @Get('icons/:id')
+  @Header('Cache-Control', `public, max-age=${ICON_MAX_AGE_SECONDS}, immutable`)
+  async icon(@Param('id') id: string): Promise<StreamableFile> {
+    if (!CATALOG_ID_PATTERN.test(id)) throw new BadRequestException('Некорректный id криптовалюты');
+    const image = await this.queryBus.execute<GetCryptoIconQuery, CryptoImage>(
+      new GetCryptoIconQuery(id),
+    );
+    return new StreamableFile(image.body, { type: image.contentType, length: image.body.length });
+  }
+}

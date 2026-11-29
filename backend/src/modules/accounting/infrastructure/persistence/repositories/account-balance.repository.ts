@@ -129,6 +129,14 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
     await repo.delete({ accountId });
   }
 
+  async findCurrenciesInUse(): Promise<string[]> {
+    const rows = await this.ormRepository
+      .createQueryBuilder('b')
+      .select('DISTINCT b.currency', 'currency')
+      .getRawMany<{ currency: string }>();
+    return rows.map((row) => row.currency);
+  }
+
   private toData(entity: AccountBalanceOrmEntity): AccountBalanceData {
     return {
       id: entity.id,

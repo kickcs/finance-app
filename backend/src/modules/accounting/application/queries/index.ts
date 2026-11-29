@@ -45,6 +45,8 @@ export * from './get-balances-by-account/get-balances-by-account.query';
 export * from './get-balances-by-account/get-balances-by-account.handler';
 export * from './get-balances-by-accounts/get-balances-by-accounts.query';
 export * from './get-balances-by-accounts/get-balances-by-accounts.handler';
+export * from './get-currencies-in-use/get-currencies-in-use.query';
+export * from './get-currencies-in-use/get-currencies-in-use.handler';
 
 // Import handlers for module registration
 import { GetAccountsHandler } from './get-accounts/get-accounts.handler';
@@ -65,6 +67,7 @@ import { GetBalancesByAccountsHandler } from './get-balances-by-accounts/get-bal
 import { CountTransactionsByAccountHandler } from './count-transactions-by-account/count-transactions-by-account.handler';
 import { GetHashtagsHandler } from './get-hashtags/get-hashtags.handler';
 import { GetQuickActionsHandler } from './get-quick-actions/get-quick-actions.handler';
+import { GetCurrenciesInUseHandler } from './get-currencies-in-use/get-currencies-in-use.handler';
 
 export const QueryHandlers = [
   GetAccountsHandler,
@@ -85,4 +88,5 @@ export const QueryHandlers = [
   CountTransactionsByAccountHandler,
   GetHashtagsHandler,
   GetQuickActionsHandler,
+  GetCurrenciesInUseHandler,
 ];
