@@ -6,7 +6,7 @@ import { cryptoQueryKeys } from './queryKeys';
 import type { CryptoCurrency } from '../model/types';
 
 /** Бэкенд обновляет курсы раз в 5 минут — чаще спрашивать незачем. */
-const RATES_REFRESH_MS = 5 * 60 * 1000;
+export const RATES_REFRESH_MS = 5 * 60 * 1000;
 
 function registerSymbols(currencies: CryptoCurrency[]): void {
   registerCurrencySymbols(currencies.map((c) => [c.code, c.symbol] as const));

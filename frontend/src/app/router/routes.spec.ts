@@ -29,6 +29,7 @@ describe('таблица маршрутов', () => {
       ROUTE_NAMES.ACCOUNTS,
       ROUTE_NAMES.NEW_TRANSACTION,
       ROUTE_NAMES.HISTORY,
+      ROUTE_NAMES.PORTFOLIO,
     ];
 
     for (const name of lazyRouteNames) {
@@ -39,6 +40,10 @@ describe('таблица маршрутов', () => {
         `маршрут ${String(name)} подключён не ленивым загрузчиком`,
       ).toBe('function');
     }
+  });
+
+  it('«Портфель» открывается по /portfolio', () => {
+    expect(router.resolve('/portfolio').name).toBe(ROUTE_NAMES.PORTFOLIO);
   });
 
   it('оболочка приложения тоже подключена лениво', () => {

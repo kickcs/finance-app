@@ -19,6 +19,7 @@ import {
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { SplitParticipantList, useSplitTransactionEdit } from '@/features/split-expense';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
+import { CATEGORY_IDS } from '@/shared/config/categoryIds';
 import {
   PaymentPartsEditor,
   buildSecondPartPayload,
@@ -50,6 +51,10 @@ const { getCategoriesByType } = useCategories(userId);
 // Check if transaction is a transfer or adjustment
 const isTransfer = computed(() => props.transaction?.type === 'transfer');
 const isAdjustment = computed(() => props.transaction?.type === 'adjustment');
+// Начальная позиция — тоже корректировка, но пользователь знает её под своим именем.
+const isOpeningPosition = computed(
+  () => props.transaction?.category_id === CATEGORY_IDS.OPENING_POSITION,
+);
 
 // Запись расчёта по долгу: сумму и тип сервер сверяет с остатком долга, поэтому их не правят отсюда.
 const isSettlementRecord = computed(() => !!props.transaction?.settlement_id);
@@ -298,7 +303,15 @@ const isFormValid = computed(() => {
 <template>
   <UModal
     :model-value="modelValue"
-    :title="isTransferView ? 'Перевод' : isAdjustment ? 'Коррекция баланса' : 'Редактировать'"
+    :title="
+      isTransferView
+        ? 'Перевод'
+        : isAdjustment
+          ? isOpeningPosition
+            ? 'Начальная позиция'
+            : 'Коррекция баланса'
+          : 'Редактировать'
+    "
     @update:model-value="emit('update:modelValue', $event)"
   >
     <!-- Error Message -->
@@ -367,10 +380,10 @@ const isFormValid = computed(() => {
           <UIcon name="balance" size="md" class="text-slate-500" />
         </div>
         <p class="text-sm text-text-primary-light dark:text-text-primary-dark font-medium mb-0.5">
-          Это коррекция баланса
+          {{ isOpeningPosition ? 'Это начальная позиция' : 'Это коррекция баланса' }}
         </p>
         <p class="text-xs text-text-tertiary-light dark:text-text-tertiary-dark">
-          Коррекции можно только удалить
+          {{ isOpeningPosition ? 'Её можно только удалить' : 'Коррекции можно только удалить' }}
         </p>
       </div>
 

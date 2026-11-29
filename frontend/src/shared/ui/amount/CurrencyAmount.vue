@@ -5,6 +5,8 @@ import { formatQuantityParts } from '@/shared/lib/format/currency';
 const props = defineProps<{
   amount: number;
   currency: string;
+  /** Тикер-суффикс не нужен там, где валюта уже подписана рядом. */
+  hideSymbol?: boolean;
 }>();
 
 // У криптовалюты всегда 8 знаков: приглушённые нули держат разряды и не спорят со значимыми.
@@ -21,6 +23,6 @@ const parts = computed(() => formatQuantityParts(props.amount, props.currency));
       class="text-text-tertiary-light dark:text-text-tertiary-dark font-normal"
       v-text="parts.trailingZeros"
     />
-    <span v-if="parts.symbol">&nbsp;{{ parts.symbol }}</span>
+    <span v-if="parts.symbol && !hideSymbol">&nbsp;{{ parts.symbol }}</span>
   </span>
 </template>

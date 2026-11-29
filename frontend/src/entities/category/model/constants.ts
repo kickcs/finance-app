@@ -226,6 +226,15 @@ export const ADJUSTMENT_CATEGORY: Category = {
   type: 'adjustment',
 };
 
+// Крипта, купленная до начала учёта: пополняет счёт, но в доходы не попадает.
+export const OPENING_POSITION_CATEGORY: Category = {
+  id: 'opening_position',
+  name: 'Начальная позиция',
+  icon: 'savings',
+  color: '#f59e0b',
+  type: 'adjustment',
+};
+
 export const ALL_CATEGORIES = [
   ...EXPENSE_CATEGORIES,
   ...INCOME_CATEGORIES,
@@ -233,6 +242,7 @@ export const ALL_CATEGORIES = [
   TRANSFER_CATEGORY,
   COMMISSION_CATEGORY,
   ADJUSTMENT_CATEGORY,
+  OPENING_POSITION_CATEGORY,
 ];
 
 export function getCategoryById(id: string): Category | undefined {

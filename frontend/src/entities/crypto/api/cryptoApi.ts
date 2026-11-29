@@ -1,5 +1,10 @@
 import { API_URL, http } from '@/shared/api/http';
-import type { CryptoCatalogCoin, CryptoCurrency } from '../model/types';
+import type {
+  CryptoCatalogCoin,
+  CryptoCurrency,
+  CryptoPortfolio,
+  PortfolioPosition,
+} from '../model/types';
 
 interface CatalogCoinResponse {
   id: string;
@@ -27,6 +32,30 @@ function transformCoin(coin: CatalogCoinResponse): CryptoCatalogCoin {
   };
 }
 
+interface PortfolioPositionResponse extends CryptoCurrencyResponse {
+  quantity: number;
+  accounts: Array<{ accountId: string; accountName: string; quantity: number }>;
+  averageUsdPrice: number | null;
+  usdValue: number | null;
+  usdCost: number | null;
+  unrealizedUsdProfit: number | null;
+  unrealizedProfitPercent: number | null;
+  realizedUsdProfit: number | null;
+  share: number | null;
+}
+
+interface PortfolioResponse {
+  currency: string;
+  totalUsdValue: number;
+  totalValue: number | null;
+  unrealizedUsdProfit: number;
+  unrealizedProfitPercent: number | null;
+  realizedUsdProfit: number;
+  isIncomplete: boolean;
+  rateUpdatedAt: string | null;
+  positions: PortfolioPositionResponse[];
+}
+
 function transformCurrency(currency: CryptoCurrencyResponse): CryptoCurrency {
   return {
     ...transformCoin(currency),
@@ -34,6 +63,39 @@ function transformCurrency(currency: CryptoCurrencyResponse): CryptoCurrency {
     usd_rate: currency.usdRate,
     usd_change_24h: currency.usdChange24h,
     rate_updated_at: currency.rateUpdatedAt,
+  };
+}
+
+function transformPosition(position: PortfolioPositionResponse): PortfolioPosition {
+  return {
+    ...transformCurrency(position),
+    quantity: position.quantity,
+    accounts: position.accounts.map((a) => ({
+      account_id: a.accountId,
+      account_name: a.accountName,
+      quantity: a.quantity,
+    })),
+    average_usd_price: position.averageUsdPrice,
+    usd_value: position.usdValue,
+    usd_cost: position.usdCost,
+    unrealized_usd_profit: position.unrealizedUsdProfit,
+    unrealized_profit_percent: position.unrealizedProfitPercent,
+    realized_usd_profit: position.realizedUsdProfit,
+    share: position.share,
+  };
+}
+
+function transformPortfolio(portfolio: PortfolioResponse): CryptoPortfolio {
+  return {
+    currency: portfolio.currency,
+    total_usd_value: portfolio.totalUsdValue,
+    total_value: portfolio.totalValue,
+    unrealized_usd_profit: portfolio.unrealizedUsdProfit,
+    unrealized_profit_percent: portfolio.unrealizedProfitPercent,
+    realized_usd_profit: portfolio.realizedUsdProfit,
+    is_incomplete: portfolio.isIncomplete,
+    rate_updated_at: portfolio.rateUpdatedAt,
+    positions: portfolio.positions.map(transformPosition),
   };
 }
 
@@ -48,6 +110,11 @@ export const cryptoApi = {
   async getCurrencies(): Promise<CryptoCurrency[]> {
     const data = await http.get<CryptoCurrencyResponse[]>('/crypto/currencies');
     return data.map(transformCurrency);
+  },
+
+  async getPortfolio(): Promise<CryptoPortfolio> {
+    const data = await http.get<PortfolioResponse>('/crypto/portfolio');
+    return transformPortfolio(data);
   },
 
   async addCurrency(catalogId: string): Promise<CryptoCurrency> {

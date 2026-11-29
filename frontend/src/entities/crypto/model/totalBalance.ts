@@ -53,7 +53,8 @@ export function hasCryptoBalances(balances: BalanceLike[]): boolean {
   return balances.some((b) => !isFiatCurrencyCode(b.currency));
 }
 
-function formatRateTime(iso: string, now: Date): string {
+/** Время курса: сегодня — только часы, иначе с датой. */
+export function formatRateTime(iso: string, now = new Date()): string {
   const date = new Date(iso);
   const time = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   if (date.toDateString() === now.toDateString()) return time;

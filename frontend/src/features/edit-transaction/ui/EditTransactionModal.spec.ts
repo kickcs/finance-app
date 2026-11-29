@@ -113,6 +113,14 @@ describe('EditTransactionModal', () => {
     expect(w.findComponent({ name: 'PaymentPartsEditor' }).exists()).toBe(false);
   });
 
+  it('начальную позицию не называет коррекцией баланса', async () => {
+    const w = await mountModal(
+      makeTx({ type: 'adjustment', category_id: 'opening_position', amount: 0.5, currency: 'USD' }),
+    );
+    expect(w.text()).toContain('Это начальная позиция');
+    expect(w.text()).not.toContain('коррекция');
+  });
+
   it('shows split debts of the other part and counts my share from the operation total', async () => {
     server.use(
       http.get('*/api/debts', () =>

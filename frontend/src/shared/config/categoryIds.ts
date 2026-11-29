@@ -12,4 +12,5 @@ export const CATEGORY_IDS = {
   TRANSFER: 'transfer',
   COMMISSION: 'commission',
   BALANCE_ADJUSTMENT: 'balance_adjustment',
+  OPENING_POSITION: 'opening_position',
 } as const;

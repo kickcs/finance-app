@@ -442,6 +442,24 @@ export const transactionsApi = {
     return transformTransaction(data);
   },
 
+  /** Начальная позиция: криптовалюта, купленная до начала учёта. Без `usdValue` — по курсу. */
+  async createOpeningPosition(params: {
+    accountId: string;
+    currency: string;
+    amount: number;
+    usdValue?: number;
+    date?: string;
+  }): Promise<Transaction> {
+    const data = await http.post<TransactionResponse>('/transactions/opening-position', {
+      accountId: params.accountId,
+      currency: params.currency,
+      amount: params.amount,
+      usdValue: params.usdValue,
+      date: params.date,
+    });
+    return transformTransaction(data);
+  },
+
   async update(id: string, updates: TransactionUpdates): Promise<Transaction> {
     const data = await http.patch<TransactionResponse>(`/transactions/${id}`, {
       accountId: updates.account_id,
