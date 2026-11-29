@@ -29,6 +29,8 @@ const {
   accounts,
   isLoading,
   totalBalance,
+  totalBalanceNote,
+  accountValue,
   creditCardDebt,
   localAccounts,
   handleDragStart,
@@ -93,6 +95,13 @@ async function onDeleteConfirm() {
           >
             {{ formatCurrency(totalBalance, currency) }}
           </p>
+          <p
+            v-if="totalBalanceNote && !isLoading"
+            data-testid="balance-note"
+            class="text-caption-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+          >
+            {{ totalBalanceNote }}
+          </p>
           <CreditCardDebtLine v-if="!isLoading" :amount="creditCardDebt" :currency="currency" />
         </div>
         <IconBadge icon="account_balance_wallet" size="lg" color="#3b82f6" class="shrink-0" />
@@ -131,6 +140,8 @@ async function onDeleteConfirm() {
               <AccountCard
                 data-testid="account-row"
                 :account="account"
+                :value="accountValue(account)"
+                :value-currency="currency"
                 :class="[
                   'transition-transform cursor-grab active:cursor-grabbing',
                   selectedId === account.id &&

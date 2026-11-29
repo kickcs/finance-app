@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { UIcon, Skeleton } from '@/shared/ui';
-import { formatMasked, COMPACT_FORMAT } from '@/shared/lib/format/currency';
+import { formatMasked, isFiatCurrencyCode, COMPACT_FORMAT } from '@/shared/lib/format/currency';
 import type { AccountWithBalances } from '@/entities/account';
 import { useDashboardContext } from '../../model/dashboardContext';
 import { SECTION_LABEL_CLASS, VIEW_ALL_BTN_CLASS, iconTileStyle } from './constants';
 
-const { visibleAccounts, accountsLoading, hiddenAccountCount, isHidden, nav } =
-  useDashboardContext();
+const {
+  visibleAccounts,
+  accountsLoading,
+  hiddenAccountCount,
+  isHidden,
+  currency,
+  accountValue,
+  nav,
+} = useDashboardContext();
 
 function accountBalance(account: AccountWithBalances): string {
-  const balance = account.balances?.[0];
+  const value = accountValue(account);
+  if (value !== null) return formatMasked(value, currency.value, isHidden.value, COMPACT_FORMAT);
+
+  // Криптосчёт без курса: первый баланс (часто нулевой фиат) выглядел бы стоимостью счёта.
+  const crypto = account.balances?.filter((b) => !isFiatCurrencyCode(b.currency)) ?? [];
+  const balance = crypto.find((b) => b.balance !== 0) ?? crypto[0] ?? account.balances?.[0];
   if (!balance) return '0';
   return formatMasked(balance.balance, balance.currency, isHidden.value, COMPACT_FORMAT);
 }

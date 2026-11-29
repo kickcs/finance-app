@@ -356,6 +356,46 @@ describe('DashboardPage', () => {
       expect(note).toContain('SOL');
     });
 
+    it('строка криптосчёта в виджете «Счета»: стоимость по курсу и количество с тикером', async () => {
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      const row = wrapper.find('[data-testid="widget-accounts"]').text();
+      expect(row).toContain('500,05\u00A0млн');
+      expect(row).toContain('BTC');
+      expect(row).not.toContain('CG:BITCOIN');
+    });
+
+    it('в компактном виде криптосчёт показывает стоимость по курсу', async () => {
+      localStorage.setItem('dashboard_compact_mode', 'true');
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="compact-accounts"]').text()).toContain('500,05\u00A0млн');
+    });
+
+    it('в компактном виде без курса — количество криптовалюты, а не первый баланс', async () => {
+      localStorage.setItem('dashboard_compact_mode', 'true');
+      useCryptoScenario({
+        cryptoBalances: [['CG:SOLANA', 10]],
+        currencies: [cryptoCurrency('CG:SOLANA', 'SOL', null)],
+      });
+
+      const wrapper = await renderPage();
+
+      const chip = wrapper.find('[data-testid="compact-accounts"]').text();
+      expect(chip).toContain('10\u00A0SOL');
+      expect(chip).not.toContain('UZS');
+    });
+
     it('без криптовалюты подписи о курсе нет', async () => {
       const wrapper = await renderPage();
 

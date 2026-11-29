@@ -9,6 +9,9 @@ withDefaults(
     loading?: boolean;
     hidden?: boolean;
     hiddenCount?: number;
+    /** Стоимость криптосчёта в `currency`; `null` — без стоимости. */
+    accountValue?: (account: AccountWithBalances) => number | null;
+    currency?: string;
   }>(),
   { hiddenCount: 0 },
 );
@@ -47,6 +50,8 @@ defineEmits<{
           :account="account"
           :compact="true"
           :hidden="hidden"
+          :value="accountValue?.(account)"
+          :value-currency="currency"
           :class="[
             '!rounded-none !border-0',
             index < accounts.length - 1 && 'border-b border-border-light dark:border-border-dark',

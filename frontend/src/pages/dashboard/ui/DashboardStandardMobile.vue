@@ -30,6 +30,7 @@ const {
   visibleAccounts,
   hiddenAccountCount,
   hasCrypto,
+  accountValue,
   userId,
   recentTransactions,
   categoryBreakdown,
@@ -99,6 +100,8 @@ const firstActivityWidgetId = computed(() =>
             :loading="accountsLoading"
             :hidden="isHidden"
             :hidden-count="hiddenAccountCount"
+            :account-value="accountValue"
+            :currency="currency"
             @account-click="nav.toAccount"
             @add-click="nav.toNewAccount"
             @view-all="nav.toAccounts"

@@ -29,6 +29,8 @@ export interface DashboardContext {
   hiddenAccountCount: ComputedRef<number>;
   /** Криптовалюта есть хотя бы на одном счёте, в том числе скрытом. */
   hasCrypto: ComputedRef<boolean>;
+  /** Стоимость криптосчёта в валюте пользователя; `null` — крипты нет или курс известен не у всей. */
+  accountValue: (account: AccountWithBalances) => number | null;
   recentTransactions: Ref<Transaction[]>;
   categoryBreakdown: Ref<CategoryBreakdown[]>;
   debts: Ref<Debt[]>;
@@ -59,7 +61,7 @@ export interface DashboardContext {
 
   // Loading flags
   accountsLoading: Ref<boolean>;
-  ratesLoading: Ref<boolean>;
+  ratesLoading: Readonly<Ref<boolean>>;
   analyticsLoading: Ref<boolean>;
   recentTxLoading: Ref<boolean>;
   debtsLoading: Ref<boolean>;

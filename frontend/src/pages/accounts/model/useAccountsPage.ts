@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/vue-query';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
-import { useExchangeRates } from '@/shared/api';
 import { useHaptics } from '@/shared/lib/haptics';
 import {
   useAccounts,
@@ -14,6 +13,7 @@ import {
 import { useEditAccount } from '@/features/edit-account';
 import { useAdjustBalance } from '@/features/adjust-balance';
 import { transactionsApi, transactionQueryKeys } from '@/entities/transaction';
+import { describeTotalBalance, hasCryptoBalances, useBalanceValuation } from '@/entities/crypto';
 import type { Account } from '@/shared/api/database.types';
 
 /**
@@ -35,12 +35,14 @@ export function useAccountsPage(selectedAccountId: MaybeRefOrGetter<string | nul
   // Get user currency (profile-first, falls back to localStorage)
   const { currency } = useUserCurrency();
 
-  // Exchange rates for currency conversion
-  const { convert } = useExchangeRates(currency);
-
   // Use real data from API
   const { accounts, totalBalancesByCurrency, isLoading, reorderAccounts, refetch } =
     useAccounts(userId);
+
+  const allBalances = computed(() => accounts.value.flatMap((a) => a.balances));
+  const { valueOf, cryptoValueOf } = useBalanceValuation(userId, currency, () =>
+    hasCryptoBalances(allBalances.value),
+  );
 
   // Local mutable list for draggable (mobile only, harmless if unused)
   const localAccounts = ref<AccountWithBalances[]>([]);
@@ -53,27 +55,27 @@ export function useAccountsPage(selectedAccountId: MaybeRefOrGetter<string | nul
     { immediate: true },
   );
 
-  // Total balance converted to user's main currency
-  const totalBalance = computed(() => {
-    const balances = totalBalancesByCurrency.value;
-    let total = 0;
-    for (const [curr, amount] of Object.entries(balances)) {
-      total += convert(amount, curr);
-    }
-    return total;
-  });
+  // Тот же итог, что на главной: крипта по живому курсу, без курса — не входит.
+  const balanceSummary = computed(() => valueOf(allBalances.value));
+  const totalBalance = computed(() => balanceSummary.value.total);
+  const totalBalanceNote = computed(() => describeTotalBalance(balanceSummary.value));
 
   // Долг по кредиткам считается отдельно от итога: в «Общем балансе» он уже
   // вычтен (баланс карты отрицательный), а строка под ним объясняет, за счёт
   // чего итог просел.
-  const creditCardDebt = computed(() => {
-    const byCurrency = sumCreditCardDebtByCurrency(accounts.value);
-    let total = 0;
-    for (const [curr, amount] of Object.entries(byCurrency)) {
-      total += convert(amount, curr);
-    }
-    return total;
-  });
+  const creditCardDebt = computed(
+    () =>
+      valueOf(
+        Object.entries(sumCreditCardDebtByCurrency(accounts.value)).map(([currency, balance]) => ({
+          currency,
+          balance,
+        })),
+      ).total,
+  );
+
+  function accountValue(account: AccountWithBalances): number | null {
+    return cryptoValueOf(account.balances);
+  }
 
   function handleAddAccount() {
     router.push({ name: ROUTE_NAMES.NEW_ACCOUNT });
@@ -200,6 +202,8 @@ export function useAccountsPage(selectedAccountId: MaybeRefOrGetter<string | nul
     accounts,
     isLoading,
     totalBalance,
+    totalBalanceNote,
+    accountValue,
     creditCardDebt,
     totalBalancesByCurrency,
     localAccounts,

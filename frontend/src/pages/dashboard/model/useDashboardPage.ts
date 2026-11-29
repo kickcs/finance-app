@@ -182,6 +182,7 @@ export function useDashboardPage() {
     visibleAccounts: data.visibleAccounts,
     hiddenAccountCount: data.hiddenAccountCount,
     hasCrypto: data.hasCrypto,
+    accountValue: data.accountValue,
     recentTransactions: data.recentTransactions,
     categoryBreakdown: data.categoryBreakdown,
     debts: data.debts,

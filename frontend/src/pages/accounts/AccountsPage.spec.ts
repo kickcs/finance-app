@@ -10,6 +10,7 @@ import {
   mockSecondAccountResponse,
   mockCreditCardAccountResponse,
 } from '@/test/mocks/handlers/accounts';
+import { balanceResponse, cryptoCurrencyResponse, uzsRatesHandler } from '@/test/fixtures/crypto';
 
 // Stub for vuedraggable — renders scoped slot for each item
 const DraggableStub = defineComponent({
@@ -195,6 +196,122 @@ describe('AccountsPage', () => {
 
       // Both accounts are shown — total is sum of converted balances
       expect(wrapper.text()).toContain('Общий баланс');
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Криптовалюта в общем балансе
+  // -----------------------------------------------------------------------
+  describe('криптовалюта в общем балансе', () => {
+    function useCryptoAccount(
+      cryptoBalances: Array<[string, number]>,
+      currencies: ReturnType<typeof cryptoCurrencyResponse>[],
+    ) {
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              balances: [
+                balanceResponse('acc-1', 'UZS', 50_000),
+                ...cryptoBalances.map(([code, amount]) => balanceResponse('acc-1', code, amount)),
+              ],
+            },
+          ]),
+        ),
+        http.get('*/api/crypto/currencies', () => HttpResponse.json(currencies)),
+        uzsRatesHandler,
+      );
+    }
+
+    it('входит по живому курсу к USD, а не как сумы', async () => {
+      useCryptoAccount(
+        [['CG:BITCOIN', 0.5]],
+        [cryptoCurrencyResponse('CG:BITCOIN', 'BTC', 100_000)],
+      );
+
+      const wrapper = await renderPage();
+
+      // 50 000 сумов + 0,5 BTC × 100 000 $ × 10 000
+      expect(wrapper.text()).toContain('500\u00A0050\u00A0000');
+    });
+
+    it('валюта без курса исключена, итог помечен неполным', async () => {
+      useCryptoAccount(
+        [
+          ['CG:BITCOIN', 0.5],
+          ['CG:SOLANA', 10],
+        ],
+        [
+          cryptoCurrencyResponse('CG:BITCOIN', 'BTC', 100_000),
+          cryptoCurrencyResponse('CG:SOLANA', 'SOL', null),
+        ],
+      );
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.text()).toContain('500\u00A0050\u00A0000');
+      const note = wrapper.find('[data-testid="balance-note"]').text();
+      expect(note).toContain('Итог неполный');
+      expect(note).toContain('SOL');
+    });
+
+    function useBinance(
+      balances: Array<[string, number]>,
+      currencies: ReturnType<typeof cryptoCurrencyResponse>[],
+    ) {
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              name: 'Binance',
+              balances: balances.map(([code, amount]) => balanceResponse('acc-1', code, amount)),
+            },
+          ]),
+        ),
+        http.get('*/api/crypto/currencies', () => HttpResponse.json(currencies)),
+        uzsRatesHandler,
+      );
+    }
+
+    const accountRow = (wrapper: Awaited<ReturnType<typeof renderPage>>) =>
+      wrapper.findComponent({ name: 'AccountCard' }).text();
+
+    it('строка криптосчёта: стоимость по живому курсу и количество с тикером', async () => {
+      useBinance(
+        [
+          ['USD', 0],
+          ['CG:BITCOIN', 0.0155],
+        ],
+        [cryptoCurrencyResponse('CG:BITCOIN', 'BTC', 100_000)],
+      );
+
+      const row = accountRow(await renderPage());
+
+      // 0,0155 BTC × 100 000 $ × 10 000 = 15,5 млн сумов
+      expect(row).toContain('15,5\u00A0млн');
+      expect(row).toContain('0,0155');
+      expect(row).toContain('BTC');
+      expect(row).not.toContain('CG:BITCOIN');
+      expect(row).not.toContain('$0');
+    });
+
+    it('строка криптосчёта без курса: только количество, без ложной стоимости', async () => {
+      useBinance(
+        [
+          ['USD', 0],
+          ['CG:SOLANA', 10],
+        ],
+        [cryptoCurrencyResponse('CG:SOLANA', 'SOL', null)],
+      );
+
+      const row = accountRow(await renderPage());
+
+      expect(row).toContain('SOL');
+      expect(row).not.toContain('CG:SOLANA');
+      expect(row).not.toContain('$0');
+      expect(row).not.toContain('UZS');
     });
   });
 

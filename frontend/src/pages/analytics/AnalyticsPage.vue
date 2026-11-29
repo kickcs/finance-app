@@ -14,6 +14,7 @@ import { PageContainer, UCard, EmptyState, UIcon } from '@/shared/ui';
 import { useDailyStats, transactionQueryKeys } from '@/entities/transaction';
 import { useBudget } from '@/entities/budget';
 import { useAccounts } from '@/entities/account';
+import { hasCryptoBalances, useBalanceValuation } from '@/entities/crypto';
 import { toLocalISODate } from '@/shared/lib/date';
 import {
   PeriodBar,
@@ -113,17 +114,23 @@ const comparisonPercent = computed(() => {
 });
 
 // --- Available balance ---
-const availableBalance = computed(() => {
+const availableBalances = computed(() => {
   const selectedIds = filters.value.selectedAccountIds;
   const filtered =
     selectedIds.length > 0
       ? accounts.value.filter((a) => selectedIds.includes(a.id))
       : accounts.value.filter((a) => a.type === 'basic');
-
-  return filtered.reduce((sum, acc) => {
-    return sum + acc.balances.reduce((bSum, b) => bSum + convertAmount(b.balance, b.currency), 0);
-  }, 0);
+  return filtered.flatMap((a) => a.balances);
 });
+const { valueOf } = useBalanceValuation(userId, currency, () =>
+  hasCryptoBalances(availableBalances.value),
+);
+const availableSummary = computed(() => valueOf(availableBalances.value));
+const availableBalance = computed(() => availableSummary.value.total);
+// Неполон и итог операций за период, и остаток, если у части криптовалюты нет курса.
+const showIncomplete = computed(
+  () => isIncomplete.value || availableSummary.value.missingRates.length > 0,
+);
 
 // --- Spending Pace (Month scale only, for viewed month) ---
 const { daysRemaining: financialDaysRemaining } = useFinancialPeriod();
@@ -455,7 +462,7 @@ onMounted(() => {
             />
 
             <p
-              v-if="isIncomplete"
+              v-if="showIncomplete"
               data-testid="analytics-incomplete"
               class="flex items-center gap-1.5 px-1 text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
             >

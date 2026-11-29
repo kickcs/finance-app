@@ -52,6 +52,7 @@ const {
   balanceLoading,
   visibleAccounts,
   hiddenAccountCount,
+  accountValue,
   accountsLoading,
   recentTransactions,
   recentTxLoading,
@@ -139,6 +140,8 @@ watch(
                     :key="account.id"
                     :account="account"
                     :hidden="isHidden"
+                    :value="accountValue(account)"
+                    :value-currency="currency"
                     @click="nav.toAccount(account)"
                   />
                 </div>
