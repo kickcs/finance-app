@@ -137,6 +137,18 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
     return rows.map((row) => row.currency);
   }
 
+  async findUserIdsWithCrypto(): Promise<string[]> {
+    const rows = await this.ormRepository
+      .createQueryBuilder('b')
+      .innerJoin('b.account', 'a')
+      .select('DISTINCT a.userId', 'userId')
+      // Фиат — ровно три буквы; всё остальное на балансах — ключи криптовалют (ADR 0004).
+      .where("b.currency !~ '^[A-Z]{3}$'")
+      .andWhere('b.balance <> 0')
+      .getRawMany<{ userId: string }>();
+    return rows.map((row) => row.userId);
+  }
+
   private toData(entity: AccountBalanceOrmEntity): AccountBalanceData {
     return {
       id: entity.id,

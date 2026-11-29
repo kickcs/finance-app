@@ -28,6 +28,8 @@ export interface TransactionFilter {
   categoryId?: string;
   search?: string;
   debtId?: string;
+  /** Списание или зачисление в этой валюте. */
+  currency?: string;
   /** Идентификаторы категорий — строки, не UUID: у встроенных категорий id-слаги. */
   categoryIds?: string[];
   /** Счёт-источник или счёт-получатель перевода. */

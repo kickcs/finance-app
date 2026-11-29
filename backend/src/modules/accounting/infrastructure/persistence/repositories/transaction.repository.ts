@@ -1294,6 +1294,12 @@ export class TransactionRepository implements ITransactionRepository {
       query.andWhere('t.categoryId = :categoryId', { categoryId: filter.categoryId });
     }
 
+    if (filter.currency) {
+      query.andWhere('(t.currency = :currency OR t.toCurrency = :currency)', {
+        currency: filter.currency.trim().toUpperCase(),
+      });
+    }
+
     if (filter.categoryIds?.length) {
       query.andWhere('t.categoryId IN (:...categoryIds)', { categoryIds: filter.categoryIds });
     }

@@ -17,6 +17,7 @@ import { AddCryptoCurrencyDto, SearchCryptoCatalogDto } from '../dto/crypto.dto'
 import {
   GetCryptoCurrenciesQuery,
   GetCryptoIconQuery,
+  GetPortfolioHistoryQuery,
   GetPortfolioQuery,
   type PortfolioResponse,
   SearchCryptoCatalogQuery,
@@ -24,6 +25,7 @@ import {
 import { AddCryptoCurrencyCommand } from '../../application/commands';
 import { CATALOG_ID_PATTERN } from '../../domain/crypto-key';
 import type { CryptoImage } from '../../domain/crypto-catalog.provider';
+import type { PortfolioValuePoint } from '../../domain/repositories/portfolio-history.repository.interface';
 
 const ICON_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
@@ -50,6 +52,12 @@ export class CryptoController {
   @Get('portfolio')
   async portfolio(@CurrentUser('sub') userId: string): Promise<PortfolioResponse> {
     return this.queryBus.execute(new GetPortfolioQuery(userId));
+  }
+
+  /** GET /crypto/portfolio/history — стоимость портфеля в USD по дням из ежедневных снимков. */
+  @Get('portfolio/history')
+  async portfolioHistory(@CurrentUser('sub') userId: string): Promise<PortfolioValuePoint[]> {
+    return this.queryBus.execute(new GetPortfolioHistoryQuery(userId));
   }
 
   /** POST /crypto/currencies — выбрать криптовалюту из каталога. */
