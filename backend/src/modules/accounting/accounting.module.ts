@@ -34,6 +34,7 @@ import {
 // Cross-module
 import { DebtModule } from '../debt/debt.module';
 import { IdentityModule } from '../identity/identity.module';
+import { CryptoModule } from '../crypto/crypto.module';
 
 // Presentation
 import {
@@ -49,6 +50,7 @@ import {
   imports: [
     CqrsModule,
     DebtModule,
+    CryptoModule,
     forwardRef(() => IdentityModule),
     TypeOrmModule.forFeature([
       AccountOrmEntity,

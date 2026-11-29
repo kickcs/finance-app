@@ -7,7 +7,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../../src/app.module';
 import { AccountOrmEntity } from '../../src/modules/accounting/infrastructure/persistence/typeorm/account.orm-entity';
-import { AccountBalanceOrmEntity } from '../../src/modules/accounting/infrastructure/persistence/typeorm/account-balance.orm-entity';
 import { TransactionOrmEntity } from '../../src/modules/accounting/infrastructure/persistence/typeorm/transaction.orm-entity';
 import { DebtOrmEntity } from '../../src/modules/debt/infrastructure/persistence/typeorm/debt.orm-entity';
 import { ProfileOrmEntity } from '../../src/modules/identity/infrastructure/persistence/typeorm';
@@ -20,6 +19,7 @@ import {
   type ICryptoCatalogProvider,
 } from '../../src/modules/crypto/domain/crypto-catalog.provider';
 import { cryptoKeyFromCatalogId } from '../../src/modules/crypto/domain/crypto-key';
+import { CryptoRateSyncScheduler } from '../../src/modules/crypto/application/services/crypto-rate-sync.scheduler';
 
 /** Каталог вместо CoinGecko: тесты в сеть не ходят. */
 export class FakeCryptoCatalog implements ICryptoCatalogProvider {
@@ -67,6 +67,8 @@ export interface CryptoTestContext {
   sharedCoinId: (id: string) => Promise<string>;
   get: (path: string) => request.Test;
   post: (path: string, body: object) => request.Test;
+  patch: (path: string, body: object) => request.Test;
+  put: (path: string, body: object) => request.Test;
   /** Запрос без токена — как `<img>` за иконкой. */
   anonymousGet: (path: string) => request.Test;
   closeAndCleanup: () => Promise<void>;
@@ -146,11 +148,19 @@ export async function setupCryptoTestContext(): Promise<CryptoTestContext> {
     get: (path) => request(server).get(`/api${path}`).set('Authorization', `Bearer ${token}`),
     post: (path, body) =>
       request(server).post(`/api${path}`).set('Authorization', `Bearer ${token}`).send(body),
+    patch: (path, body) =>
+      request(server).patch(`/api${path}`).set('Authorization', `Bearer ${token}`).send(body),
+    put: (path, body) =>
+      request(server).put(`/api${path}`).set('Authorization', `Bearer ${token}`).send(body),
     anonymousGet: (path) => request(server).get(`/api${path}`),
     closeAndCleanup: async () => {
       await dataSource.getRepository(TransactionOrmEntity).delete({ userId });
       await dataSource.getRepository(DebtOrmEntity).delete({ userId });
-      await dataSource.getRepository(AccountBalanceOrmEntity).delete({ accountId });
+      await dataSource.query('DELETE FROM budgets WHERE user_id = $1', [userId]);
+      await dataSource.query(
+        'DELETE FROM account_balances WHERE account_id IN (SELECT id FROM accounts WHERE user_id = $1)',
+        [userId],
+      );
       await dataSource.getRepository(AccountOrmEntity).delete({ userId });
       await dataSource.getRepository(ProfileOrmEntity).delete({ id: userId });
       for (const id of usedCoinIds) {
@@ -162,4 +172,45 @@ export async function setupCryptoTestContext(): Promise<CryptoTestContext> {
       await app.close();
     },
   };
+}
+
+/** Криптовалюта в справочнике по id этого прогона; с ценой — сразу с курсом к USD. Возвращает ключ. */
+export async function addCryptoCurrency(
+  ctx: CryptoTestContext,
+  name: string,
+  usdPrice?: number,
+): Promise<string> {
+  const c = coin(ctx.coinId(name), name);
+  if (usdPrice !== undefined) {
+    ctx.catalog.quotes.set(c.id, quote(c, usdPrice));
+  } else {
+    // Без курса валюту выбирают из выдачи поиска, когда источник курсов недоступен.
+    ctx.catalog.searchResults.set(name, [c]);
+    await ctx.get(`/crypto/catalog/search?q=${name}`);
+    ctx.catalog.unavailable = true;
+  }
+  const res = await ctx.post('/crypto/currencies', { id: c.id });
+  ctx.catalog.unavailable = false;
+  if (res.status !== 201) throw new Error(`Криптовалюта ${name} не добавилась: ${res.status}`);
+  return (res.body as { code: string }).code;
+}
+
+/** Настоящий стейблкоин из зашитого списка (`tether`, `usd-coin`). Возвращает ключ. */
+export async function addStablecoinCurrency(ctx: CryptoTestContext, id: string): Promise<string> {
+  const c = coin(await ctx.sharedCoinId(id), id);
+  ctx.catalog.quotes.set(c.id, quote(c, 0.9998));
+  const res = await ctx.post('/crypto/currencies', { id: c.id });
+  if (res.status !== 201) throw new Error(`Стейблкоин ${id} не добавился: ${res.status}`);
+  return (res.body as { code: string }).code;
+}
+
+/** Новый курс приходит так же, как по расписанию: пакетным запросом по валютам на балансах. */
+export async function setCryptoRate(
+  ctx: CryptoTestContext,
+  code: string,
+  usdPrice: number,
+): Promise<void> {
+  const id = code.slice('CG:'.length).toLowerCase();
+  ctx.catalog.quotes.set(id, quote(coin(id, id), usdPrice));
+  await ctx.app.get(CryptoRateSyncScheduler).handleCron();
 }

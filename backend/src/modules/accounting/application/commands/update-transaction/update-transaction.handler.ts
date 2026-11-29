@@ -21,6 +21,7 @@ import {
   isServiceCategoryId,
 } from '../../../domain/constants/default-categories';
 import { BalanceCalculationService } from '../../../domain/services/balance-calculation.service';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 const SETTLEMENT_RECORD_LOCKED =
   'Запись расчёта по долгу меняется со стороны долга: отмените расчёт и проведите заново';
@@ -76,6 +77,7 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
     private readonly debtRepository: IDebtRepository,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: UpdateTransactionCommand) {
@@ -189,6 +191,9 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
         crypto.randomUUID(),
       );
     }
+
+    this.usdValuation.stamp(transaction);
+    this.usdValuation.stamp(keptSibling);
 
     let changedAccounts: Account[] = [];
 

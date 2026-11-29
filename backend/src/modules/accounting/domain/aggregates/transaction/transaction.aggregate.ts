@@ -1,5 +1,5 @@
 import { AggregateRoot } from '../../../../../shared/domain/base';
-import { Money } from '../../../../../shared/domain/value-objects';
+import { Money, isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
 import { TransactionType } from '../../value-objects';
 import {
   TransactionCreatedEvent,
@@ -26,7 +26,15 @@ export interface TransactionProps {
   paymentGroupId: string | null;
   /** Общий id записей одного расчёта по долгу; ставится при создании и больше не меняется. */
   settlementId: string | null;
+  /** Стоимость в USD на момент записи; только у операций со стороной в криптовалюте (ADR 0003). */
+  usdValue?: number | null;
   createdAt: Date;
+}
+
+/** Сторона операции: списание или зачисление. */
+export interface MoneySide {
+  amount: number;
+  currency: string;
 }
 
 /**
@@ -47,6 +55,9 @@ export class Transaction extends AggregateRoot<string> {
   private _toAmount: Money | null;
   private _paymentGroupId: string | null;
   private readonly _settlementId: string | null;
+  private _usdValue: number | null;
+  /** Суммы или валюты поменялись после последней оценки, либо операция ещё не оценена. */
+  private _valuationStale: boolean;
   private _createdAt: Date;
 
   private constructor(props: TransactionProps) {
@@ -65,7 +76,16 @@ export class Transaction extends AggregateRoot<string> {
     this._toAmount = props.toAmount;
     this._paymentGroupId = props.paymentGroupId;
     this._settlementId = props.settlementId;
+    this._usdValue = props.usdValue ?? null;
+    this._valuationStale = false;
     this._createdAt = props.createdAt;
+  }
+
+  /** Новая операция ещё не оценена. */
+  private static fresh(props: TransactionProps): Transaction {
+    const transaction = new Transaction(props);
+    transaction._valuationStale = true;
+    return transaction;
   }
 
   /**
@@ -85,7 +105,7 @@ export class Transaction extends AggregateRoot<string> {
     isInformational: boolean = false,
     settlementId?: string,
   ): Transaction {
-    const transaction = new Transaction({
+    const transaction = Transaction.fresh({
       id,
       userId,
       accountId,
@@ -101,6 +121,7 @@ export class Transaction extends AggregateRoot<string> {
       toAmount: null,
       paymentGroupId: null,
       settlementId: settlementId ?? null,
+      usdValue: null,
       createdAt: new Date(),
     });
 
@@ -128,7 +149,7 @@ export class Transaction extends AggregateRoot<string> {
     isInformational: boolean = false,
     settlementId?: string,
   ): Transaction {
-    const transaction = new Transaction({
+    const transaction = Transaction.fresh({
       id,
       userId,
       accountId,
@@ -144,6 +165,7 @@ export class Transaction extends AggregateRoot<string> {
       toAmount: null,
       paymentGroupId: null,
       settlementId: settlementId ?? null,
+      usdValue: null,
       createdAt: new Date(),
     });
 
@@ -178,7 +200,7 @@ export class Transaction extends AggregateRoot<string> {
     date: Date,
     description?: string,
   ): Transaction {
-    const transaction = new Transaction({
+    const transaction = Transaction.fresh({
       id,
       userId,
       accountId: fromAccountId,
@@ -194,6 +216,7 @@ export class Transaction extends AggregateRoot<string> {
       toAmount: Money.create(toAmount, toCurrency),
       paymentGroupId: null,
       settlementId: null,
+      usdValue: null,
       createdAt: new Date(),
     });
 
@@ -238,7 +261,7 @@ export class Transaction extends AggregateRoot<string> {
     isNegative: boolean,
     description?: string,
   ): Transaction {
-    const transaction = new Transaction({
+    const transaction = Transaction.fresh({
       id,
       userId,
       accountId,
@@ -254,6 +277,7 @@ export class Transaction extends AggregateRoot<string> {
       toAmount: null,
       paymentGroupId: null,
       settlementId: null,
+      usdValue: null,
       createdAt: new Date(),
     });
 
@@ -365,6 +389,36 @@ export class Transaction extends AggregateRoot<string> {
     return this._settlementId;
   }
 
+  get usdValue(): number | null {
+    return this._usdValue;
+  }
+
+  /** Списание и, у перевода, зачисление. */
+  get moneySides(): MoneySide[] {
+    const sides: MoneySide[] = [{ amount: this._amount.amount, currency: this.currency }];
+    if (this._toAmount) {
+      sides.push({ amount: this._toAmount.amount, currency: this._toAmount.currencyCode });
+    }
+    return sides;
+  }
+
+  /**
+   * Оценка нужна новой операции и операции, у которой поменялись суммы или валюты. Крипто-операция
+   * без снимка (курса не было при записи) получает его при любой правке.
+   */
+  get needsRevaluation(): boolean {
+    if (this._valuationStale) return true;
+    return (
+      this._usdValue === null && this.moneySides.some((side) => !isFiatCurrencyCode(side.currency))
+    );
+  }
+
+  /** Записывает снимок стоимости в USD; `null` — оценить нечем или операция фиатная. */
+  revalue(usdValue: number | null): void {
+    this._usdValue = usdValue;
+    this._valuationStale = false;
+  }
+
   /**
    * Частью оплаты с двух счетов может быть только обычный доход или расход:
    * у долговых и информационных записей своя связка и своя логика баланса.
@@ -411,6 +465,8 @@ export class Transaction extends AggregateRoot<string> {
       this._categoryId = data.categoryId;
       changes.categoryId = data.categoryId;
     }
+
+    const sidesBefore = JSON.stringify(this.moneySides);
 
     if (data.amount !== undefined || data.currency !== undefined) {
       const newAmount = data.amount ?? this._amount.amount;
@@ -490,6 +546,10 @@ export class Transaction extends AggregateRoot<string> {
       }
       this._toAccountId = null;
       this._toAmount = null;
+    }
+
+    if (JSON.stringify(this.moneySides) !== sidesBefore) {
+      this._valuationStale = true;
     }
 
     if (this._paymentGroupId !== null && !this.canBePaymentGroupPart) {

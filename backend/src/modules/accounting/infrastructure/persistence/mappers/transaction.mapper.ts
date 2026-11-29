@@ -24,6 +24,7 @@ export class TransactionMapper {
           : null,
       paymentGroupId: ormEntity.paymentGroupId ?? null,
       settlementId: ormEntity.settlementId ?? null,
+      usdValue: ormEntity.usdValue === null ? null : Number(ormEntity.usdValue),
       createdAt: ormEntity.createdAt,
     });
   }
@@ -48,6 +49,7 @@ export class TransactionMapper {
     ormEntity.toCurrency = transaction.toCurrency;
     ormEntity.paymentGroupId = transaction.paymentGroupId;
     ormEntity.settlementId = transaction.settlementId;
+    ormEntity.usdValue = transaction.usdValue;
     ormEntity.createdAt = transaction.createdAt;
 
     return ormEntity;

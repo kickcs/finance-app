@@ -9,6 +9,8 @@ import { DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
 import { DomainEventPublisher } from '../../../../../shared';
 import { Account } from '../../../domain/aggregates/account';
 import { Transaction } from '../../../domain/aggregates/transaction';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
 describe('UpdateTransactionHandler', () => {
   let handler: UpdateTransactionHandler;
@@ -95,6 +97,8 @@ describe('UpdateTransactionHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UpdateTransactionHandler,
+        UsdValuationService,
+        { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: DEBT_REPOSITORY, useValue: mockDebtRepository },

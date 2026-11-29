@@ -14,6 +14,7 @@ import {
 import { DomainEventPublisher } from '../../../../../shared';
 import { currencyDecimals } from '../../../../../shared/domain/value-objects';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 @CommandHandler(AdjustBalanceCommand)
 export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceCommand> {
@@ -24,6 +25,7 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
     private readonly accountRepository: IAccountRepository,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: AdjustBalanceCommand) {
@@ -59,6 +61,8 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
       isNegative,
       description,
     );
+
+    this.usdValuation.stamp(transaction);
 
     if (isNegative) {
       account.debit(absoluteAmount, currency);

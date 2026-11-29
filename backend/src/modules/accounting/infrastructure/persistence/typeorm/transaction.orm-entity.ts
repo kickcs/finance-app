@@ -61,4 +61,7 @@ export class TransactionOrmEntity {
 
   @Column({ name: 'settlement_id', type: 'uuid', nullable: true })
   settlementId: string | null;
+
+  @Column({ name: 'usd_value', type: 'decimal', precision: 24, scale: 8, nullable: true })
+  usdValue: number | null;
 }
