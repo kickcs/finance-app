@@ -6,8 +6,8 @@ describe('paymentPartReturnedAmount', () => {
   const cash = (returned: number) => ({ amount: 40, returned });
 
   const split = (cardReturned: number, cashReturned = 0) => [
-    paymentPartReturnedAmount(card(cardReturned), cash(cashReturned)),
-    paymentPartReturnedAmount(cash(cashReturned), card(cardReturned)),
+    paymentPartReturnedAmount(card(cardReturned), cash(cashReturned), 'UZS'),
+    paymentPartReturnedAmount(cash(cashReturned), card(cardReturned), 'UZS'),
   ];
 
   it('возврат в пределах части остаётся на ней', () => {
@@ -31,7 +31,11 @@ describe('paymentPartReturnedAmount', () => {
 
   it('копейки не оставляют хвост float', () => {
     expect(
-      paymentPartReturnedAmount({ amount: 0.2, returned: 0 }, { amount: 0.1, returned: 0.3 }),
+      paymentPartReturnedAmount(
+        { amount: 0.2, returned: 0 },
+        { amount: 0.1, returned: 0.3 },
+        'USD',
+      ),
     ).toBe(0.2);
   });
 });

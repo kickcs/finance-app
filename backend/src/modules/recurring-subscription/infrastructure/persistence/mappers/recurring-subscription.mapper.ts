@@ -4,6 +4,7 @@ import {
   type SubscriptionStatus,
 } from '../../../domain/aggregates/recurring-subscription';
 import { RecurringSubscriptionOrmEntity } from '../typeorm/recurring-subscription.orm-entity';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 export class RecurringSubscriptionMapper {
   // TypeORM returns PostgreSQL `date` columns as `YYYY-MM-DD` strings via the
@@ -45,7 +46,7 @@ export class RecurringSubscriptionMapper {
     ormEntity.userId = subscription.userId;
     ormEntity.name = subscription.name;
     ormEntity.description = subscription.description;
-    ormEntity.amount = subscription.amount;
+    ormEntity.amount = roundToCurrency(subscription.amount, subscription.currency);
     ormEntity.currency = subscription.currency;
     ormEntity.accountId = subscription.accountId;
     ormEntity.icon = subscription.icon;

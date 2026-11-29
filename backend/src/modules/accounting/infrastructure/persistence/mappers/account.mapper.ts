@@ -1,6 +1,6 @@
 import { Account, AccountBalance } from '../../../domain/aggregates/account';
 import { AccountType } from '../../../domain/value-objects';
-import { Currency, Money } from '../../../../../shared/domain/value-objects';
+import { Currency, Money, roundToCurrency } from '../../../../../shared/domain/value-objects';
 import { AccountOrmEntity } from '../typeorm/account.orm-entity';
 import { AccountBalanceOrmEntity } from '../typeorm/account-balance.orm-entity';
 
@@ -57,13 +57,15 @@ export class AccountMapper {
     ormEntity.balance = primaryBalance?.balanceAmount ?? 0;
     ormEntity.currency = primaryBalance?.currencyCode ?? 'USD';
 
-    // Type-specific fields
-    ormEntity.creditLimit = account.creditLimit;
+    // Type-specific fields; суммы — в основной валюте счёта и по её точности
+    const toAccountMoney = (amount: number | null) =>
+      amount === null ? null : roundToCurrency(amount, ormEntity.currency);
+    ormEntity.creditLimit = toAccountMoney(account.creditLimit);
     ormEntity.gracePeriodDays = account.gracePeriodDays;
     ormEntity.billingDay = account.billingDay;
-    ormEntity.totalAmount = account.totalAmount;
+    ormEntity.totalAmount = toAccountMoney(account.totalAmount);
     ormEntity.interestRate = account.interestRate;
-    ormEntity.monthlyPayment = account.monthlyPayment;
+    ormEntity.monthlyPayment = toAccountMoney(account.monthlyPayment);
     ormEntity.startDate = account.startDate;
     ormEntity.endDate = account.endDate;
     ormEntity.maturityDate = account.maturityDate;

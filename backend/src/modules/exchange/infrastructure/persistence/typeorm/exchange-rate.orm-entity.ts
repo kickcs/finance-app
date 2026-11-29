@@ -2,10 +2,10 @@ import { Entity, Column, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity('exchange_rates')
 export class ExchangeRateOrmEntity {
-  @PrimaryColumn({ name: 'base_currency', type: 'varchar', length: 3 })
+  @PrimaryColumn({ name: 'base_currency', type: 'varchar' })
   baseCurrency: string;
 
-  @PrimaryColumn({ name: 'target_currency', type: 'varchar', length: 3 })
+  @PrimaryColumn({ name: 'target_currency', type: 'varchar' })
   targetCurrency: string;
 
   @Column({ type: 'decimal', precision: 18, scale: 8 })

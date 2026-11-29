@@ -11,6 +11,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { CURRENCY_CODE_MAX_LENGTH } from '../../../../shared/domain/value-objects';
 
 export class ImportTransactionItemDto {
   @IsOptional()
@@ -32,7 +33,7 @@ export class ImportTransactionItemDto {
   accountName: string;
 
   @IsString()
-  @MaxLength(10)
+  @MaxLength(CURRENCY_CODE_MAX_LENGTH)
   currency: string;
 
   @IsDateString()

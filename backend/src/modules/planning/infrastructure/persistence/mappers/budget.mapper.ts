@@ -1,5 +1,6 @@
 import { Budget } from '../../../domain/aggregates/budget';
 import { BudgetOrmEntity } from '../typeorm/budget.orm-entity';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 export class BudgetMapper {
   static toDomain(ormEntity: BudgetOrmEntity): Budget {
@@ -22,7 +23,7 @@ export class BudgetMapper {
     ormEntity.userId = budget.userId;
     ormEntity.year = budget.year;
     ormEntity.month = budget.month;
-    ormEntity.amount = budget.amount;
+    ormEntity.amount = roundToCurrency(budget.amount, budget.currency);
     ormEntity.currency = budget.currency;
     ormEntity.isDefault = budget.isDefault;
     ormEntity.createdAt = budget.createdAt;

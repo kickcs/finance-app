@@ -1,3 +1,5 @@
+import { roundToCurrency } from '../../../../shared/domain/value-objects';
+
 export interface PaymentPartReturns {
   amount: number;
   /** Возвраты по долгам, указывающим на эту часть. */
@@ -11,11 +13,8 @@ export interface PaymentPartReturns {
 export function paymentPartReturnedAmount(
   part: PaymentPartReturns,
   sibling: PaymentPartReturns,
+  currency: string,
 ): number {
-  const overflow = Math.max(0, roundCents(sibling.returned - sibling.amount));
-  return Math.min(part.amount, roundCents(part.returned + overflow));
-}
-
-function roundCents(value: number): number {
-  return Math.round(value * 100) / 100;
+  const overflow = Math.max(0, roundToCurrency(sibling.returned - sibling.amount, currency));
+  return Math.min(part.amount, roundToCurrency(part.returned + overflow, currency));
 }

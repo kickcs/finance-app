@@ -257,7 +257,10 @@ export class Debt extends AggregateRoot<string> {
     const restored = this._remainingAmount.add(Money.create(applied + forgiven, this.currency));
     this._remainingAmount =
       restored.amount > this._totalAmount.amount ? this._totalAmount : restored;
-    this._forgivenAmount = Math.max(0, Math.round((this._forgivenAmount - forgiven) * 100) / 100);
+    this._forgivenAmount = Math.max(
+      0,
+      Money.create(this._forgivenAmount - forgiven, this.currency).amount,
+    );
 
     if (this._remainingAmount.amount > 0) this.reopen();
   }

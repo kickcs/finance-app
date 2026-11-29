@@ -359,6 +359,7 @@ export class TransactionRepository implements ITransactionRepository {
                 amount: paymentSibling.amountValue,
                 returned: returnedAmountsMap[paymentSibling.id] ?? 0,
               },
+              domain.currency,
             )
           : ownReturned;
         return Object.assign(domain, {

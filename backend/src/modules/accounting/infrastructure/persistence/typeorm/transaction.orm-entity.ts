@@ -14,7 +14,7 @@ export class TransactionOrmEntity {
   @Column({ name: 'category_id', type: 'text' })
   categoryId: string;
 
-  @Column({ type: 'decimal', precision: 18, scale: 2 })
+  @Column({ type: 'decimal', precision: 24, scale: 8 })
   amount: number;
 
   @Column({ default: 'UZS' })
@@ -48,8 +48,8 @@ export class TransactionOrmEntity {
     name: 'to_amount',
     nullable: true,
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
   })
   toAmount: number | null;
 

@@ -1,4 +1,5 @@
 import { ValueObject } from '../../../../shared/domain/base';
+import { Currency } from '../../../../shared/domain/value-objects';
 
 interface CurrencyPairProps {
   baseCurrency: string;
@@ -19,22 +20,22 @@ export class CurrencyPair extends ValueObject<CurrencyPairProps> {
       throw new Error('Currency codes cannot be null or empty');
     }
 
-    const base = baseCurrency.toUpperCase().trim();
-    const target = targetCurrency.toUpperCase().trim();
-
-    if (base.length !== 3) {
-      throw new Error(`Invalid base currency code: ${baseCurrency}`);
-    }
-
-    if (target.length !== 3) {
-      throw new Error(`Invalid target currency code: ${targetCurrency}`);
-    }
+    const base = CurrencyPair.parseCode(baseCurrency, 'base');
+    const target = CurrencyPair.parseCode(targetCurrency, 'target');
 
     if (base === target) {
       throw new Error('Base and target currencies must be different');
     }
 
     return new CurrencyPair({ baseCurrency: base, targetCurrency: target });
+  }
+
+  private static parseCode(code: string, side: 'base' | 'target'): string {
+    try {
+      return Currency.create(code).code;
+    } catch {
+      throw new Error(`Invalid ${side} currency code: ${code}`);
+    }
   }
 
   get baseCurrency(): string {

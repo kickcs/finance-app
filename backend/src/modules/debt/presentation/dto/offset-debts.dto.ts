@@ -1,4 +1,5 @@
 import { IsString, MaxLength, MinLength } from 'class-validator';
+import { CURRENCY_CODE_MAX_LENGTH } from '../../../../shared/domain/value-objects';
 
 export class OffsetDebtsDto {
   @IsString()
@@ -8,6 +9,6 @@ export class OffsetDebtsDto {
 
   @IsString()
   @MinLength(3)
-  @MaxLength(3)
+  @MaxLength(CURRENCY_CODE_MAX_LENGTH)
   currency: string;
 }

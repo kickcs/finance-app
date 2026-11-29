@@ -21,7 +21,7 @@ export class AccountBalanceOrmEntity {
   @Column()
   currency: string;
 
-  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0 })
+  @Column({ type: 'decimal', precision: 24, scale: 8, default: 0 })
   balance: number;
 
   @CreateDateColumn({ name: 'created_at' })

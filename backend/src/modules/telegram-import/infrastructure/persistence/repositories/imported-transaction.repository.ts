@@ -14,6 +14,7 @@ import {
   suggestionKey,
   MerchantCategoryRow,
 } from '../../../domain/category-suggestion';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 function toDomain(orm: ImportedTransactionOrmEntity): ImportedTransaction {
   return {
@@ -38,8 +39,11 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
         this.repo.create({
           ...data,
           status: data.status ?? 'pending',
-          amount: data.amount === null ? null : data.amount.toFixed(2),
-          balanceAfter: data.balanceAfter === null ? null : data.balanceAfter.toFixed(2),
+          amount: data.amount === null ? null : String(roundToCurrency(data.amount, data.currency)),
+          balanceAfter:
+            data.balanceAfter === null
+              ? null
+              : String(roundToCurrency(data.balanceAfter, data.currency)),
         }),
       );
       return toDomain(saved);
@@ -160,8 +164,8 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
   async decreaseAmount(id: string, delta: number): Promise<void> {
     const orm = await this.repo.findOne({ where: { id } });
     if (!orm || orm.amount === null) return;
-    const next = Math.max(0, Math.round((Number(orm.amount) - delta) * 100) / 100);
-    await this.repo.update(id, { amount: next.toFixed(2) });
+    const next = Math.max(0, roundToCurrency(Number(orm.amount) - delta, orm.currency));
+    await this.repo.update(id, { amount: String(next) });
   }
 
   async findTransferCounterpart(params: {
@@ -187,8 +191,8 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
       .andWhere('it.id != :excludeId', { excludeId: params.excludeId })
       .andWhere('it.status = :status', { status: 'pending' })
       .andWhere('it.type = :type', { type: params.oppositeType })
-      // точное сравнение корректно: колонка numeric(18,2), записи тоже идут через toFixed(2)
-      .andWhere('it.amount = :amount', { amount: params.amount.toFixed(2) })
+      // точное сравнение корректно: обе суммы записаны округлёнными по валюте, сравнение числовое
+      .andWhere('it.amount = :amount', { amount: params.amount })
       .andWhere('it.occurredAt BETWEEN :from AND :to', { from, to })
       .getOne();
     return orm ? toDomain(orm) : null;

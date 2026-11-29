@@ -12,6 +12,7 @@ import {
 } from '../../../../exchange/application/services/exchange-rate-cache.service';
 import { BudgetResponseMapper } from '../../mappers';
 import { convertExpensesToCurrency, calcBudgetPercentage } from '../convert-expenses';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 @QueryHandler(GetBudgetForMonthQuery)
 export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonthQuery> {
@@ -53,7 +54,7 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
     return {
       budget: BudgetResponseMapper.toResponse(budget),
       spent,
-      remaining: Math.round((budget.amount - spent) * 100) / 100,
+      remaining: roundToCurrency(budget.amount - spent, budget.currency),
       percentage: calcBudgetPercentage(spent, budget.amount),
     };
   }

@@ -1,7 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { ALL_DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
 
-/** Деньги хранятся с двумя знаками — остатки округляем так же, иначе копейка зависает. */
+/**
+ * Долги бывают только в фиате, а у него в обороте два знака: остатки округляем так же, иначе копейка
+ * зависает. Предпросмотр на фронтенде округляет так же, иначе сверка с ним разойдётся.
+ */
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }

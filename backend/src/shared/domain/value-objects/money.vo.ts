@@ -8,7 +8,7 @@ interface MoneyProps {
 
 /**
  * Money Value Object
- * Represents a monetary amount with currency
+ * Сумма в валюте, округлённая до точности этой валюты.
  */
 export class Money extends ValueObject<MoneyProps> {
   private constructor(props: MoneyProps) {
@@ -22,8 +22,7 @@ export class Money extends ValueObject<MoneyProps> {
 
     const currencyVo = typeof currency === 'string' ? Currency.create(currency) : currency;
 
-    // Round to 2 decimal places
-    const roundedAmount = Math.round(amount * 100) / 100;
+    const roundedAmount = currencyVo.round(amount);
 
     return new Money({
       amount: roundedAmount,
@@ -113,6 +112,6 @@ export class Money extends ValueObject<MoneyProps> {
   }
 
   toString(): string {
-    return `${this.amount.toFixed(2)} ${this.currencyCode}`;
+    return `${this.amount.toFixed(this.currency.decimals)} ${this.currencyCode}`;
   }
 }

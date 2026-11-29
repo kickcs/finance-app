@@ -1,4 +1,5 @@
 import type { IExchangeRateCache } from '../../../exchange/application/services/exchange-rate-cache.service';
+import { roundToCurrency } from '../../../../shared/domain/value-objects';
 
 /** Cap displayed percentage to avoid absurd UI values. */
 export const MAX_PERCENTAGE = 999;
@@ -10,7 +11,7 @@ export function calcBudgetPercentage(spent: number, budgetAmount: number): numbe
 
 /**
  * Convert a multi-currency expense map to a single target currency.
- * Returns the total rounded to 2 decimal places.
+ * Returns the total rounded to the target currency precision.
  */
 export function convertExpensesToCurrency(
   expenseByCurrency: Record<string, number>,
@@ -26,5 +27,5 @@ export function convertExpensesToCurrency(
       total += rateResult ? amount * rateResult.rate : amount;
     }
   }
-  return Math.round(total * 100) / 100;
+  return roundToCurrency(total, targetCurrency);
 }

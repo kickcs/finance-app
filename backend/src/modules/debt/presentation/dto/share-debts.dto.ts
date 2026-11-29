@@ -11,6 +11,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { CURRENCY_CODE_MAX_LENGTH } from '../../../../shared/domain/value-objects';
 
 class SharedDebtEntryDto {
   @IsString()
@@ -21,7 +22,7 @@ class SharedDebtEntryDto {
   direction: 'given' | 'taken';
 
   @IsString()
-  @MaxLength(10)
+  @MaxLength(CURRENCY_CODE_MAX_LENGTH)
   currency: string;
 
   @IsNumber()
@@ -52,7 +53,7 @@ export class ShareDebtsDto {
   personName: string;
 
   @IsString()
-  @MaxLength(10)
+  @MaxLength(CURRENCY_CODE_MAX_LENGTH)
   currency: string;
 
   @IsNumber()
