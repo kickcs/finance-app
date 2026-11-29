@@ -7,6 +7,7 @@ import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Transaction } from '@/shared/api/database.types';
 import type { TransactionUpdates } from '@/entities/transaction';
+import { registerCurrencySymbols } from '@/shared/lib/format/currency';
 import EditTransactionModal from './EditTransactionModal.vue';
 
 const ACCOUNTS = ['acc-1', 'acc-2'].map(
@@ -111,6 +112,16 @@ describe('EditTransactionModal', () => {
   it('does not offer a second account on an informational row', async () => {
     const w = await mountModal(makeTx({ is_informational: true }));
     expect(w.findComponent({ name: 'PaymentPartsEditor' }).exists()).toBe(false);
+  });
+
+  it('у суммы в криптовалюте подпись — тикер, а не ключ валюты', async () => {
+    registerCurrencySymbols([['CG:BITCOIN', 'BTC']]);
+    const w = await mountModal(
+      makeTx({ amount: 0.0155, currency: 'CG:BITCOIN', net_amount: 0.0155 }),
+    );
+
+    expect(w.text()).toContain('BTC');
+    expect(w.text()).not.toContain('CG:BITCOIN');
   });
 
   it('начальную позицию не называет коррекцией баланса', async () => {

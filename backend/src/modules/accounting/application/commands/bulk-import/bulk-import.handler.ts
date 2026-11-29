@@ -18,6 +18,7 @@ import {
   CATEGORY_REPOSITORY,
 } from '../../../domain/repositories/category.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 @CommandHandler(BulkImportCommand)
 export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
@@ -30,6 +31,7 @@ export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
     private readonly categoryRepository: ICategoryRepository,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: BulkImportCommand) {
@@ -126,6 +128,7 @@ export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
         account.debit(absAmount, row.currency);
       }
 
+      this.usdValuation.stamp(transaction);
       transactionsToSave.push(transaction);
       accountsToSave.set(account.id, account);
     }

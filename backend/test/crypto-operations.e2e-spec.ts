@@ -207,6 +207,29 @@ describe('Операции в криптовалюте: снимок в USD, к�
 
       expect((await read(expense.id)).usdValue).toBeNull();
     });
+
+    it('импорт из файла записывает снимок так же, как ручной ввод', async () => {
+      const btc = await addCrypto('bitcoin', 90_000);
+
+      const res = await ctx.post('/import/transactions', {
+        transactions: [
+          {
+            note: null,
+            amount: -0.002,
+            categoryName: 'Продукты',
+            accountName: 'Binance',
+            currency: btc,
+            date: DATE,
+          },
+        ],
+      });
+      expect(res.status).toBe(200);
+
+      const history = await ctx.get(`/transactions/by-account/${ctx.accountId}`);
+      expect(history.body).toEqual([
+        expect.objectContaining({ amount: 0.002, currency: btc, usdValue: 180 }),
+      ]);
+    });
   });
 
   describe('конвертация и комиссия', () => {

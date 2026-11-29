@@ -301,10 +301,26 @@ describe('Криптовалюта: каталог, справочник, кур
       expect((await ctx.anonymousGet(`/crypto/icons/${eth.id}`)).status).toBe(200);
     });
 
-    it('неизвестная монета — 404', async () => {
+    it('неизвестная монета — 404, и браузер его не запоминает', async () => {
       const res = await ctx.anonymousGet(`/crypto/icons/${ctx.coinId('unknown')}`);
 
       expect(res.status).toBe(404);
+      expect(res.headers['cache-control'] ?? '').not.toMatch(/max-age|immutable/);
+    });
+
+    it('сбой источника — 503 без долгого кэша: иконка подтянется при следующем показе', async () => {
+      const eth = coin(ctx.coinId('ethereum'), 'eth');
+      ctx.catalog.searchResults.set('eth', [eth]);
+      await ctx.get('/crypto/catalog/search?q=eth');
+      ctx.catalog.unavailable = true;
+
+      const failed = await ctx.anonymousGet(`/crypto/icons/${eth.id}`);
+      ctx.catalog.unavailable = false;
+      const retried = await ctx.anonymousGet(`/crypto/icons/${eth.id}`);
+
+      expect(failed.status).toBe(503);
+      expect(failed.headers['cache-control'] ?? '').not.toMatch(/max-age|immutable/);
+      expect(retried.status).toBe(200);
     });
   });
 

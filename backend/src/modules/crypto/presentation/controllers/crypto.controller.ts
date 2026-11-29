@@ -3,13 +3,14 @@ import {
   Body,
   Controller,
   Get,
-  Header,
   Param,
   Post,
   Query,
+  Res,
   StreamableFile,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import type { Response } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../../../../common/decorators/public.decorator';
 import { CurrentUser } from '../../../../common';
@@ -73,12 +74,16 @@ export class CryptoController {
   @Public()
   @SkipThrottle()
   @Get('icons/:id')
-  @Header('Cache-Control', `public, max-age=${ICON_MAX_AGE_SECONDS}, immutable`)
-  async icon(@Param('id') id: string): Promise<StreamableFile> {
+  async icon(
+    @Param('id') id: string,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<StreamableFile> {
     if (!CATALOG_ID_PATTERN.test(id)) throw new BadRequestException('Некорректный id криптовалюты');
     const image = await this.queryBus.execute<GetCryptoIconQuery, CryptoImage>(
       new GetCryptoIconQuery(id),
     );
+    // Заголовок на успешном ответе, а не декоратором: иначе ошибки 404/503 тоже кэшировались бы на месяц.
+    response.setHeader('Cache-Control', `public, max-age=${ICON_MAX_AGE_SECONDS}, immutable`);
     return new StreamableFile(image.body, { type: image.contentType, length: image.body.length });
   }
 }

@@ -40,6 +40,11 @@ export class SnapshotPortfolioValuesHandler implements ICommandHandler<SnapshotP
           ),
           this.queryBus.execute<GetProfileQuery, { timezone: string }>(new GetProfileQuery(userId)),
         ]);
+        // Без курса часть монет выпала бы из итога, и на графике появился бы ложный провал.
+        if (portfolio.isIncomplete) {
+          this.logger.warn(`Portfolio snapshot skipped for ${userId}: some rates are missing`);
+          continue;
+        }
         await this.history.save(userId, {
           date: formatDateInTz(at, profile.timezone),
           usdValue: portfolio.totalUsdValue,

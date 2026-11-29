@@ -6,6 +6,7 @@ import { AccountSelector } from '@/entities/account';
 import type { AccountWithBalances } from '@/entities/account';
 import {
   formatCurrency,
+  getCurrencyLabel,
   inputDecimalsFor,
   toPlainNumberString,
 } from '@/shared/lib/format/currency';
@@ -476,7 +477,7 @@ const isFormValid = computed(() => {
             variant="currency"
             type="number"
             :max-decimals="inputDecimalsFor(transaction!.currency)"
-            :suffix="transaction!.currency"
+            :suffix="getCurrencyLabel(transaction!.currency)"
             :disabled="isSettlementRecord"
             @update:model-value="handleAmountInput($event)"
             @blur="checkAmountChange"

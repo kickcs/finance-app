@@ -151,6 +151,17 @@ describe('Портфель: экран валюты и история стоим
       expect(await history()).toEqual([{ date: '2026-11-11', usdValue: 60_000 }]);
     });
 
+    it('у части монет нет курса — снимок за день не пишется, а не проседает', async () => {
+      const btc = await addCryptoCurrency(ctx, 'bitcoin', 60_000);
+      const pepe = await addCryptoCurrency(ctx, 'pepe');
+      await openPosition(btc, 0.5, 20_000);
+      await openPosition(pepe, 1_000_000, 10);
+
+      await snapshotAt('2026-11-10T18:55:00.000Z');
+
+      expect(await history()).toEqual([]);
+    });
+
     it('без криптовалюты снимков нет, история пустая', async () => {
       await snapshotAt('2026-11-10T18:55:00.000Z');
 
