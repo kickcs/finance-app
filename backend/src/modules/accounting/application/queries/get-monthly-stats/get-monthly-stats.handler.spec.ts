@@ -2,6 +2,8 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { GetMonthlyStatsHandler } from './get-monthly-stats.handler';
 import { GetMonthlyStatsQuery } from './get-monthly-stats.query';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
 describe('GetMonthlyStatsHandler', () => {
   let handler: GetMonthlyStatsHandler;
@@ -30,6 +32,8 @@ describe('GetMonthlyStatsHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GetMonthlyStatsHandler,
+        UsdValuationService,
+        { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
       ],
     }).compile();
@@ -49,7 +53,7 @@ describe('GetMonthlyStatsHandler', () => {
 
     const result = await handler.execute(new GetMonthlyStatsQuery('user-1', 2026, 3));
 
-    expect(result).toEqual(stats);
+    expect(result).toEqual({ ...stats, isIncomplete: false });
     expect(mockTransactionRepository.getMonthlyStats).toHaveBeenCalledWith(
       'user-1',
       2026,
@@ -70,7 +74,7 @@ describe('GetMonthlyStatsHandler', () => {
 
     const result = await handler.execute(new GetMonthlyStatsQuery('user-1', 2026, 3, 15));
 
-    expect(result).toEqual(stats);
+    expect(result).toEqual({ ...stats, isIncomplete: false });
     expect(mockTransactionRepository.getMonthlyStats).toHaveBeenCalledWith(
       'user-1',
       2026,

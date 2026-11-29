@@ -71,8 +71,8 @@ export class ExchangeRateCacheService implements IExchangeRateCache {
 
     // Cross-rate through USD
     if (base !== INTERMEDIATE_CURRENCY && target !== INTERMEDIATE_CURRENCY) {
-      const usdToFrom = this.cache.get(this.toKey(INTERMEDIATE_CURRENCY, base));
-      const usdToTo = this.cache.get(this.toKey(INTERMEDIATE_CURRENCY, target));
+      const usdToFrom = this.fromUsd(base);
+      const usdToTo = this.fromUsd(target);
 
       if (usdToFrom && usdToTo) {
         const rate = (1 / usdToFrom.rate) * usdToTo.rate;
@@ -82,6 +82,15 @@ export class ExchangeRateCacheService implements IExchangeRateCache {
       }
     }
 
+    return null;
+  }
+
+  /** Курс USD → валюта. Криптовалюта хранится наоборот, к USD: так точнее для дорогих монет. */
+  private fromUsd(currency: string): { rate: number; updatedAt: Date } | null {
+    const direct = this.cache.get(this.toKey(INTERMEDIATE_CURRENCY, currency));
+    if (direct) return { rate: direct.rate, updatedAt: direct.updatedAt };
+    const inverse = this.cache.get(this.toKey(currency, INTERMEDIATE_CURRENCY));
+    if (inverse) return { rate: inverse.getInverseRate(), updatedAt: inverse.updatedAt };
     return null;
   }
 

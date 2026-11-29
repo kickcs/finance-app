@@ -1,12 +1,13 @@
 import { computed } from 'vue';
 import { useTimestamp } from '@vueuse/core';
-import { useAccounts } from '@/entities/account';
+import { useAccounts, type AccountWithBalances } from '@/entities/account';
+import { describeTotalBalance, hasCryptoBalances, useBalanceValuation } from '@/entities/crypto';
 import { useRecentTransactions, useAnalyticsStats } from '@/entities/transaction';
 import { useDebts } from '@/entities/debt';
 import { useCategories } from '@/entities/category';
 import { useBudget } from '@/entities/budget';
 import { useUpcomingSubscriptions } from '@/entities/recurring-subscription';
-import { useProfile, useExchangeRates } from '@/shared/api';
+import { useProfile } from '@/shared/api';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { toLocalISODate } from '@/shared/lib/date';
 import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
@@ -20,7 +21,6 @@ export function useDashboardData() {
   const { user, userId } = useCurrentUser();
   const { profile } = useProfile(userId);
   const currency = computed(() => profile.value?.currency ?? DEFAULT_CURRENCY);
-  const { convert, isLoading: ratesLoading } = useExchangeRates(currency);
 
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
   const { debts, isLoading: debtsLoading } = useDebts(userId, { status: 'active' });
@@ -96,20 +96,20 @@ export function useDashboardData() {
 
   const hiddenAccountCount = computed(() => accounts.value.length - visibleAccounts.value.length);
 
-  const totalBalance = computed(() => {
-    const filteredByCurrency: Record<string, number> = {};
-    for (const account of visibleAccounts.value) {
-      for (const balance of account.balances) {
-        filteredByCurrency[balance.currency] =
-          (filteredByCurrency[balance.currency] ?? 0) + balance.balance;
-      }
-    }
-    let total = 0;
-    for (const [curr, amount] of Object.entries(filteredByCurrency)) {
-      total += convert(amount, curr);
-    }
-    return total;
-  });
+  const visibleBalances = computed(() => visibleAccounts.value.flatMap((a) => a.balances));
+
+  // Справочник крипты и виджет «Портфель» нужны только тем, у кого она есть на балансах.
+  const hasCrypto = computed(() => hasCryptoBalances(accounts.value.flatMap((a) => a.balances)));
+  const {
+    valueOf,
+    cryptoValueOf,
+    convert,
+    isLoading: valuationLoading,
+  } = useBalanceValuation(userId, currency, hasCrypto);
+
+  const balanceSummary = computed(() => valueOf(visibleBalances.value));
+  const totalBalance = computed(() => balanceSummary.value.total);
+  const totalBalanceNote = computed(() => describeTotalBalance(balanceSummary.value));
 
   const daysElapsedInMonth = computed(() => {
     const start = currentBounds.value.start;
@@ -144,8 +144,10 @@ export function useDashboardData() {
   });
 
   const balanceLoading = computed(
-    () => accountsLoading.value || ratesLoading.value || analyticsLoading.value,
+    () => accountsLoading.value || valuationLoading.value || analyticsLoading.value,
   );
+
+  const accountValue = (account: AccountWithBalances) => cryptoValueOf(account.balances);
 
   return {
     userId,
@@ -155,6 +157,7 @@ export function useDashboardData() {
     accounts,
     visibleAccounts,
     hiddenAccountCount,
+    hasCrypto,
     debts,
     expenseCategories,
     allCategories,
@@ -162,12 +165,14 @@ export function useDashboardData() {
     recentTransactions,
     upcomingSubscriptions,
     totalBalance,
+    totalBalanceNote,
+    accountValue,
     categoryBreakdown,
     accountsLoading,
     debtsLoading,
     recentTxLoading,
     analyticsLoading,
-    ratesLoading,
+    ratesLoading: valuationLoading,
     subscriptionsLoading,
     balanceLoading,
     widgetOrder,

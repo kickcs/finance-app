@@ -5,6 +5,7 @@ import { accountBalanceQueryKeys } from '@/entities/account-balance';
 import { budgetQueryKeys } from '@/entities/budget';
 import { debtQueryKeys } from '@/entities/debt';
 import { recurringSubscriptionQueryKeys } from '@/entities/recurring-subscription';
+import { cryptoQueryKeys } from '@/entities/crypto/api/queryKeys';
 
 /**
  * Invalidate all transaction-related caches.
@@ -47,6 +48,10 @@ export async function invalidateTransactionRelated(
     }),
     queryClient.invalidateQueries({
       queryKey: budgetQueryKeys.all,
+    }),
+    // Портфель считается из истории операций: любая правка задним числом меняет среднюю цену.
+    queryClient.invalidateQueries({
+      queryKey: cryptoQueryKeys.portfolioPrefix(),
     }),
   ]);
 }
@@ -94,6 +99,9 @@ export async function invalidateAccountRelated(
     }),
     queryClient.invalidateQueries({
       queryKey: accountBalanceQueryKeys.all,
+    }),
+    queryClient.invalidateQueries({
+      queryKey: cryptoQueryKeys.portfolioPrefix(),
     }),
   ]);
 }

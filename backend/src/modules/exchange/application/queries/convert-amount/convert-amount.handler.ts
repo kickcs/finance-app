@@ -5,6 +5,7 @@ import {
   IExchangeRateCache,
   EXCHANGE_RATE_CACHE,
 } from '../../services/exchange-rate-cache.service';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 @QueryHandler(ConvertAmountQuery)
 export class ConvertAmountHandler implements IQueryHandler<ConvertAmountQuery> {
@@ -25,7 +26,7 @@ export class ConvertAmountHandler implements IQueryHandler<ConvertAmountQuery> {
       throw new NotFoundException(`Exchange rate not found for ${from}/${to}`);
     }
 
-    const convertedAmount = Math.round(amount * result.rate * 100) / 100;
+    const convertedAmount = roundToCurrency(amount * result.rate, to);
 
     return {
       amount,

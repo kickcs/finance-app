@@ -42,6 +42,8 @@ export function useConvertedAnalytics(
 
   const convertAmount = (amount: number, fromCurrency: string) => convert(amount, fromCurrency);
 
+  const isIncomplete = computed(() => stats.value.is_incomplete);
+
   return {
     stats,
     convertedIncome,
@@ -52,6 +54,7 @@ export function useConvertedAnalytics(
     incomeByCurrency,
     expenseByCurrency,
     convertAmount,
+    isIncomplete,
     isLoading: computed(() => isLoading.value || ratesLoading.value),
     isFetching,
     error,

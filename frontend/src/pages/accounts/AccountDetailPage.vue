@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { RouterLink, useRouter, useRoute } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { UButton, UIcon, UCard, EmptyState, USpinner, NotFoundState } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, getCurrencyLabel, isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import { CurrencyAmount } from '@/shared/ui/amount';
 import {
   useAccounts,
   getAccountTypeLabel,
@@ -50,6 +51,11 @@ const { accounts, isLoading } = useAccounts(userId);
 const account = computed<AccountWithBalances | null>(() => {
   return accounts.value.find((a) => a.id === accountId.value) ?? null;
 });
+
+// Прибыль и средняя цена криптовалюты считаются по всем счетам — на странице «Портфель».
+const hasCryptoBalance = computed(
+  () => !!account.value?.balances.some((b) => !isFiatCurrencyCode(b.currency)),
+);
 
 // Account transactions with infinite scroll
 const {
@@ -285,14 +291,14 @@ async function handleAdjustBalance(data: {
                 class="flex justify-between items-center"
               >
                 <span class="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                  {{ balance.currency }}
+                  {{ getCurrencyLabel(balance.currency) }}
                 </span>
                 <div class="flex items-center gap-2">
-                  <span
+                  <CurrencyAmount
+                    :amount="balance.balance"
+                    :currency="balance.currency"
                     class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark"
-                  >
-                    {{ formatCurrency(balance.balance, balance.currency) }}
-                  </span>
+                  />
                   <button
                     v-if="account.balances.length > 1"
                     class="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-text-tertiary-light dark:text-text-tertiary-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-colors"
@@ -305,6 +311,32 @@ async function handleAdjustBalance(data: {
               </div>
             </div>
           </div>
+
+          <RouterLink
+            v-if="hasCryptoBalance"
+            :to="{ name: ROUTE_NAMES.PORTFOLIO }"
+            data-testid="account-portfolio-link"
+            class="mt-4 flex items-center gap-3 rounded-xl bg-surface-light px-3 py-2.5 transition-opacity hover:opacity-80 dark:bg-surface-dark"
+          >
+            <UIcon name="candlestick_chart" size="sm" class="shrink-0 text-primary" />
+            <span class="min-w-0 flex-1">
+              <span
+                class="block text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
+              >
+                Портфель
+              </span>
+              <span
+                class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
+              >
+                Прибыль и средняя цена по всем счетам
+              </span>
+            </span>
+            <UIcon
+              name="chevron_right"
+              size="sm"
+              class="shrink-0 text-text-tertiary-light dark:text-text-tertiary-dark"
+            />
+          </RouterLink>
 
           <!-- Inline Actions -->
           <div class="flex gap-2 mt-4">

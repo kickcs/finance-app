@@ -6,6 +6,8 @@ export const ROUTE_NAMES = {
   ACCOUNTS: 'accounts',
   NEW_ACCOUNT: 'new-account',
   ACCOUNT_DETAIL: 'account-detail',
+  PORTFOLIO: 'portfolio',
+  PORTFOLIO_CURRENCY: 'portfolio-currency',
   NEW_TRANSACTION: 'new-transaction',
   DEBTS_LIST: 'debts-list',
   DEBT_DETAIL: 'debt-detail',

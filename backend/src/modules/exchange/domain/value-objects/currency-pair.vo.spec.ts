@@ -40,8 +40,16 @@ describe('CurrencyPair', () => {
       expect(() => CurrencyPair.create('USD', 'EU')).toThrow('Invalid target currency code: EU');
     });
 
+    it('should accept a crypto key longer than three characters', () => {
+      const pair = CurrencyPair.create('BITCOIN', 'USD');
+      expect(pair.baseCurrency).toBe('BITCOIN');
+    });
+
     it('should throw error for too long currency code', () => {
-      expect(() => CurrencyPair.create('USDD', 'EUR')).toThrow('Invalid base currency code: USDD');
+      const tooLong = 'X'.repeat(101);
+      expect(() => CurrencyPair.create(tooLong, 'EUR')).toThrow(
+        `Invalid base currency code: ${tooLong}`,
+      );
     });
 
     it('should throw error when base and target are the same', () => {

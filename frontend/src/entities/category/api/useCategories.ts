@@ -8,6 +8,7 @@ import {
   DEBT_CATEGORIES,
   COMMISSION_CATEGORY,
   ADJUSTMENT_CATEGORY,
+  OPENING_POSITION_CATEGORY,
 } from '../model/constants';
 import type { Category } from '../model/types';
 
@@ -161,6 +162,7 @@ export function useCategories(userId: MaybeRefOrGetter<string | null>) {
     TRANSFER_CATEGORY,
     COMMISSION_CATEGORY,
     ADJUSTMENT_CATEGORY,
+    OPENING_POSITION_CATEGORY,
   ]);
 
   // Get category by ID
@@ -181,6 +183,7 @@ export function useCategories(userId: MaybeRefOrGetter<string | null>) {
 
     // Check adjustment category
     if (id === ADJUSTMENT_CATEGORY.id) return ADJUSTMENT_CATEGORY;
+    if (id === OPENING_POSITION_CATEGORY.id) return OPENING_POSITION_CATEGORY;
 
     return undefined;
   }

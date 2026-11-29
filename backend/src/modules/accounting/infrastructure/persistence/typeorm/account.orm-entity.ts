@@ -12,7 +12,7 @@ export class AccountOrmEntity {
   @Column()
   name: string;
 
-  @Column({ type: 'decimal', precision: 18, scale: 2, default: 0 })
+  @Column({ type: 'decimal', precision: 24, scale: 8, default: 0 })
   balance: number;
 
   @Column({ default: 'USD' })
@@ -34,8 +34,8 @@ export class AccountOrmEntity {
   @Column({
     name: 'credit_limit',
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
     nullable: true,
   })
   creditLimit: number | null;
@@ -50,8 +50,8 @@ export class AccountOrmEntity {
   @Column({
     name: 'total_amount',
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
     nullable: true,
   })
   totalAmount: number | null;
@@ -68,8 +68,8 @@ export class AccountOrmEntity {
   @Column({
     name: 'monthly_payment',
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
     nullable: true,
   })
   monthlyPayment: number | null;

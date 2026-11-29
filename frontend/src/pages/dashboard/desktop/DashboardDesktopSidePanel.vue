@@ -21,6 +21,7 @@ const {
   isHidden,
   widgetOrder,
   hiddenWidgets,
+  hasCrypto,
   nav,
   openBudgetSheet,
   openFinancialPeriodModal,
@@ -30,12 +31,20 @@ const {
 // в боковой панели их больше нет, иначе счета задублируются на странице.
 const orderedWidgets = computed(() =>
   widgetOrder.value.filter(
-    (id) => SIDE_PANEL_WIDGET_IDS.has(id) && id !== 'accounts' && !hiddenWidgets.value.has(id),
+    (id) =>
+      SIDE_PANEL_WIDGET_IDS.has(id) &&
+      id !== 'accounts' &&
+      !hiddenWidgets.value.has(id) &&
+      (id !== 'portfolio' || hasCrypto.value),
   ),
 );
 
 const DebtsSection = defineAsyncComponent({
   loader: () => import('@/widgets/debts-section').then((m) => m.DebtsSection),
+  delay: 0,
+});
+const PortfolioWidget = defineAsyncComponent({
+  loader: () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
   delay: 0,
 });
 const UpcomingSubscriptions = defineAsyncComponent({
@@ -76,6 +85,10 @@ const UpcomingSubscriptions = defineAsyncComponent({
           :is-hidden="isHidden"
           @configure-period="openFinancialPeriodModal"
         />
+      </section>
+
+      <section v-else-if="widgetId === 'portfolio'" data-testid="widget-portfolio">
+        <PortfolioWidget :user-id="userId" :hidden="isHidden" @open="nav.toPortfolio" />
       </section>
 
       <section v-else-if="widgetId === 'debts'">

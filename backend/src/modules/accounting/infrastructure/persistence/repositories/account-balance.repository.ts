@@ -6,6 +6,7 @@ import {
   AccountBalanceData,
 } from '../../../domain/repositories/account-balance.repository.interface';
 import { AccountBalanceOrmEntity } from '../typeorm/account-balance.orm-entity';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 @Injectable()
 export class AccountBalanceRepository implements IAccountBalanceRepository {
@@ -48,7 +49,11 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
   }
 
   async upsert(accountId: string, currency: string, balance: number): Promise<AccountBalanceData> {
-    await this.ormRepository.upsert({ accountId, currency, balance }, ['accountId', 'currency']);
+    // Пишем мимо агрегата, поэтому округляем здесь: колонка хранит 8 знаков для любой валюты
+    await this.ormRepository.upsert(
+      { accountId, currency, balance: roundToCurrency(balance, currency) },
+      ['accountId', 'currency'],
+    );
 
     const entity = await this.ormRepository.findOne({
       where: { accountId, currency },
@@ -68,7 +73,7 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
     const records = balances.map((b) => ({
       accountId,
       currency: b.currency,
-      balance: b.balance,
+      balance: roundToCurrency(b.balance, b.currency),
     }));
 
     await this.ormRepository.upsert(records, ['accountId', 'currency']);
@@ -86,7 +91,11 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
       .createQueryBuilder()
       .update(AccountBalanceOrmEntity)
       .set({ balance: () => `balance + :delta` })
-      .where('accountId = :accountId AND currency = :currency', { accountId, currency, delta })
+      .where('accountId = :accountId AND currency = :currency', {
+        accountId,
+        currency,
+        delta: roundToCurrency(delta, currency),
+      })
       .returning('*')
       .execute();
 
@@ -118,6 +127,26 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
   async deleteByAccountId(accountId: string, manager?: EntityManager): Promise<void> {
     const repo = manager ? manager.getRepository(AccountBalanceOrmEntity) : this.ormRepository;
     await repo.delete({ accountId });
+  }
+
+  async findCurrenciesInUse(): Promise<string[]> {
+    const rows = await this.ormRepository
+      .createQueryBuilder('b')
+      .select('DISTINCT b.currency', 'currency')
+      .getRawMany<{ currency: string }>();
+    return rows.map((row) => row.currency);
+  }
+
+  async findUserIdsWithCrypto(): Promise<string[]> {
+    const rows = await this.ormRepository
+      .createQueryBuilder('b')
+      .innerJoin('b.account', 'a')
+      .select('DISTINCT a.userId', 'userId')
+      // Фиат — ровно три буквы; всё остальное на балансах — ключи криптовалют (ADR 0004).
+      .where("b.currency !~ '^[A-Z]{3}$'")
+      .andWhere('b.balance <> 0')
+      .getRawMany<{ userId: string }>();
+    return rows.map((row) => row.userId);
   }
 
   private toData(entity: AccountBalanceOrmEntity): AccountBalanceData {

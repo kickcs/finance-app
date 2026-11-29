@@ -44,6 +44,7 @@ const {
 
 const {
   totalBalance,
+  totalBalanceNote,
   currency,
   avgDailyExpense,
   safeDailyLimit,
@@ -51,6 +52,7 @@ const {
   balanceLoading,
   visibleAccounts,
   hiddenAccountCount,
+  accountValue,
   accountsLoading,
   recentTransactions,
   recentTxLoading,
@@ -105,6 +107,7 @@ watch(
           <div data-testid="dashboard-desktop-main" class="flex flex-col gap-6">
             <BalanceCard
               :total-balance="totalBalance"
+              :note="totalBalanceNote"
               :currency="currency"
               :avg-daily-expense="avgDailyExpense"
               :safe-daily-limit="safeDailyLimit"
@@ -137,6 +140,8 @@ watch(
                     :key="account.id"
                     :account="account"
                     :hidden="isHidden"
+                    :value="accountValue(account)"
+                    :value-currency="currency"
                     @click="nav.toAccount(account)"
                   />
                 </div>

@@ -20,10 +20,10 @@ export class BudgetOrmEntity {
   @Column({ type: 'integer', nullable: true })
   month: number | null;
 
-  @Column({ type: 'decimal', precision: 15, scale: 2 })
+  @Column({ type: 'decimal', precision: 21, scale: 8 })
   amount: number;
 
-  @Column({ type: 'varchar', length: 3 })
+  @Column({ type: 'varchar' })
   currency: string;
 
   @Column({ name: 'is_default', type: 'boolean', default: false })

@@ -27,6 +27,8 @@ import {
   GoalOrmEntity,
 } from '../modules/planning/infrastructure/persistence/typeorm';
 import { ExchangeRateOrmEntity } from '../modules/exchange/infrastructure/persistence/typeorm';
+import { CryptoCurrencyOrmEntity } from '../modules/crypto/infrastructure/persistence/typeorm/crypto-currency.orm-entity';
+import { PortfolioValueSnapshotOrmEntity } from '../modules/crypto/infrastructure/persistence/typeorm/portfolio-value-snapshot.orm-entity';
 import { UserSubscriptionOrmEntity } from '../modules/subscription/infrastructure/persistence/typeorm';
 import { PersonOrmEntity } from '../modules/person/infrastructure/persistence/typeorm';
 import { SharedReceiptOrmEntity } from '../modules/receipt/infrastructure/persistence/typeorm';
@@ -64,6 +66,8 @@ export const dataSourceOptions: DataSourceOptions = {
     BudgetOrmEntity,
     GoalOrmEntity,
     ExchangeRateOrmEntity,
+    CryptoCurrencyOrmEntity,
+    PortfolioValueSnapshotOrmEntity,
     UserSubscriptionOrmEntity,
     PersonOrmEntity,
     SharedReceiptOrmEntity,

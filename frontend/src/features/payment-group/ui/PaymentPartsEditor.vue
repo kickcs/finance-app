@@ -6,7 +6,11 @@ import type { AccountWithBalances } from '@/entities/account/model/types';
 import { getCurrencyByCode } from '@/entities/currency';
 import PaymentSplitBar from '@/entities/transaction/ui/PaymentSplitBar.vue';
 import type { PaymentPartView } from '@/entities/transaction/model/types';
-import { formatCurrency, formatNumberWithSpaces } from '@/shared/lib/format/currency';
+import {
+  formatCurrency,
+  formatNumberWithSpaces,
+  toPlainNumberString,
+} from '@/shared/lib/format/currency';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { resolveParts, validateSecondPart, type SecondPart } from '../model/paymentParts';
 import { balanceIn, secondPartCandidates, startSecondPart } from '../model/secondPartAccounts';
@@ -53,6 +57,7 @@ const parts = computed(() =>
     total: props.total,
     primaryFixed: props.primaryFixed,
     secondAmount: props.modelValue?.amount ?? 0,
+    currency: props.currency,
   }),
 );
 
@@ -63,7 +68,7 @@ function withSymbol(value: number) {
 }
 
 function formatPart(value: number) {
-  return formatNumberWithSpaces(String(value)) || '0';
+  return formatNumberWithSpaces(toPlainNumberString(value)) || '0';
 }
 
 function emitPart(next: SecondPart | null) {
@@ -74,6 +79,7 @@ function emitPart(next: SecondPart | null) {
       total: 0,
       primaryFixed: props.primaryFixed,
       secondAmount: next?.amount ?? 0,
+      currency: props.currency,
     });
     emit('update:total', total);
   }
@@ -84,6 +90,7 @@ const touched = ref(false);
 
 const { inputRef, rawValue, displayAmount, isFocused, onInput } = useAmountInput({
   amount: () => props.modelValue?.amount ?? 0,
+  currency: () => props.currency,
   onChange: (amount) => {
     if (!props.modelValue) return;
     if (amount > 0) touched.value = true;

@@ -12,7 +12,9 @@ import {
   ACCOUNT_REPOSITORY,
 } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
+import { currencyDecimals } from '../../../../../shared/domain/value-objects';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 @CommandHandler(AdjustBalanceCommand)
 export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceCommand> {
@@ -23,6 +25,7 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
     private readonly accountRepository: IAccountRepository,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: AdjustBalanceCommand) {
@@ -39,7 +42,8 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
     const currentBalance = account.getBalance(currency)?.balanceAmount ?? 0;
     const diff = targetBalance - currentBalance;
 
-    if (Math.abs(diff) < 0.01) {
+    // Разница меньше младшего разряда валюты (копейки, сатоши) — корректировать нечего
+    if (Math.abs(diff) < 10 ** -currencyDecimals(currency)) {
       throw new BadRequestException('Balance is already correct');
     }
 
@@ -57,6 +61,8 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
       isNegative,
       description,
     );
+
+    this.usdValuation.stamp(transaction);
 
     if (isNegative) {
       account.debit(absoluteAmount, currency);

@@ -34,6 +34,8 @@ export interface TransactionFilters {
   /** Календарные даты `YYYY-MM-DD`, обе границы включительно. */
   start_date?: string;
   end_date?: string;
+  /** Валюта на любой стороне операции — история одной криптовалюты. */
+  currency?: string;
 }
 
 /** Итог выборки по фильтру: «N операций, K по долгу» и число на кнопке «Изменить все». */
@@ -124,6 +126,8 @@ export interface AnalyticsStats {
   income_by_currency: Record<string, number>;
   expense_by_currency: Record<string, number>;
   category_breakdown: CategoryBreakdown[];
+  /** Часть криптовалюты без курса и без снимка в итог не вошла. */
+  is_incomplete: boolean;
 }
 
 export interface AnalyticsOptions {
@@ -152,6 +156,7 @@ interface AnalyticsStatsResponse {
   incomeByCurrency: Record<string, number>;
   expenseByCurrency: Record<string, number>;
   categoryBreakdown: CategoryBreakdownResponse[];
+  isIncomplete?: boolean;
 }
 
 interface CategoryBreakdownResponse {
@@ -189,6 +194,7 @@ function transformAnalyticsStats(data: AnalyticsStatsResponse): AnalyticsStats {
     income_by_currency: data.incomeByCurrency,
     expense_by_currency: data.expenseByCurrency,
     category_breakdown: data.categoryBreakdown.map(transformCategoryBreakdown),
+    is_incomplete: data.isIncomplete ?? false,
   };
 }
 
@@ -223,6 +229,8 @@ interface TransactionResponse {
   hasDebtReturns: boolean;
   paymentGroupId: string | null;
   settlementId: string | null;
+  /** Снимок в USD; только у операций с криптовалютой. */
+  usdValue?: number | null;
   paymentSibling: { id: string; accountId: string; amount: number } | null;
   /** Отсутствует в ответах до массовой правки. */
   bulkLocked?: boolean;
@@ -259,6 +267,7 @@ function transformTransaction(tx: TransactionResponse): Transaction {
     has_debt_returns: tx.hasDebtReturns,
     payment_group_id: tx.paymentGroupId ?? null,
     settlement_id: tx.settlementId ?? null,
+    usd_value: tx.usdValue ?? null,
     payment_sibling: tx.paymentSibling
       ? {
           id: tx.paymentSibling.id,
@@ -283,6 +292,7 @@ function filtersToServer(filters: TransactionFilters = {}): Record<string, strin
     tags: filters.tags,
     startDate: filters.start_date,
     endDate: filters.end_date,
+    currency: filters.currency,
   };
   return Object.fromEntries(Object.entries(camel).filter(([, v]) => !isEmptyValue(v))) as Record<
     string,
@@ -434,6 +444,24 @@ export const transactionsApi = {
       currency: params.currency,
       date: params.date,
       description: params.description,
+    });
+    return transformTransaction(data);
+  },
+
+  /** Начальная позиция: криптовалюта, купленная до начала учёта. Без `usdValue` — по курсу. */
+  async createOpeningPosition(params: {
+    accountId: string;
+    currency: string;
+    amount: number;
+    usdValue?: number;
+    date?: string;
+  }): Promise<Transaction> {
+    const data = await http.post<TransactionResponse>('/transactions/opening-position', {
+      accountId: params.accountId,
+      currency: params.currency,
+      amount: params.amount,
+      usdValue: params.usdValue,
+      date: params.date,
     });
     return transformTransaction(data);
   },

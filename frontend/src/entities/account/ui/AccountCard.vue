@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { UIcon } from '@/shared/ui';
-import { formatCurrency, COMPACT_FORMAT } from '@/shared/lib/format/currency';
+import { formatCurrency, isFiatCurrencyCode, COMPACT_FORMAT } from '@/shared/lib/format/currency';
+import { CurrencyAmount } from '@/shared/ui/amount';
 import { getCurrencyByCode } from '@/entities/currency';
 import { getAccountTypeLabel } from '../model/account-types';
 import { getCreditCardState, isCreditCard } from '../model/creditCard';
@@ -13,6 +14,9 @@ const props = withDefaults(
     showBalance?: boolean;
     compact?: boolean;
     hidden?: boolean;
+    /** Стоимость счёта с криптовалютой в `valueCurrency`; `null` — курса нет, стоимость не показываем. */
+    value?: number | null;
+    valueCurrency?: string;
   }>(),
   {
     showBalance: true,
@@ -30,6 +34,25 @@ const formattedBalance = computed(() => {
   const b = balances[0];
   return formatCurrency(b.balance, b.currency, COMPACT_FORMAT);
 });
+
+const hasCrypto = computed(
+  () => props.account.balances?.some((b) => !isFiatCurrencyCode(b.currency)) ?? false,
+);
+const hasValue = computed(
+  () => props.value !== null && props.value !== undefined && !!props.valueCurrency,
+);
+
+// В превью криптосчёта нули не нужны: «$0» рядом с биткоином читался как стоимость счёта.
+// Криптовалюта идёт первой — ради неё счёт и открывают.
+const cryptoBalances = computed(() => {
+  const balances = props.account.balances ?? [];
+  const crypto = balances.filter((b) => !isFiatCurrencyCode(b.currency));
+  const fiat = balances.filter((b) => isFiatCurrencyCode(b.currency) && b.balance !== 0);
+  const nonZeroCrypto = crypto.filter((b) => b.balance !== 0);
+  return [...(nonZeroCrypto.length > 0 || fiat.length > 0 ? nonZeroCrypto : crypto), ...fiat];
+});
+const cryptoPreview = computed(() => cryptoBalances.value.slice(0, hasValue.value ? 1 : 2));
+const cryptoMoreCount = computed(() => cryptoBalances.value.length - cryptoPreview.value.length);
 
 // У кредитки правая колонка говорит про долг и доступный остаток, а не про
 // «баланс»: минус в списке счетов иначе читается как ошибка ввода.
@@ -90,6 +113,42 @@ const cardState = computed(() =>
       >
         ••••
       </p>
+
+      <!-- Crypto -->
+      <div v-else-if="hasCrypto" data-testid="account-card-crypto" class="space-y-0.5">
+        <p
+          v-if="hasValue"
+          class="font-semibold text-sm text-text-primary-light dark:text-text-primary-dark truncate"
+        >
+          {{ formatCurrency(value!, valueCurrency, COMPACT_FORMAT) }}
+        </p>
+        <div
+          v-for="balance in cryptoPreview"
+          :key="balance.currency"
+          class="text-xs font-medium whitespace-nowrap"
+          :class="
+            hasValue
+              ? 'text-text-tertiary-light dark:text-text-tertiary-dark'
+              : 'text-text-primary-light dark:text-text-primary-dark'
+          "
+        >
+          <CurrencyAmount
+            v-if="!isFiatCurrencyCode(balance.currency)"
+            :amount="balance.balance"
+            :currency="balance.currency"
+          />
+          <template v-else>
+            {{ getCurrencyByCode(balance.currency)?.flag ?? balance.currency }}
+            {{ formatCurrency(balance.balance, balance.currency, COMPACT_FORMAT) }}
+          </template>
+        </div>
+        <p
+          v-if="cryptoMoreCount > 0"
+          class="text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
+        >
+          +{{ cryptoMoreCount }} ещё
+        </p>
+      </div>
 
       <!-- Multi-currency -->
       <div v-else-if="account.balances?.length > 1" class="space-y-0.5">

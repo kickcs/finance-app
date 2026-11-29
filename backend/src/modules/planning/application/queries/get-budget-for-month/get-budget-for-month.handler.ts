@@ -12,6 +12,9 @@ import {
 } from '../../../../exchange/application/services/exchange-rate-cache.service';
 import { BudgetResponseMapper } from '../../mappers';
 import { convertExpensesToCurrency, calcBudgetPercentage } from '../convert-expenses';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { valueMonthlyInUsd } from '../../../../accounting/application/helpers/value-stats-in-usd';
+import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 @QueryHandler(GetBudgetForMonthQuery)
 export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonthQuery> {
@@ -22,6 +25,7 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
     private readonly transactionRepository: ITransactionRepository,
     @Inject(EXCHANGE_RATE_CACHE)
     private readonly exchangeRateCache: IExchangeRateCache,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(query: GetBudgetForMonthQuery) {
@@ -35,13 +39,15 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
       return null;
     }
 
-    // Get monthly stats
-    const stats = await this.transactionRepository.getMonthlyStats(
-      query.userId,
-      query.year,
-      query.month,
-      query.startDay,
-      query.timezone,
+    const stats = valueMonthlyInUsd(
+      await this.transactionRepository.getMonthlyStats(
+        query.userId,
+        query.year,
+        query.month,
+        query.startDay,
+        query.timezone,
+      ),
+      this.usdValuation,
     );
 
     const spent = convertExpensesToCurrency(
@@ -53,8 +59,9 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
     return {
       budget: BudgetResponseMapper.toResponse(budget),
       spent,
-      remaining: Math.round((budget.amount - spent) * 100) / 100,
+      remaining: roundToCurrency(budget.amount - spent, budget.currency),
       percentage: calcBudgetPercentage(spent, budget.amount),
+      isIncomplete: stats.isIncomplete,
     };
   }
 }

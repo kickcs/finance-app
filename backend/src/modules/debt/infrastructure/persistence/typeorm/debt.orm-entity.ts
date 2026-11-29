@@ -11,14 +11,14 @@ export class DebtOrmEntity {
   @Column()
   name: string;
 
-  @Column({ name: 'total_amount', type: 'decimal', precision: 18, scale: 2 })
+  @Column({ name: 'total_amount', type: 'decimal', precision: 24, scale: 8 })
   totalAmount: number;
 
   @Column({
     name: 'remaining_amount',
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
   })
   remainingAmount: number;
 
@@ -26,8 +26,8 @@ export class DebtOrmEntity {
     name: 'monthly_payment',
     nullable: true,
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
   })
   monthlyPayment: number | null;
 
@@ -67,13 +67,13 @@ export class DebtOrmEntity {
   @Column({ name: 'closed_at', type: 'timestamp', nullable: true })
   closedAt: Date | null;
 
-  @Column({ name: 'forgiven_amount', type: 'decimal', precision: 18, scale: 2, default: 0 })
+  @Column({ name: 'forgiven_amount', type: 'decimal', precision: 24, scale: 8, default: 0 })
   forgivenAmount: number;
 
   @Column({ name: 'is_private', type: 'boolean', default: false })
   isPrivate: boolean;
 
-  @Column({ name: 'fee_amount', type: 'decimal', precision: 18, scale: 2, default: 0 })
+  @Column({ name: 'fee_amount', type: 'decimal', precision: 24, scale: 8, default: 0 })
   feeAmount: number;
 
   /** Расход-комиссия, заведённый вместе с долгом: по нему её и правят. */

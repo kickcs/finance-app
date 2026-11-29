@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, useId, ref, watch } from 'vue';
 import { cn, isNonEmpty } from '@/shared/lib/utils';
-import { formatNumberWithSpaces, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
+import {
+  formatNumberWithSpaces,
+  sanitizeCurrencyInput,
+  toPlainNumberString,
+} from '@/shared/lib/format/currency';
 import { UIcon } from '@/shared/ui';
 
 export interface InputProps {
@@ -15,6 +19,8 @@ export interface InputProps {
   variant?: 'default' | 'search' | 'currency' | 'flush';
   icon?: string;
   suffix?: string;
+  /** Знаков после запятой у `currency`: криптовалюте нужно 8. */
+  maxDecimals?: number;
   size?: 'sm' | 'md' | 'lg';
   id?: string;
   min?: string;
@@ -81,7 +87,7 @@ watch(
 function handleInput(event: Event) {
   const value = (event.target as HTMLInputElement).value;
   if (props.variant === 'currency') {
-    const sanitized = sanitizeCurrencyInput(value);
+    const sanitized = sanitizeCurrencyInput(value, props.maxDecimals);
     rawInput.value = sanitized;
     if (!sanitized || sanitized === '.') {
       emit('update:modelValue', '');
@@ -97,7 +103,9 @@ function handleInput(event: Event) {
 function handleFocus(event: FocusEvent) {
   if (props.variant === 'currency') {
     isInputFocused.value = true;
-    rawInput.value = isNonEmpty(props.modelValue) ? String(Number(props.modelValue)) : '';
+    rawInput.value = isNonEmpty(props.modelValue)
+      ? toPlainNumberString(Number(props.modelValue))
+      : '';
   }
   emit('focus', event);
 }

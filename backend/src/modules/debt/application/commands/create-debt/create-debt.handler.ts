@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject } from '@nestjs/common';
+import { BadRequestException, Inject } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CreateDebtCommand } from './create-debt.command';
 import { Debt } from '../../../domain/aggregates/debt';
@@ -7,6 +7,9 @@ import { IDebtRepository, DEBT_REPOSITORY } from '../../../domain/repositories';
 import { DomainEventPublisher } from '../../../../../shared';
 import { DebtResponseMapper } from '../../mappers/debt-response.mapper';
 import { DebtFeeService } from '../../services/debt-fee.service';
+import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
+
+export const CRYPTO_DEBT_MESSAGE = 'Долг в криптовалюте завести нельзя';
 
 @CommandHandler(CreateDebtCommand)
 export class CreateDebtHandler implements ICommandHandler<CreateDebtCommand> {
@@ -19,6 +22,9 @@ export class CreateDebtHandler implements ICommandHandler<CreateDebtCommand> {
   ) {}
 
   async execute(command: CreateDebtCommand) {
+    // Расчёты по долгу не должны зависеть от курса.
+    if (!isFiatCurrencyCode(command.currency)) throw new BadRequestException(CRYPTO_DEBT_MESSAGE);
+
     const debt = Debt.create({
       id: crypto.randomUUID(),
       userId: command.userId,

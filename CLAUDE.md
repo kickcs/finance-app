@@ -16,9 +16,11 @@ bun run migration:generate src/database/migrations/<MigrationName>
 
 Verify `bun run build` in both `backend/` and `frontend/` before committing.
 
+Larger work goes `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement-spec` → `/code-review` before calling it done. `docs/superpowers/` holds older specs and plans only.
+
 ## Git Push
 
-**Always push to GitHub** (`origin`), never to `gitlab`. Example: `git push origin master`.
+**Push only to GitHub** (`origin`). `master` is protected (GH013): push a branch and open a PR — `git push origin <branch>`, then `gh pr create --base master`.
 
 ## Changelog
 
@@ -45,3 +47,17 @@ The LemonSqueezy webhook endpoint must be `@Public()` and needs raw body parsing
 - **Multi-currency**: account balances are NOT a column on `accounts`; they live in a separate `account_balances` table, one row per currency
 - **Profile fields**: adding one means updating `ProfileResponse` AND every handler that builds it (get-profile, update-profile, create-demo-user) — miss one and the field silently disappears for some users
 - **TypeORM**: `synchronize: false` — schema changes only ever go through migrations
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues of `kickcs/finance-app`, via `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

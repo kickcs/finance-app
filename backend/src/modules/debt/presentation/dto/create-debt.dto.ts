@@ -11,6 +11,7 @@ import {
   Max,
   MaxLength,
 } from 'class-validator';
+import { CURRENCY_CODE_MAX_LENGTH } from '../../../../shared/domain/value-objects';
 
 export class CreateDebtDto {
   @IsString()
@@ -52,7 +53,7 @@ export class CreateDebtDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(10)
+  @MaxLength(CURRENCY_CODE_MAX_LENGTH)
   currency?: string;
 
   @IsOptional()

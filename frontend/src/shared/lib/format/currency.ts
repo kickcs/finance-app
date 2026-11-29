@@ -2,6 +2,7 @@
  * Currency formatting utilities
  */
 
+import { shallowReactive } from 'vue';
 import { getCachedNumberFormat } from './intlCache';
 
 export interface CurrencyConfig {
@@ -20,18 +21,47 @@ export const CURRENCIES: Record<string, CurrencyConfig> = {
   CNY: { code: 'CNY', symbol: '¥', locale: 'zh-CN', decimals: 2 },
 };
 
+/** Код ISO 4217 — ровно три буквы; ключ криптовалюты никогда не имеет такой формы (ADR 0004). */
+const FIAT_CODE = /^[A-Z]{3}$/;
+
+export function isFiatCurrencyCode(code: string): boolean {
+  return FIAT_CODE.test(code);
+}
+
+/** Количество криптовалюты ведётся до 8 знаков (ADR 0002). */
+const NON_FIAT_DECIMALS = 8;
+/** Интерфейс русскоязычный, как и у сумм в сумах. */
+const NON_FIAT_LOCALE = 'ru-RU';
+
+interface FormatCurrencyOptions {
+  showSymbol?: boolean;
+  compact?: boolean;
+  showSign?: boolean;
+}
+
+/** Intl со стилем `currency` не знает нефиатных кодов, поэтому число отдельно, код после него. */
+function formatNonFiat(amount: number, code: string, options: FormatCurrencyOptions): string {
+  const { showSymbol = true, compact = false, showSign = false } = options;
+  const formatter = getCachedNumberFormat(NON_FIAT_LOCALE, {
+    ...(compact
+      ? { notation: 'compact', maximumSignificantDigits: 3 }
+      : { maximumFractionDigits: NON_FIAT_DECIMALS }),
+    signDisplay: showSign ? 'exceptZero' : 'auto',
+  });
+  const number = formatter.format(amount);
+  return showSymbol ? `${number}\u00a0${getCurrencySymbol(code)}` : number;
+}
+
 /**
  * Format amount with currency
  */
 export function formatCurrency(
   amount: number,
   currencyCode: string = 'USD',
-  options?: {
-    showSymbol?: boolean;
-    compact?: boolean;
-    showSign?: boolean;
-  },
+  options?: FormatCurrencyOptions,
 ): string {
+  if (!isFiatCurrencyCode(currencyCode)) return formatNonFiat(amount, currencyCode, options ?? {});
+
   const config = CURRENCIES[currencyCode] ?? CURRENCIES.USD;
   const { showSymbol = true, compact = false, showSign = false } = options ?? {};
 
@@ -57,10 +87,48 @@ export const COMPACT_FORMAT = { compact: true } as const;
 export const COMPACT_BARE_FORMAT = { compact: true, showSymbol: false } as const;
 
 /**
+ * Тикеры криптовалют по ключу валюты: сам ключ выводится из id каталога и человеку ничего не
+ * говорит. Реактивно, чтобы суммы, нарисованные до загрузки справочника, сменили подпись.
+ */
+const registeredSymbols = shallowReactive(new Map<string, string>());
+
+export function registerCurrencySymbols(entries: Iterable<readonly [string, string]>): void {
+  for (const [code, symbol] of entries) registeredSymbols.set(code, symbol);
+}
+
+/**
  * Get currency symbol
  */
 export function getCurrencySymbol(currencyCode: string): string {
-  return CURRENCIES[currencyCode]?.symbol ?? currencyCode;
+  return CURRENCIES[currencyCode]?.symbol ?? registeredSymbols.get(currencyCode) ?? currencyCode;
+}
+
+/** Название валюты в подписях: код у фиата, тикер у криптовалюты вместо её ключа. */
+export function getCurrencyLabel(currencyCode: string): string {
+  return isFiatCurrencyCode(currencyCode) ? currencyCode : getCurrencySymbol(currencyCode);
+}
+
+export interface QuantityParts {
+  value: string;
+  /** Незначащие нули дробной части: интерфейс их приглушает. */
+  trailingZeros: string;
+  /** Подпись валюты отдельно; у фиата она уже внутри `value`. */
+  symbol: string;
+}
+
+const TRAILING_ZEROS = /^(.*?[,.]\d*?)(0*)$/;
+
+/** Количество криптовалюты всегда с 8 знаками, чтобы совпадать с биржей; фиат — обычная сумма. */
+export function formatQuantityParts(amount: number, currencyCode: string): QuantityParts {
+  if (isFiatCurrencyCode(currencyCode)) {
+    return { value: formatCurrency(amount, currencyCode), trailingZeros: '', symbol: '' };
+  }
+  const formatted = getCachedNumberFormat(NON_FIAT_LOCALE, {
+    minimumFractionDigits: NON_FIAT_DECIMALS,
+    maximumFractionDigits: NON_FIAT_DECIMALS,
+  }).format(amount);
+  const [, value = formatted, trailingZeros = ''] = TRAILING_ZEROS.exec(formatted) ?? [];
+  return { value, trailingZeros, symbol: getCurrencySymbol(currencyCode) };
 }
 
 /** Проценты не привязаны к валюте, а интерфейс русскоязычный. */
@@ -115,7 +183,10 @@ export function formatPercentDelta(delta: number, showSign = false): string {
  * 1000000 → "1 000 000"
  */
 export function formatNumberWithSpaces(value: number | string): string {
-  const strValue = String(value).replace(/\s/g, '');
+  const strValue = (typeof value === 'number' ? toPlainNumberString(value) : value).replace(
+    /\s/g,
+    '',
+  );
   if (!strValue || strValue === '0') return '';
 
   // Handle negative numbers
@@ -138,11 +209,44 @@ export function formatNumberWithSpaces(value: number | string): string {
 }
 
 /**
+ * Число без экспоненты: `String(0.00000001)` даёт «1e-8», а количество криптовалюты бывает таким.
+ */
+export function toPlainNumberString(value: number): string {
+  const str = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(str);
+  if (!match) return str;
+  const [, sign, intPart, fracPart = '', exponent] = match;
+  const digits = intPart + fracPart;
+  const point = intPart.length + Number(exponent);
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/** В поле фиатной суммы до 3 знаков: хватает и копейкам, и валютам с тысячными долями. */
+const FIAT_INPUT_DECIMALS = 3;
+
+function isNonFiat(currency: string | null | undefined): boolean {
+  return !!currency && !isFiatCurrencyCode(currency);
+}
+
+/** Сколько знаков после точки принимает поле суммы в этой валюте. */
+export function inputDecimalsFor(currency: string | null | undefined): number {
+  return isNonFiat(currency) ? NON_FIAT_DECIMALS : FIAT_INPUT_DECIMALS;
+}
+
+/** Расчётная сумма (по курсу, недостача, доля): фиат до копеек, криптовалюта до 8 знаков. */
+export function roundAmount(value: number, currency: string | null | undefined): number {
+  const factor = 10 ** (isNonFiat(currency) ? NON_FIAT_DECIMALS : 2);
+  return Math.round(value * factor) / factor;
+}
+
+/**
  * Normalize a raw amount input string to a valid decimal string.
  * Replaces commas with dots, strips non-numeric chars, and enforces a single decimal point.
  * "1,5" → "1.5", "1..2" → "1.2", "abc" → ""
  */
-export function sanitizeCurrencyInput(value: string, maxDecimals = 3): string {
+export function sanitizeCurrencyInput(value: string, maxDecimals = FIAT_INPUT_DECIMALS): string {
   const withDot = value.replace(/,/g, '.');
   const cleaned = withDot.replace(/[^\d.]/g, '');
   const parts = cleaned.split('.');

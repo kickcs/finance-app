@@ -1,8 +1,9 @@
 import { computed } from 'vue';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useProfile } from '@/shared/api/composables/useProfile';
-import { useExchangeRates } from '@/shared/api/composables/useExchangeRates';
 import { useAccounts } from '@/entities/account/api';
+import { useBalanceValuation } from '@/entities/crypto/api/useBalanceValuation';
+import { hasCryptoBalances } from '@/entities/crypto/model/totalBalance';
 import { useLocalStorage } from '@vueuse/core';
 import { getGreeting } from '@/shared/lib/format/greeting';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
@@ -16,26 +17,18 @@ export function useLayoutData() {
   const userName = computed(() => profile.value?.name ?? '');
   const greeting = getGreeting();
 
-  const { convert, isLoading: ratesLoading } = useExchangeRates(currency);
-
   const hiddenAccountIds = computed<Set<string>>(
     () => new Set(profile.value?.dashboard_settings?.hidden_account_ids ?? []),
   );
 
+  // Тот же итог, что на дашборде: крипта по курсу к USD, без курса — не входит.
+  const { valueOf, isLoading: valuationLoading } = useBalanceValuation(userId, currency, () =>
+    hasCryptoBalances(accounts.value.flatMap((a) => a.balances)),
+  );
+
   const totalBalance = computed(() => {
-    const filteredByCurrency: Record<string, number> = {};
-    for (const account of accounts.value) {
-      if (hiddenAccountIds.value.has(account.id)) continue;
-      for (const balance of account.balances) {
-        filteredByCurrency[balance.currency] =
-          (filteredByCurrency[balance.currency] ?? 0) + balance.balance;
-      }
-    }
-    let total = 0;
-    for (const [curr, amount] of Object.entries(filteredByCurrency)) {
-      total += convert(amount, curr);
-    }
-    return total;
+    const visible = accounts.value.filter((a) => !hiddenAccountIds.value.has(a.id));
+    return valueOf(visible.flatMap((a) => a.balances)).total;
   });
 
   const isHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
@@ -52,6 +45,6 @@ export function useLayoutData() {
     totalBalance,
     isHidden,
     toggleHidden,
-    isLoading: computed(() => accountsLoading.value || ratesLoading.value),
+    isLoading: computed(() => accountsLoading.value || valuationLoading.value),
   };
 }

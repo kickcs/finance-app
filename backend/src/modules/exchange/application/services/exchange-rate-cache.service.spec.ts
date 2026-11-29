@@ -101,6 +101,14 @@ describe('ExchangeRateCacheService', () => {
       expect(result!.isCrossRate).toBe(true);
     });
 
+    it('кросс-курс через USD, когда курс криптовалюты хранится к USD', () => {
+      cache.set(ExchangeRate.create('CG:BITCOIN', 'USD', 100_000));
+      cache.set(ExchangeRate.create('USD', 'UZS', 12_500));
+
+      expect(cache.resolve('CG:BITCOIN', 'UZS')!.rate).toBeCloseTo(1_250_000_000);
+      expect(cache.resolve('UZS', 'CG:BITCOIN')!.rate).toBeCloseTo(1 / 1_250_000_000, 20);
+    });
+
     it('should return null when no rate can be resolved', () => {
       const result = cache.resolve('XYZ', 'ABC');
       expect(result).toBeNull();

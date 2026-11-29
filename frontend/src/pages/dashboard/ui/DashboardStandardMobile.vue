@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { PullToRefresh, UIcon, DiscoveryDot } from '@/shared/ui';
 import { ACTIVITY_WIDGET_IDS } from '@/shared/config/dashboard';
 import { BalanceCard } from '@/widgets/balance-card';
@@ -14,8 +14,14 @@ import { useStaggerAnimation } from '../model/useStaggerAnimation';
 
 const MOBILE_TX_LIMIT = 5;
 
+// Виджет нужен только владельцам криптовалюты — его чанк грузится, когда он показан.
+const PortfolioWidget = defineAsyncComponent(
+  () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
+);
+
 const {
   totalBalance,
+  totalBalanceNote,
   currency,
   convert,
   avgDailyExpense,
@@ -23,6 +29,9 @@ const {
   daysRemainingInMonth,
   visibleAccounts,
   hiddenAccountCount,
+  hasCrypto,
+  accountValue,
+  userId,
   recentTransactions,
   categoryBreakdown,
   budget,
@@ -56,6 +65,7 @@ const firstActivityWidgetId = computed(() =>
       <section :class="staggerClass('delay-75')">
         <BalanceCard
           :total-balance="totalBalance"
+          :note="totalBalanceNote"
           :currency="currency"
           :avg-daily-expense="avgDailyExpense"
           :safe-daily-limit="safeDailyLimit"
@@ -90,10 +100,20 @@ const firstActivityWidgetId = computed(() =>
             :loading="accountsLoading"
             :hidden="isHidden"
             :hidden-count="hiddenAccountCount"
+            :account-value="accountValue"
+            :currency="currency"
             @account-click="nav.toAccount"
             @add-click="nav.toNewAccount"
             @view-all="nav.toAccounts"
           />
+        </section>
+
+        <section
+          v-if="widgetId === 'portfolio' && hasCrypto && !hiddenWidgets.has('portfolio')"
+          data-testid="widget-portfolio"
+          :class="staggerClass('delay-300')"
+        >
+          <PortfolioWidget :user-id="userId" :hidden="isHidden" @open="nav.toPortfolio" />
         </section>
 
         <section

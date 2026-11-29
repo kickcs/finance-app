@@ -177,6 +177,22 @@ export const router = createRouter({
           ),
         },
         {
+          path: 'portfolio',
+          name: ROUTE_NAMES.PORTFOLIO,
+          component: platformPage(
+            () => import('@/pages/portfolio/PortfolioPage.vue'),
+            () => import('@/pages/portfolio/desktop/PortfolioDesktopPage.vue'),
+          ),
+        },
+        {
+          path: 'portfolio/:id',
+          name: ROUTE_NAMES.PORTFOLIO_CURRENCY,
+          component: platformPage(
+            () => import('@/pages/portfolio/currency/PortfolioCurrencyPage.vue'),
+            () => import('@/pages/portfolio/currency/desktop/PortfolioCurrencyDesktopPage.vue'),
+          ),
+        },
+        {
           path: 'accounts/new',
           name: ROUTE_NAMES.NEW_ACCOUNT,
           component: () => import('@/pages/onboarding/first-account/FirstAccountPage.vue'),

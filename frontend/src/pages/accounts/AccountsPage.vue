@@ -29,6 +29,8 @@ const {
   accounts,
   isLoading,
   totalBalance,
+  totalBalanceNote,
+  accountValue,
   creditCardDebt,
   localAccounts,
   handleAddAccount,
@@ -123,6 +125,13 @@ function handleAccountClick(account: AccountWithBalances) {
                 >
                   {{ formatCurrency(totalBalance, currency) }}
                 </p>
+                <p
+                  v-if="totalBalanceNote && !isLoading"
+                  data-testid="balance-note"
+                  class="text-caption-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+                >
+                  {{ totalBalanceNote }}
+                </p>
                 <CreditCardDebtLine
                   v-if="!isLoading"
                   :amount="creditCardDebt"
@@ -179,6 +188,8 @@ function handleAccountClick(account: AccountWithBalances) {
 
                     <AccountCard
                       :account="account"
+                      :value="accountValue(account)"
+                      :value-currency="currency"
                       class="flex-1 min-w-0 !bg-transparent !border-0 !rounded-none !pl-2"
                       @click="handleAccountClick(account)"
                     />

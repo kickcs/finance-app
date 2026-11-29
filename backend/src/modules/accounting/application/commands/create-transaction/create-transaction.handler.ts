@@ -21,6 +21,8 @@ import {
   FEE_CATEGORY_ID,
   FEE_DESCRIPTION,
 } from '../../../domain/constants/default-categories';
+import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 @CommandHandler(CreateTransactionCommand)
 export class CreateTransactionHandler implements ICommandHandler<CreateTransactionCommand> {
@@ -31,6 +33,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     private readonly accountRepository: IAccountRepository,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
+    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: CreateTransactionCommand) {
@@ -89,6 +92,16 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       }
       if (isInformational) {
         throw new BadRequestException('Informational transactions cannot have a fee');
+      }
+      // Комиссия сети — разница списания и зачисления, комиссия биржи уже в полученной сумме:
+      // отдельный расход в криптовалюте стал бы выбытием и попал бы в траты.
+      if (
+        type === 'transfer' &&
+        (!isFiatCurrencyCode(currency) || !isFiatCurrencyCode(toCurrency ?? currency))
+      ) {
+        throw new BadRequestException(
+          'У перевода с криптовалютой нет отдельной комиссии: укажите сумму зачисления',
+        );
       }
     }
 
@@ -167,6 +180,9 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
         feeAmount && feeAmount > 0
           ? this.createFeeTransaction(userId, account, feeAmount, currency, date)
           : null;
+
+      this.usdValuation.stamp(transaction);
+      this.usdValuation.stamp(feeTransaction);
 
       const persistTransfer = async (manager: EntityManager) => {
         await this.accountRepository.save(account, manager);
@@ -256,6 +272,10 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
         feeAmount && feeAmount > 0
           ? this.createFeeTransaction(userId, account, feeAmount, currency, date)
           : null;
+
+      for (const record of [transaction, paymentSibling, feeTransaction]) {
+        this.usdValuation.stamp(record);
+      }
 
       const persist = async (manager: EntityManager) => {
         if (!isInformational) {

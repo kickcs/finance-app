@@ -22,6 +22,7 @@ const transfer = (description: string | null): Transaction => ({
   to_currency: 'UZS',
   payment_group_id: null,
   settlement_id: null,
+  usd_value: null,
   payment_sibling: null,
   returned_amount: 0,
   net_amount: 50000,
@@ -49,5 +50,26 @@ describe('TransactionItem', () => {
 
     expect(w.text()).toContain('Карта → Вклад');
     expect(w.text()).not.toContain('·');
+  });
+
+  it('начальная позиция подписана своей категорией и пополняет счёт', () => {
+    const w = mount(TransactionItem, {
+      props: {
+        transaction: {
+          ...transfer(null),
+          category_id: 'opening_position',
+          type: 'adjustment',
+          amount: 0.5,
+          currency: 'USD',
+          to_account_id: null,
+          to_amount: null,
+          to_currency: null,
+        },
+        accountName: 'Binance',
+      },
+    });
+
+    expect(w.text()).toContain('Начальная позиция');
+    expect(w.text()).toContain('+');
   });
 });

@@ -174,12 +174,15 @@ export function useDashboardPage() {
 
   provideDashboardContext({
     totalBalance: data.totalBalance,
+    totalBalanceNote: data.totalBalanceNote,
     currency: data.currency,
     avgDailyExpense: data.avgDailyExpense,
     safeDailyLimit: data.safeDailyLimit,
     daysRemainingInMonth: data.daysRemainingInMonth,
     visibleAccounts: data.visibleAccounts,
     hiddenAccountCount: data.hiddenAccountCount,
+    hasCrypto: data.hasCrypto,
+    accountValue: data.accountValue,
     recentTransactions: data.recentTransactions,
     categoryBreakdown: data.categoryBreakdown,
     debts: data.debts,

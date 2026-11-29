@@ -40,6 +40,36 @@ describe('resolveParts', () => {
   });
 });
 
+describe('части в криптовалюте', () => {
+  const BTC = 'CG:BITCOIN';
+
+  it('первая часть считается до 8 знаков, а не до копеек', () => {
+    expect(
+      resolveParts({ anchor: 'total', total: 0.0125, secondAmount: 0.0023456, currency: BTC })
+        .primaryAmount,
+    ).toBe(0.0101544);
+  });
+
+  it('итог при закреплённой первой части тоже до 8 знаков', () => {
+    expect(
+      resolveParts({
+        anchor: 'primary',
+        total: 0,
+        primaryFixed: 0.00012345,
+        secondAmount: 0.0001,
+        currency: BTC,
+      }).total,
+    ).toBe(0.00022345);
+  });
+
+  it('тело запроса несёт точную первую часть', () => {
+    expect(buildSecondPartPayload(0.0125, { accountId: 'acc-2', amount: 0.0023456 }, BTC)).toEqual({
+      amount: 0.0101544,
+      second_part: { account_id: 'acc-2', amount: 0.0023456 },
+    });
+  });
+});
+
 describe('validateSecondPart', () => {
   const valid = { total: 100000, primaryAccountId: 'acc-1' };
 

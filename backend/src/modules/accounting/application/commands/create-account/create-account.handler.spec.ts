@@ -2,7 +2,11 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { CreateAccountHandler } from './create-account.handler';
 import { CreateAccountCommand } from './create-account.command';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
+import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
+import { DataSource } from 'typeorm';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
 describe('CreateAccountHandler', () => {
   let handler: CreateAccountHandler;
@@ -28,6 +32,10 @@ describe('CreateAccountHandler', () => {
         CreateAccountHandler,
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: DomainEventPublisher, useValue: mockEventPublisher },
+        { provide: TRANSACTION_REPOSITORY, useValue: { saveMany: jest.fn() } },
+        { provide: DataSource, useValue: { transaction: jest.fn() } },
+        UsdValuationService,
+        { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
       ],
     }).compile();
 

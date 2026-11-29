@@ -14,7 +14,7 @@ export class RecurringSubscriptionOrmEntity {
   @Column({ nullable: true, type: 'varchar' })
   description: string | null;
 
-  @Column({ type: 'numeric', precision: 18, scale: 2 })
+  @Column({ type: 'numeric', precision: 24, scale: 8 })
   amount: number;
 
   @Column()

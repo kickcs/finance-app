@@ -16,7 +16,7 @@ export class ImportedTransactionOrmEntity {
   @Column({ type: 'varchar' })
   type: 'expense' | 'income' | 'reversal' | 'unparsed';
 
-  @Column({ type: 'decimal', precision: 18, scale: 2, nullable: true })
+  @Column({ type: 'decimal', precision: 24, scale: 8, nullable: true })
   amount: string | null; // decimal приходит строкой
 
   @Column({ type: 'varchar', default: 'UZS' })
@@ -31,7 +31,7 @@ export class ImportedTransactionOrmEntity {
   @Column({ name: 'occurred_at', type: 'timestamptz', nullable: true })
   occurredAt: Date | null; // null для unparsed
 
-  @Column({ name: 'balance_after', type: 'decimal', precision: 18, scale: 2, nullable: true })
+  @Column({ name: 'balance_after', type: 'decimal', precision: 24, scale: 8, nullable: true })
   balanceAfter: string | null;
 
   @Column({ name: 'dedup_hash', type: 'varchar' })

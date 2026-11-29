@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import type { AccountWithBalances } from '@/entities/account';
 import AmountHeadline from './AmountHeadline.vue';
 
-function makeAccount(id: string, balance: number): AccountWithBalances {
+function makeAccount(id: string, balance: number, currency = 'UZS'): AccountWithBalances {
   return {
     id,
     user_id: 'user-1',
@@ -12,9 +12,7 @@ function makeAccount(id: string, balance: number): AccountWithBalances {
     icon: 'credit_card',
     color: '#64748b',
     created_at: '2025-01-01T00:00:00.000Z',
-    balances: [
-      { id: `${id}-uzs`, account_id: id, currency: 'UZS', balance, created_at: '2025-01-01' },
-    ],
+    balances: [{ id: `${id}-bal`, account_id: id, currency, balance, created_at: '2025-01-01' }],
   } as AccountWithBalances;
 }
 
@@ -65,5 +63,45 @@ describe('AmountHeadline — «Доплатить с другого счёта»
   it('не предлагает доплату там, где второй счёт недоступен', () => {
     const wrapper = mountHeadline({ allowSecondPart: false });
     expect(coverAction(wrapper).exists()).toBe(false);
+  });
+});
+
+const BTC = 'CG:BITCOIN';
+
+describe('AmountHeadline — сумма в криптовалюте', () => {
+  const typeAmount = async (w: ReturnType<typeof mountHeadline>, value: string) => {
+    await w.find('[data-testid="amount-input"]').setValue(value);
+    return w.emitted('update:amount')!.at(-1);
+  };
+
+  it('принимает 8 знаков после точки', async () => {
+    const wrapper = mountHeadline({ currency: BTC, currencySymbol: 'BTC', amount: 0 });
+    expect(await typeAmount(wrapper, '0.123456789')).toEqual([0.12345678]);
+  });
+
+  it('у фиата по-прежнему не больше 3 знаков', async () => {
+    const wrapper = mountHeadline({ amount: 0 });
+    expect(await typeAmount(wrapper, '1.23456')).toEqual([1.234]);
+  });
+
+  it('показывает мелкую сумму обычной записью, а не экспонентой', () => {
+    const wrapper = mountHeadline({ currency: BTC, currencySymbol: 'BTC', amount: 0.00000005 });
+    expect((wrapper.find('[data-testid="amount-input"]').element as HTMLInputElement).value).toBe(
+      '0.00000005',
+    );
+  });
+
+  it('доплата переносит недостачу без округления до копеек', async () => {
+    const wrapper = mountHeadline({
+      currency: BTC,
+      currencySymbol: 'BTC',
+      amount: 0.0123456,
+      currentBalance: 0.01,
+      accounts: [makeAccount('acc-1', 0.01, BTC), makeAccount('acc-2', 1, BTC)],
+    });
+    await coverAction(wrapper).trigger('click');
+    expect(wrapper.emitted('update:secondPart')!.at(-1)).toEqual([
+      { accountId: 'acc-2', amount: 0.0023456 },
+    ]);
   });
 });

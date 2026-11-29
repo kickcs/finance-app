@@ -2,6 +2,8 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { GetAnalyticsStatsHandler } from './get-analytics-stats.handler';
 import { GetAnalyticsStatsQuery } from './get-analytics-stats.query';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
 describe('GetAnalyticsStatsHandler', () => {
   let handler: GetAnalyticsStatsHandler;
@@ -30,6 +32,8 @@ describe('GetAnalyticsStatsHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GetAnalyticsStatsHandler,
+        UsdValuationService,
+        { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
       ],
     }).compile();

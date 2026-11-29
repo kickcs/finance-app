@@ -114,32 +114,39 @@ const centerBoxStyle = computed(() => {
         <!-- Иконка категории сюда не помещается: вместе с тремя строками блок
              перерастал внутренний диаметр и ложился поверх обода. В подсвеченной
              строке легенды под кольцом она и так есть. -->
-        <div :key="centerInfo.label" class="flex flex-col items-center" :style="centerBoxStyle">
-          <span
-            class="text-caption-sm truncate max-w-full"
-            :class="
-              centerInfo.color
-                ? 'font-medium'
-                : 'text-text-tertiary-light dark:text-text-tertiary-dark'
-            "
-            :style="centerInfo.color ? { color: centerInfo.color } : undefined"
-          >
-            {{ centerInfo.label }}
-          </span>
-          <!-- Без символа валюты: он назван в заголовке сводки выше, а здесь
+        <div
+          :key="selectedSegment?.id ?? '__total__'"
+          class="flex flex-col items-center"
+          :style="centerBoxStyle"
+        >
+          <!-- Свой центр нужен, когда под итогом не одна сумма, а несколько строк. -->
+          <slot name="center" :segment="selectedSegment">
+            <span
+              class="text-caption-sm truncate max-w-full"
+              :class="
+                centerInfo.color
+                  ? 'font-medium'
+                  : 'text-text-tertiary-light dark:text-text-tertiary-dark'
+              "
+              :style="centerInfo.color ? { color: centerInfo.color } : undefined"
+            >
+              {{ centerInfo.label }}
+            </span>
+            <!-- Без символа валюты: он назван в заголовке сводки выше, а здесь
                отнимал бы у числа те самые пять-шесть пикселей. -->
-          <span
-            class="text-body font-bold tabular-nums truncate max-w-full text-text-primary-light dark:text-text-primary-dark"
-          >
-            {{ formatCurrency(centerInfo.value, currency, COMPACT_BARE_FORMAT) }}
-          </span>
-          <span
-            v-if="centerInfo.percent !== null"
-            class="text-caption-sm font-semibold"
-            :style="{ color: centerInfo.color! }"
-          >
-            {{ formatShare(centerInfo.percent) }}
-          </span>
+            <span
+              class="text-body font-bold tabular-nums truncate max-w-full text-text-primary-light dark:text-text-primary-dark"
+            >
+              {{ formatCurrency(centerInfo.value, currency, COMPACT_BARE_FORMAT) }}
+            </span>
+            <span
+              v-if="centerInfo.percent !== null"
+              class="text-caption-sm font-semibold"
+              :style="{ color: centerInfo.color! }"
+            >
+              {{ formatShare(centerInfo.percent) }}
+            </span>
+          </slot>
         </div>
       </Transition>
     </div>

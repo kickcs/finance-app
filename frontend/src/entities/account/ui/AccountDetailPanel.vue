@@ -3,7 +3,8 @@ import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { UButton, UIcon, UCard, EmptyState, USpinner } from '@/shared/ui';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, getCurrencyLabel } from '@/shared/lib/format/currency';
+import { CurrencyAmount } from '@/shared/ui/amount';
 import { useAccounts, getAccountTypeLabel } from '@/entities/account';
 import CreditCardSummary from './CreditCardSummary.vue';
 import { DEBT_CATEGORY_IDS } from '@/entities/category';
@@ -142,11 +143,13 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
               class="flex justify-between items-center"
             >
               <span class="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-                {{ balance.currency }}
+                {{ getCurrencyLabel(balance.currency) }}
               </span>
-              <span class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark">
-                {{ formatCurrency(balance.balance, balance.currency) }}
-              </span>
+              <CurrencyAmount
+                :amount="balance.balance"
+                :currency="balance.currency"
+                class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark"
+              />
             </div>
           </div>
         </div>

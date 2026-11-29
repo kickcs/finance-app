@@ -11,14 +11,14 @@ export class GoalOrmEntity {
   @Column()
   name: string;
 
-  @Column({ name: 'target_amount', type: 'decimal', precision: 18, scale: 2 })
+  @Column({ name: 'target_amount', type: 'decimal', precision: 24, scale: 8 })
   targetAmount: number;
 
   @Column({
     name: 'current_amount',
     type: 'decimal',
-    precision: 18,
-    scale: 2,
+    precision: 24,
+    scale: 8,
     default: 0,
   })
   currentAmount: number;

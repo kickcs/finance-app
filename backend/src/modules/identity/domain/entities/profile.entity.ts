@@ -13,7 +13,8 @@ export type WidgetId =
   | 'top_expenses'
   | 'transactions'
   | 'debts'
-  | 'subscriptions';
+  | 'subscriptions'
+  | 'portfolio';
 
 export interface DashboardSettings {
   widgetOrder: WidgetId[];

@@ -37,6 +37,8 @@ export * from './initialize-default-categories/initialize-default-categories.han
 // Adjust balance commands
 export * from './adjust-balance/adjust-balance.command';
 export * from './adjust-balance/adjust-balance.handler';
+export * from './create-opening-position/create-opening-position.command';
+export * from './create-opening-position/create-opening-position.handler';
 
 // Bulk import commands
 export * from './bulk-import/bulk-import.command';
@@ -88,6 +90,7 @@ import { UpdateQuickActionHandler } from './update-quick-action/update-quick-act
 import { DeleteQuickActionHandler } from './delete-quick-action/delete-quick-action.handler';
 import { ReorderQuickActionsHandler } from './reorder-quick-actions/reorder-quick-actions.handler';
 import { AdjustBalanceHandler } from './adjust-balance/adjust-balance.handler';
+import { CreateOpeningPositionHandler } from './create-opening-position/create-opening-position.handler';
 import { BulkUpdateTransactionsHandler } from './bulk-update-transactions/bulk-update-transactions.handler';
 import { UndoBulkUpdateHandler } from './undo-bulk-update/undo-bulk-update.handler';
 
@@ -115,6 +118,7 @@ export const CommandHandlers = [
   DeleteQuickActionHandler,
   ReorderQuickActionsHandler,
   AdjustBalanceHandler,
+  CreateOpeningPositionHandler,
   BulkUpdateTransactionsHandler,
   UndoBulkUpdateHandler,
 ];

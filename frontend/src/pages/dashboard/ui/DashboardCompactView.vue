@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import type { WidgetId } from '@/shared/api/database.types';
 import { PullToRefresh } from '@/shared/ui';
 import { useDashboardContext } from '../model/dashboardContext';
@@ -14,6 +14,11 @@ import CompactDebts from './compact/CompactDebts.vue';
 import CompactSubscriptions from './compact/CompactSubscriptions.vue';
 import CompactSettingsLink from './compact/CompactSettingsLink.vue';
 
+// Виджет нужен только владельцам криптовалюты — его чанк грузится, когда он показан.
+const PortfolioWidget = defineAsyncComponent(
+  () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
+);
+
 const {
   widgetOrder,
   hiddenWidgets,
@@ -23,6 +28,10 @@ const {
   accountsLoading,
   onRefresh,
   scrollContainerRef,
+  hasCrypto,
+  userId,
+  isHidden,
+  nav,
 } = useDashboardContext();
 
 function isVisible(id: WidgetId): boolean {
@@ -58,6 +67,14 @@ const hasConfiguredQuickActions = computed(() => quickActionSlots.value.some(Boo
             isVisible('accounts') &&
             (accountsLoading || visibleAccounts.length > 0)
           "
+        />
+
+        <PortfolioWidget
+          v-else-if="widgetId === 'portfolio' && hasCrypto && isVisible('portfolio')"
+          data-testid="widget-portfolio"
+          :user-id="userId"
+          :hidden="isHidden"
+          @open="nav.toPortfolio"
         />
 
         <CompactTopExpenses v-else-if="widgetId === 'top_expenses' && isVisible('top_expenses')" />

@@ -1,6 +1,6 @@
 import { Debt } from '../../../domain/aggregates/debt';
 import { DebtType } from '../../../domain/value-objects';
-import { Money, Currency } from '../../../../../shared/domain/value-objects';
+import { Money, Currency, roundToCurrency } from '../../../../../shared/domain/value-objects';
 import { DebtOrmEntity } from '../typeorm/debt.orm-entity';
 
 export class DebtMapper {
@@ -54,9 +54,10 @@ export class DebtMapper {
     ormEntity.createdAt = debt.createdAt;
     ormEntity.description = debt.description;
     ormEntity.closedAt = debt.closedAt;
-    ormEntity.forgivenAmount = debt.forgivenAmount;
+    // Прощённое и комиссия — числа вне Money, округляются по валюте долга здесь
+    ormEntity.forgivenAmount = roundToCurrency(debt.forgivenAmount, debt.currency);
     ormEntity.isPrivate = debt.isPrivate;
-    ormEntity.feeAmount = debt.feeAmount;
+    ormEntity.feeAmount = roundToCurrency(debt.feeAmount, debt.currency);
     ormEntity.feeTransactionId = debt.feeTransactionId;
     return ormEntity;
   }

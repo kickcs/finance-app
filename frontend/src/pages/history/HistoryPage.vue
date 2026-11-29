@@ -37,6 +37,7 @@ import {
   selectionTotals,
 } from '@/features/bulk-edit-transactions';
 import { useAccounts } from '@/entities/account';
+import { hasCryptoBalances, useCryptoCurrencies } from '@/entities/crypto';
 import { UTabs, UIcon, UButton, MasterDetailLayout } from '@/shared/ui';
 import { cn } from '@/shared/lib/utils';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
@@ -61,6 +62,10 @@ const { userId } = useCurrentUser();
 const { currency } = useUserCurrency();
 const { convert } = useExchangeRates(currency);
 const { accounts } = useAccounts(userId);
+// Крипта без снимка в сумме дня идёт по живому курсу.
+const { byCode: cryptoRates } = useCryptoCurrencies(userId, () =>
+  hasCryptoBalances(accounts.value.flatMap((a) => a.balances)),
+);
 
 // Filters
 const {
@@ -126,7 +131,7 @@ const {
 const groupedTransactions = useGroupedTransactions(displayedTransactions, {
   sortGroups: true,
   sortTransactions: (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-  computeTotal: (txs) => computeDayTotal(txs, currency.value, convert),
+  computeTotal: (txs) => computeDayTotal(txs, currency.value, convert, cryptoRates.value),
 });
 
 const isEmpty = computed(() => {

@@ -9,6 +9,7 @@ import {
   IsISO8601,
   Matches,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -53,6 +54,12 @@ export class TransactionFilterDto {
   @IsOptional()
   @IsUUID()
   debtId?: string;
+
+  /** Валюта на любой стороне операции: история одной криптовалюты в портфеле. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  currency?: string;
 
   /** Строки, не UUID: у встроенных категорий id-слаги вроде `gifts_income`. */
   @IsOptional()

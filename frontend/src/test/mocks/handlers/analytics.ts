@@ -6,6 +6,7 @@ export const mockAnalyticsStatsResponse = {
   incomeByCurrency: {},
   expenseByCurrency: {},
   categoryBreakdown: [],
+  isIncomplete: false,
 };
 
 export const mockAnalyticsWithDataResponse = {

@@ -12,6 +12,7 @@ export function useDashboardNavigation() {
       router.push({ name: ROUTE_NAMES.ACCOUNT_DETAIL, params: { id: account.id } }),
     toNewAccount: () => router.push({ name: ROUTE_NAMES.NEW_ACCOUNT }),
     toAccounts: () => router.push({ name: ROUTE_NAMES.ACCOUNTS }),
+    toPortfolio: () => router.push({ name: ROUTE_NAMES.PORTFOLIO }),
     toNewTransaction: (type?: 'income' | 'expense') =>
       router.push(
         type

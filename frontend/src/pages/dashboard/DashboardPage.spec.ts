@@ -9,6 +9,7 @@ import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handl
 import { mockBudgetResponse } from '@/test/mocks/handlers/budgets';
 import { mockAnalyticsWithDataResponse } from '@/test/mocks/handlers/analytics';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
+import { portfolioFixture } from '@/test/fixtures/portfolio';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.hoisted runs before vi.mock hoisting
@@ -94,6 +95,7 @@ const routes = [
     name: 'settings-quick-actions',
   },
   { path: '/settings/dashboard', component: { template: '<div />' }, name: 'dashboard-settings' },
+  { path: '/portfolio', component: { template: '<div />' }, name: 'portfolio' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -101,7 +103,11 @@ const routes = [
 // ---------------------------------------------------------------------------
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function renderPage(options?: { router?: ReturnType<typeof createTestRouter> }) {
+async function renderPage(options?: {
+  router?: ReturnType<typeof createTestRouter>;
+  /** Не глушить ленивые компоненты — нужно, чтобы виджет действительно загрузился. */
+  realAsync?: boolean;
+}) {
   const router = options?.router ?? createTestRouter(routes);
   if (!options?.router) {
     router.push('/');
@@ -121,7 +127,9 @@ async function renderPage(options?: { router?: ReturnType<typeof createTestRoute
         QuickActionModal: { name: 'QuickActionModal', template: '<div />' },
         InstallPwaModal: { name: 'InstallPwaModal', template: '<div />' },
         // Async wrappers used in DashboardActivityColumn and DashboardSidePanel
-        AsyncComponentWrapper: { name: 'AsyncComponentWrapper', template: '<div />' },
+        ...(options?.realAsync
+          ? {}
+          : { AsyncComponentWrapper: { name: 'AsyncComponentWrapper', template: '<div />' } }),
       },
     },
   });
@@ -223,6 +231,258 @@ describe('DashboardPage', () => {
 
       // After toggle, balance should be hidden (localStorage updated)
       expect(balanceCard.props('hidden')).toBe(true);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Crypto in total balance
+  // -----------------------------------------------------------------------
+  describe('криптовалюта в общем балансе', () => {
+    const rateTime = new Date();
+    rateTime.setHours(14, 5, 0, 0);
+
+    function cryptoCurrency(code: string, symbol: string, usdRate: number | null) {
+      return {
+        id: code.slice(3).toLowerCase(),
+        code,
+        symbol,
+        name: symbol,
+        iconUrl: `/crypto/icons/${code.slice(3).toLowerCase()}`,
+        isStablecoin: false,
+        usdRate,
+        usdChange24h: null,
+        rateUpdatedAt: usdRate === null ? null : rateTime.toISOString(),
+      };
+    }
+
+    function balance(accountId: string, currency: string, amount: number) {
+      return {
+        id: `${accountId}-${currency}`,
+        accountId,
+        currency,
+        balance: amount,
+        createdAt: '',
+      };
+    }
+
+    function useCryptoScenario(options: {
+      cryptoBalances: Array<[string, number]>;
+      currencies: ReturnType<typeof cryptoCurrency>[];
+      hiddenAccount?: { currency: string; amount: number };
+    }) {
+      const exchange = {
+        ...mockAccountResponse,
+        balances: [
+          balance('acc-1', 'UZS', 50_000),
+          ...options.cryptoBalances.map(([code, amount]) => balance('acc-1', code, amount)),
+        ],
+      };
+      const accounts = [exchange];
+      if (options.hiddenAccount) {
+        const { currency, amount } = options.hiddenAccount;
+        accounts.push({
+          ...mockSecondAccountResponse,
+          balances: [balance('acc-2', currency, amount)],
+        });
+      }
+      server.use(
+        http.get('*/api/accounts', () => HttpResponse.json(accounts)),
+        http.get('*/api/crypto/currencies', () => HttpResponse.json(options.currencies)),
+        // 1 USD = 10 000 UZS
+        http.get('*/api/exchange-rates/batch', () =>
+          HttpResponse.json({
+            baseCurrency: 'UZS',
+            rates: { USD: { rate: 0.0001, updatedAt: '' } },
+          }),
+        ),
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({
+            ...mockProfileResponse,
+            dashboardSettings: {
+              widgetOrder: [],
+              hiddenWidgets: [],
+              hiddenAccountIds: options.hiddenAccount ? ['acc-2'] : [],
+            },
+          }),
+        ),
+      );
+    }
+
+    it('входит по живому курсу, рядом время курса', async () => {
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
+      // 50 000 сумов + 0,5 BTC × 100 000 $ × 10 000
+      expect(balanceCard.props('totalBalance')).toBe(500_050_000);
+      expect(wrapper.find('[data-testid="balance-note"]').text()).toContain('По курсу на 14:05');
+    });
+
+    it('скрытый счёт с криптовалютой в итог не входит', async () => {
+      useCryptoScenario({
+        cryptoBalances: [],
+        currencies: [cryptoCurrency('CG:ETHEREUM', 'ETH', 4_000)],
+        hiddenAccount: { currency: 'CG:ETHEREUM', amount: 2 },
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(50_000);
+    });
+
+    it('валюта без курса исключена, итог помечен неполным', async () => {
+      useCryptoScenario({
+        cryptoBalances: [
+          ['CG:BITCOIN', 0.5],
+          ['CG:SOLANA', 10],
+        ],
+        currencies: [
+          cryptoCurrency('CG:BITCOIN', 'BTC', 100_000),
+          cryptoCurrency('CG:SOLANA', 'SOL', null),
+        ],
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(
+        500_050_000,
+      );
+      const note = wrapper.find('[data-testid="balance-note"]').text();
+      expect(note).toContain('Итог неполный');
+      expect(note).toContain('SOL');
+    });
+
+    it('строка криптосчёта в виджете «Счета»: стоимость по курсу и количество с тикером', async () => {
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      const row = wrapper.find('[data-testid="widget-accounts"]').text();
+      expect(row).toContain('500,05\u00A0млн');
+      expect(row).toContain('BTC');
+      expect(row).not.toContain('CG:BITCOIN');
+    });
+
+    it('в компактном виде криптосчёт показывает стоимость по курсу', async () => {
+      localStorage.setItem('dashboard_compact_mode', 'true');
+      useCryptoScenario({
+        cryptoBalances: [['CG:BITCOIN', 0.5]],
+        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
+      });
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="compact-accounts"]').text()).toContain('500,05\u00A0млн');
+    });
+
+    it('в компактном виде без курса — количество криптовалюты, а не первый баланс', async () => {
+      localStorage.setItem('dashboard_compact_mode', 'true');
+      useCryptoScenario({
+        cryptoBalances: [['CG:SOLANA', 10]],
+        currencies: [cryptoCurrency('CG:SOLANA', 'SOL', null)],
+      });
+
+      const wrapper = await renderPage();
+
+      const chip = wrapper.find('[data-testid="compact-accounts"]').text();
+      expect(chip).toContain('10\u00A0SOL');
+      expect(chip).not.toContain('UZS');
+    });
+
+    it('без криптовалюты подписи о курсе нет', async () => {
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="balance-note"]').exists()).toBe(false);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Portfolio widget
+  // -----------------------------------------------------------------------
+  describe('виджет «Портфель»', () => {
+    function useCryptoAccount(hiddenWidgets: string[] = []) {
+      const portfolioRequests: string[] = [];
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              balances: [
+                { id: 'b-1', accountId: 'acc-1', currency: 'UZS', balance: 50_000, createdAt: '' },
+                {
+                  id: 'b-2',
+                  accountId: 'acc-1',
+                  currency: 'CG:BITCOIN',
+                  balance: 0.0123,
+                  createdAt: '',
+                },
+              ],
+            },
+          ]),
+        ),
+        http.get('*/api/crypto/portfolio', ({ request }) => {
+          portfolioRequests.push(request.url);
+          return HttpResponse.json(portfolioFixture);
+        }),
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({
+            ...mockProfileResponse,
+            dashboardSettings: { widgetOrder: [], hiddenWidgets, hiddenAccountIds: [] },
+          }),
+        ),
+      );
+      return portfolioRequests;
+    }
+
+    it('показывает стоимость портфеля и ведёт на страницу «Портфель»', async () => {
+      useCryptoAccount();
+      const router = createTestRouter(routes);
+      router.push('/');
+      await router.isReady();
+      const wrapper = await renderPage({ router, realAsync: true });
+
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="portfolio-widget"]').exists()).toBe(true),
+      );
+      const widget = wrapper.find('[data-testid="portfolio-widget"]');
+      expect(widget.text().replace(/\u00a0/g, ' ')).toContain('$2,460.00');
+
+      await widget.trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('portfolio');
+    });
+
+    it('скрытый в настройках главной не показывается', async () => {
+      useCryptoAccount(['portfolio']);
+      const wrapper = await renderPage({ realAsync: true });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+    });
+
+    it('без криптовалюты виджета нет и портфель не запрашивается', async () => {
+      const portfolioRequests: string[] = [];
+      server.use(
+        http.get('*/api/crypto/portfolio', ({ request }) => {
+          portfolioRequests.push(request.url);
+          return HttpResponse.json(portfolioFixture);
+        }),
+      );
+      const wrapper = await renderPage({ realAsync: true });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+      expect(portfolioRequests).toEqual([]);
     });
   });
 

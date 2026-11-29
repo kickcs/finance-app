@@ -2,11 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { getCurrencyByCode, DEFAULT_CURRENCY } from '@/entities/currency';
-import { formatCurrency, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
+import { formatCurrency, roundAmount, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
 import { useExchangeRates } from '@/shared/api';
 import type { AccountWithBalances } from '@/entities/account';
 import type { TransactionFormData } from '../model/useTransactionForm';
 import { usePanelState } from '../model/usePanelState';
+import { hasCryptoSide } from '../model/transferFee';
 import HeroAmount from './HeroAmount.vue';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 
@@ -43,7 +44,7 @@ function loadRateFromApi(fromCurrency: string, toCurrency: string): number | nul
 
 function recalcToAmount(amount: number, rate: number | null): number | null {
   if (rate === null || rate <= 0) return null;
-  return Math.round(amount * rate * 100) / 100;
+  return roundAmount(amount * rate, props.formData.toCurrency);
 }
 
 function applyApiRate(fromCurrency: string, toCurrency: string): number | null {
@@ -88,6 +89,18 @@ const showConversion = computed(
     props.formData.toCurrency &&
     props.formData.currency !== props.formData.toCurrency,
 );
+
+/** Комиссию сети отражает сумма зачисления меньше списания: отдельного поля комиссии нет. */
+const isCryptoTransfer = computed(() =>
+  hasCryptoSide(props.formData.currency, props.formData.toCurrency),
+);
+
+const showReceivedAmount = computed(
+  () => showConversion.value || (isCryptoTransfer.value && !!targetAccount.value),
+);
+
+/** Курс между криптовалютой и фиатом бывает очень мелким: 1 USDT ≈ 0.00001 BTC. */
+const CRYPTO_RATE_DECIMALS = 12;
 
 const isIntraAccount = computed(
   () => props.formData.accountId === props.formData.toAccountId && !!props.formData.accountId,
@@ -218,6 +231,8 @@ function handleToCurrencyChange(currency: string) {
 watch(
   () => props.formData.amount,
   (amount) => {
+    // Зачисление, которое пользователь вписал сам (за вычетом комиссии сети), не перетираем.
+    if (!showConversion.value && isCryptoTransfer.value && isUserEditingRate.value) return;
     const toAmount = !showConversion.value ? amount : recalcToAmount(amount, exchangeRate.value);
     if ((toAmount ?? null) !== props.formData.toAmount) {
       emit('update:formData', { ...props.formData, toAmount: toAmount ?? null });
@@ -266,7 +281,9 @@ function handleTargetAmountChange(newToAmount: number) {
 }
 
 function handleRateChange(value: string) {
-  const num = parseFloat(sanitizeCurrencyInput(value));
+  const num = parseFloat(
+    sanitizeCurrencyInput(value, isCryptoTransfer.value ? CRYPTO_RATE_DECIMALS : undefined),
+  );
   if (Number.isNaN(num) || num <= 0) {
     exchangeRate.value = null;
     return;
@@ -517,7 +534,7 @@ function handleFeeTypeToggle() {
       <!-- Commission input (only when target selected) -->
       <Transition name="fee">
         <div
-          v-if="targetAccount"
+          v-if="targetAccount && !isCryptoTransfer"
           class="mt-3 flex items-center gap-2 px-3 py-2.5 rounded-xl border border-border-light dark:border-border-dark"
         >
           <UIcon
@@ -560,9 +577,9 @@ function handleFeeTypeToggle() {
       </Transition>
     </div>
 
-    <!-- Secondary amount input for target account when currencies differ -->
+    <!-- Сумма зачисления: при конвертации и при любом переводе с криптовалютой -->
     <div
-      v-if="showConversion"
+      v-if="showReceivedAmount"
       class="pt-2 border-t border-border-light dark:border-border-dark border-dashed"
     >
       <HeroAmount

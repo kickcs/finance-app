@@ -28,6 +28,8 @@ export interface TransactionFilter {
   categoryId?: string;
   search?: string;
   debtId?: string;
+  /** Списание или зачисление в этой валюте. */
+  currency?: string;
   /** Идентификаторы категорий — строки, не UUID: у встроенных категорий id-слаги. */
   categoryIds?: string[];
   /** Счёт-источник или счёт-получатель перевода. */
@@ -147,6 +149,8 @@ export interface ITransactionRepository {
   findByAccountId(accountId: string): Promise<Transaction[]>;
   findByAccountIdWithIncoming(accountId: string, limit?: number): Promise<Transaction[]>;
   findByDateRange(userId: string, startDate: Date, endDate: Date): Promise<Transaction[]>;
+  /** Все операции со стороной не в фиате, от старых к новым. */
+  findWithCryptoSide(userId: string): Promise<Transaction[]>;
   /** Pass `manager` to participate in an open DB transaction. */
   save(transaction: Transaction, manager?: EntityManager): Promise<Transaction>;
   saveMany(transactions: Transaction[], manager?: EntityManager): Promise<Transaction[]>;

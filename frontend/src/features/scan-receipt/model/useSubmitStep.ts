@@ -164,7 +164,11 @@ export function useSubmitStep(
           account_id: formData.value.accountId!,
           category_id: formData.value.categoryId,
           // Долги и подтверждение импорта ниже идут к первой части — её счёту.
-          ...buildSecondPartPayload(totalAmount.value, formData.value.secondPart),
+          ...buildSecondPartPayload(
+            totalAmount.value,
+            formData.value.secondPart,
+            formData.value.currency,
+          ),
           currency: formData.value.currency,
           type: 'expense',
           description: formData.value.description || null,

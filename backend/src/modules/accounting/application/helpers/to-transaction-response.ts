@@ -24,6 +24,7 @@ export function toTransactionResponse(
     toCurrency: transaction.toCurrency,
     paymentGroupId: transaction.paymentGroupId,
     settlementId: transaction.settlementId,
+    usdValue: transaction.usdValue,
     paymentSibling: paymentSibling
       ? {
           id: paymentSibling.id,

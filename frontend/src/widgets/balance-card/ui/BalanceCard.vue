@@ -11,6 +11,8 @@ const props = defineProps<{
   daysRemaining?: number;
   loading?: boolean;
   hidden?: boolean;
+  /** Время курса криптовалют и пометка о неполном итоге. */
+  note?: string | null;
 }>();
 
 defineEmits<{
@@ -93,6 +95,13 @@ const railMuted = 'text-text-tertiary-light dark:text-text-tertiary-dark';
               {{ balanceText }}
             </span>
           </button>
+          <p
+            v-if="note && !loading"
+            data-testid="balance-note"
+            class="mt-1 text-caption-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+          >
+            {{ note }}
+          </p>
         </div>
 
         <!-- Desktop: 'К счетам' Button -->

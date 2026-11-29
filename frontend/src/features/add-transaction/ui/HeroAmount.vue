@@ -38,6 +38,7 @@ const {
   onInput,
 } = useAmountInput({
   amount: () => props.amount,
+  currency: () => props.currency,
   autofocus: () => props.autofocus,
   onChange: (value) => emit('update:amount', value),
 });

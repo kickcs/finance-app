@@ -33,6 +33,7 @@ const routes = [
   { path: '/', component: { template: '<div />' }, name: 'home' },
   { path: '/accounts', component: { template: '<div />' }, name: 'accounts' },
   { path: '/transactions/new', component: { template: '<div />' }, name: 'new-transaction' },
+  { path: '/portfolio', component: { template: '<div />' }, name: 'portfolio' },
 ];
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
@@ -147,6 +148,45 @@ describe('AccountDetailPage', () => {
 
       expect(wrapper.text()).toContain('UZS');
       expect(wrapper.text()).toContain('USD');
+    });
+  });
+
+  describe('ссылка на «Портфель»', () => {
+    const balanceRow = (currency: string, balance: number) => ({
+      id: `bal-${currency}`,
+      accountId: 'acc-1',
+      currency,
+      balance,
+      createdAt: '2025-01-01T00:00:00.000Z',
+    });
+
+    it('у счёта с криптовалютой ведёт на страницу «Портфель»', async () => {
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              balances: [balanceRow('UZS', 50000), balanceRow('CG:BITCOIN', 0.01)],
+            },
+          ]),
+        ),
+      );
+      const wrapper = await renderPage();
+      const router = wrapper.vm.$router;
+
+      const link = wrapper.find('[data-testid="account-portfolio-link"]');
+      expect(link.exists()).toBe(true);
+      await link.trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('portfolio');
+    });
+
+    it('у фиатного счёта ссылки нет', async () => {
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="account-detail"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="account-portfolio-link"]').exists()).toBe(false);
     });
   });
 

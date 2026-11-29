@@ -1,5 +1,6 @@
 import { computed, watch } from 'vue';
-import { getCurrencyByCode, DEFAULT_CURRENCY } from '@/entities/currency';
+import { DEFAULT_CURRENCY } from '@/entities/currency';
+import { getCurrencySymbol, isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import type { AccountWithBalances } from '@/entities/account';
 import type { TransactionFormData } from './useTransactionForm';
 
@@ -17,17 +18,17 @@ export function usePanelState(props: PanelProps, emit: PanelEmit) {
     props.accounts.find((a) => a.id === props.formData.accountId),
   );
 
-  const availableCurrencies = computed(() => {
-    if (!selectedAccount.value) return [];
-    return selectedAccount.value.balances.map((b) => b.currency);
-  });
+  // Долг в криптовалюте бэкенд не примет — такие балансы в выбор валюты долга не попадают.
+  function currenciesOf(account: AccountWithBalances | undefined): string[] {
+    const currencies = account?.balances.map((b) => b.currency) ?? [];
+    return props.formData.type === 'debt' ? currencies.filter(isFiatCurrencyCode) : currencies;
+  }
+
+  const availableCurrencies = computed(() => currenciesOf(selectedAccount.value));
 
   const isMultiCurrency = computed(() => availableCurrencies.value.length > 1);
 
-  const currencySymbol = computed(() => {
-    const currency = getCurrencyByCode(props.formData.currency);
-    return currency?.symbol || props.formData.currency;
-  });
+  const currencySymbol = computed(() => getCurrencySymbol(props.formData.currency));
 
   const currentBalance = computed(() => {
     if (!selectedAccount.value) return 0;
@@ -57,7 +58,7 @@ export function usePanelState(props: PanelProps, emit: PanelEmit) {
 
   function handleAccountChange(accountId: string) {
     const account = props.accounts.find((a) => a.id === accountId);
-    const firstCurrency = account?.balances[0]?.currency || DEFAULT_CURRENCY;
+    const firstCurrency = currenciesOf(account)[0] || DEFAULT_CURRENCY;
     emit('update:formData', {
       ...props.formData,
       accountId,
@@ -65,15 +66,14 @@ export function usePanelState(props: PanelProps, emit: PanelEmit) {
     });
   }
 
-  // Auto-correct currency if selected account doesn't support it
+  // Auto-correct currency if selected account (or the debt type) doesn't allow it
   watch(
-    selectedAccount,
-    (account) => {
-      if (account && account.balances.length > 0) {
-        if (!account.balances.some((b) => b.currency === props.formData.currency)) {
-          updateField('currency', account.balances[0].currency);
-        }
-      }
+    [selectedAccount, () => props.formData.type],
+    ([account]) => {
+      if (!account || account.balances.length === 0) return;
+      if (availableCurrencies.value.includes(props.formData.currency)) return;
+      const next = availableCurrencies.value[0] ?? DEFAULT_CURRENCY;
+      if (next !== props.formData.currency) updateField('currency', next);
     },
     { immediate: true },
   );

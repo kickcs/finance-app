@@ -7,6 +7,8 @@ import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
 import { Account } from '../../../domain/aggregates/account';
+import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
 describe('AdjustBalanceHandler', () => {
   let handler: AdjustBalanceHandler;
@@ -59,6 +61,8 @@ describe('AdjustBalanceHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdjustBalanceHandler,
+        UsdValuationService,
+        { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: DomainEventPublisher, useValue: mockEventPublisher },

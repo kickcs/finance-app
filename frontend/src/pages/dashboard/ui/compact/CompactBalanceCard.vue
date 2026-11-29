@@ -3,7 +3,7 @@ import { UIcon, Skeleton } from '@/shared/ui';
 import { formatMasked } from '@/shared/lib/format/currency';
 import { useDashboardContext } from '../../model/dashboardContext';
 
-const { totalBalance, currency, isHidden, balanceLoading, toggleHidden, nav } =
+const { totalBalance, totalBalanceNote, currency, isHidden, balanceLoading, toggleHidden, nav } =
   useDashboardContext();
 </script>
 
@@ -46,6 +46,13 @@ const { totalBalance, currency, isHidden, balanceLoading, toggleHidden, nav } =
           </span>
         </button>
         <Skeleton v-else class="h-6 w-[140px] rounded-lg mt-0.5" />
+        <p
+          v-if="totalBalanceNote && !balanceLoading"
+          data-testid="balance-note"
+          class="text-caption-sm text-text-tertiary-light dark:text-text-tertiary-dark truncate"
+        >
+          {{ totalBalanceNote }}
+        </p>
       </div>
       <UIcon
         name="chevron_right"
