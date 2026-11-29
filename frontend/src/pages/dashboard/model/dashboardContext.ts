@@ -27,6 +27,8 @@ export interface DashboardContext {
   // Collections
   visibleAccounts: ComputedRef<AccountWithBalances[]>;
   hiddenAccountCount: ComputedRef<number>;
+  /** Криптовалюта есть хотя бы на одном счёте, в том числе скрытом. */
+  hasCrypto: ComputedRef<boolean>;
   recentTransactions: Ref<Transaction[]>;
   categoryBreakdown: Ref<CategoryBreakdown[]>;
   debts: Ref<Debt[]>;

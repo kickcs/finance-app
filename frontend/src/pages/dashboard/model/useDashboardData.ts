@@ -104,10 +104,9 @@ export function useDashboardData() {
 
   const visibleBalances = computed(() => visibleAccounts.value.flatMap((a) => a.balances));
 
-  // Справочник крипты нужен только тем, у кого она есть на балансах.
-  const { byCode: cryptoByCode, isLoading: cryptoLoading } = useCryptoCurrencies(userId, () =>
-    hasCryptoBalances(accounts.value.flatMap((a) => a.balances)),
-  );
+  // Справочник крипты и виджет «Портфель» нужны только тем, у кого она есть на балансах.
+  const hasCrypto = computed(() => hasCryptoBalances(accounts.value.flatMap((a) => a.balances)));
+  const { byCode: cryptoByCode, isLoading: cryptoLoading } = useCryptoCurrencies(userId, hasCrypto);
 
   const balanceSummary = computed(() =>
     sumBalances(visibleBalances.value, convert, cryptoByCode.value),
@@ -160,6 +159,7 @@ export function useDashboardData() {
     accounts,
     visibleAccounts,
     hiddenAccountCount,
+    hasCrypto,
     debts,
     expenseCategories,
     allCategories,

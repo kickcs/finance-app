@@ -26,6 +26,7 @@ describe('profileApi', () => {
         'accounts',
         'debts',
         'quick_actions',
+        'portfolio',
         'top_expenses',
         'transactions',
         'budget',
@@ -34,5 +35,25 @@ describe('profileApi', () => {
       hidden_widgets: ['budget'],
       hidden_account_ids: ['acc-2'],
     });
+  });
+
+  it('скрытый «Портфель» остаётся скрытым', async () => {
+    server.use(
+      http.get('*/api/profiles/me', () =>
+        HttpResponse.json({
+          ...mockProfileResponse,
+          dashboardSettings: {
+            widgetOrder: ['portfolio', 'accounts'],
+            hiddenWidgets: ['portfolio'],
+            hiddenAccountIds: [],
+          },
+        }),
+      ),
+    );
+
+    const profile = await profileApi.getById('test-user-1');
+
+    expect(profile?.dashboard_settings?.widget_order[0]).toBe('portfolio');
+    expect(profile?.dashboard_settings?.hidden_widgets).toEqual(['portfolio']);
   });
 });

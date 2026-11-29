@@ -6,6 +6,7 @@ export const UPCOMING_SUBSCRIPTION_DAYS = 31;
 export const DEFAULT_WIDGET_ORDER: WidgetId[] = [
   'quick_actions',
   'accounts',
+  'portfolio',
   'top_expenses',
   'transactions',
   'budget',
@@ -21,6 +22,7 @@ export const WIDGET_LABELS: Record<WidgetId, string> = {
   transactions: 'Последние транзакции',
   debts: 'Долги',
   subscriptions: 'Подписки',
+  portfolio: 'Портфель',
 };
 
 /** Widget IDs that are rendered inside the combined DashboardActivityColumn. */
@@ -38,6 +40,7 @@ export const SIDE_PANEL_WIDGET_IDS: ReadonlySet<WidgetId> = new Set<WidgetId>([
   'top_expenses',
   'debts',
   'subscriptions',
+  'portfolio',
 ]);
 
 export const WIDGET_ICONS: Record<WidgetId, string> = {
@@ -48,4 +51,5 @@ export const WIDGET_ICONS: Record<WidgetId, string> = {
   transactions: 'receipt_long',
   debts: 'handshake',
   subscriptions: 'subscriptions',
+  portfolio: 'candlestick_chart',
 };

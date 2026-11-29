@@ -9,6 +9,7 @@ import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handl
 import { mockBudgetResponse } from '@/test/mocks/handlers/budgets';
 import { mockAnalyticsWithDataResponse } from '@/test/mocks/handlers/analytics';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
+import { portfolioFixture } from '@/test/fixtures/portfolio';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.hoisted runs before vi.mock hoisting
@@ -94,6 +95,7 @@ const routes = [
     name: 'settings-quick-actions',
   },
   { path: '/settings/dashboard', component: { template: '<div />' }, name: 'dashboard-settings' },
+  { path: '/portfolio', component: { template: '<div />' }, name: 'portfolio' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -101,7 +103,11 @@ const routes = [
 // ---------------------------------------------------------------------------
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function renderPage(options?: { router?: ReturnType<typeof createTestRouter> }) {
+async function renderPage(options?: {
+  router?: ReturnType<typeof createTestRouter>;
+  /** Не глушить ленивые компоненты — нужно, чтобы виджет действительно загрузился. */
+  realAsync?: boolean;
+}) {
   const router = options?.router ?? createTestRouter(routes);
   if (!options?.router) {
     router.push('/');
@@ -121,7 +127,9 @@ async function renderPage(options?: { router?: ReturnType<typeof createTestRoute
         QuickActionModal: { name: 'QuickActionModal', template: '<div />' },
         InstallPwaModal: { name: 'InstallPwaModal', template: '<div />' },
         // Async wrappers used in DashboardActivityColumn and DashboardSidePanel
-        AsyncComponentWrapper: { name: 'AsyncComponentWrapper', template: '<div />' },
+        ...(options?.realAsync
+          ? {}
+          : { AsyncComponentWrapper: { name: 'AsyncComponentWrapper', template: '<div />' } }),
       },
     },
   });
@@ -352,6 +360,89 @@ describe('DashboardPage', () => {
       const wrapper = await renderPage();
 
       expect(wrapper.find('[data-testid="balance-note"]').exists()).toBe(false);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Portfolio widget
+  // -----------------------------------------------------------------------
+  describe('виджет «Портфель»', () => {
+    function useCryptoAccount(hiddenWidgets: string[] = []) {
+      const portfolioRequests: string[] = [];
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              balances: [
+                { id: 'b-1', accountId: 'acc-1', currency: 'UZS', balance: 50_000, createdAt: '' },
+                {
+                  id: 'b-2',
+                  accountId: 'acc-1',
+                  currency: 'CG:BITCOIN',
+                  balance: 0.0123,
+                  createdAt: '',
+                },
+              ],
+            },
+          ]),
+        ),
+        http.get('*/api/crypto/portfolio', ({ request }) => {
+          portfolioRequests.push(request.url);
+          return HttpResponse.json(portfolioFixture);
+        }),
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({
+            ...mockProfileResponse,
+            dashboardSettings: { widgetOrder: [], hiddenWidgets, hiddenAccountIds: [] },
+          }),
+        ),
+      );
+      return portfolioRequests;
+    }
+
+    it('показывает стоимость портфеля и ведёт на страницу «Портфель»', async () => {
+      useCryptoAccount();
+      const router = createTestRouter(routes);
+      router.push('/');
+      await router.isReady();
+      const wrapper = await renderPage({ router, realAsync: true });
+
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="portfolio-widget"]').exists()).toBe(true),
+      );
+      const widget = wrapper.find('[data-testid="portfolio-widget"]');
+      expect(widget.text().replace(/\u00a0/g, ' ')).toContain('$2,460.00');
+
+      await widget.trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('portfolio');
+    });
+
+    it('скрытый в настройках главной не показывается', async () => {
+      useCryptoAccount(['portfolio']);
+      const wrapper = await renderPage({ realAsync: true });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+    });
+
+    it('без криптовалюты виджета нет и портфель не запрашивается', async () => {
+      const portfolioRequests: string[] = [];
+      server.use(
+        http.get('*/api/crypto/portfolio', ({ request }) => {
+          portfolioRequests.push(request.url);
+          return HttpResponse.json(portfolioFixture);
+        }),
+      );
+      const wrapper = await renderPage({ realAsync: true });
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+      expect(portfolioRequests).toEqual([]);
     });
   });
 

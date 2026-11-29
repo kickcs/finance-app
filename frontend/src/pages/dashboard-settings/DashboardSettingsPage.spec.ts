@@ -114,7 +114,7 @@ describe('DashboardSettingsPage', () => {
   // Widget list
   // -----------------------------------------------------------------------
   describe('widget list', () => {
-    it('renders all 6 default widgets with correct labels', async () => {
+    it('renders all default widgets with correct labels', async () => {
       const wrapper = await renderPage();
 
       expect(wrapper.text()).toContain('Быстрые действия');
@@ -123,6 +123,7 @@ describe('DashboardSettingsPage', () => {
       expect(wrapper.text()).toContain('Последние транзакции');
       expect(wrapper.text()).toContain('Бюджет');
       expect(wrapper.text()).toContain('Долги');
+      expect(wrapper.text()).toContain('Портфель');
     });
 
     it('renders widget items with data-testid attributes', async () => {
@@ -134,6 +135,7 @@ describe('DashboardSettingsPage', () => {
       expect(wrapper.find('[data-testid="widget-item-transactions"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="widget-item-budget"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="widget-item-debts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="widget-item-portfolio"]').exists()).toBe(true);
     });
 
     it('all widgets are visible (toggled on) by default', async () => {
@@ -141,7 +143,7 @@ describe('DashboardSettingsPage', () => {
 
       const widgetSection = wrapper.find('[data-testid="widgets-section"]');
       const widgetToggles = widgetSection.findAll('[role="switch"]');
-      expect(widgetToggles.length).toBe(7);
+      expect(widgetToggles.length).toBe(8);
 
       for (const toggle of widgetToggles) {
         expect(toggle.attributes('aria-checked')).toBe('true');
@@ -182,6 +184,26 @@ describe('DashboardSettingsPage', () => {
       const dashSettings = (savedPayload as any).dashboardSettings;
       expect(dashSettings).toBeDefined();
       expect(dashSettings.hiddenWidgets).toContain('budget');
+    });
+
+    it('виджет «Портфель» скрывается так же, как остальные', async () => {
+      let savedPayload: Record<string, unknown> | null = null;
+      server.use(
+        http.patch('*/api/profiles/me', async ({ request }) => {
+          savedPayload = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...mockProfileResponse, ...savedPayload });
+        }),
+      );
+      const wrapper = await renderPage();
+
+      await wrapper.find('[aria-label="Показывать Портфель"]').trigger('click');
+      await flushPromises();
+      vi.advanceTimersByTime(500);
+      await flushPromises();
+      await flushPromises();
+
+      const dashSettings = (savedPayload as any)?.dashboardSettings;
+      expect(dashSettings.hiddenWidgets).toEqual(['portfolio']);
     });
 
     it('toggle reflects hidden state after click', async () => {
@@ -574,7 +596,7 @@ describe('DashboardSettingsPage', () => {
       const dashSettings = (savedPayload as any).dashboardSettings;
       expect(dashSettings).toBeDefined();
       expect(dashSettings.widgetOrder).toBeDefined();
-      expect(dashSettings.widgetOrder.length).toBe(7);
+      expect(dashSettings.widgetOrder.length).toBe(8);
     });
   });
 });

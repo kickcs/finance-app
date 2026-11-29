@@ -181,6 +181,7 @@ export function useDashboardPage() {
     daysRemainingInMonth: data.daysRemainingInMonth,
     visibleAccounts: data.visibleAccounts,
     hiddenAccountCount: data.hiddenAccountCount,
+    hasCrypto: data.hasCrypto,
     recentTransactions: data.recentTransactions,
     categoryBreakdown: data.categoryBreakdown,
     debts: data.debts,
