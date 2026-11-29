@@ -12,10 +12,13 @@ import {
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../../../../common/decorators/public.decorator';
+import { CurrentUser } from '../../../../common';
 import { AddCryptoCurrencyDto, SearchCryptoCatalogDto } from '../dto/crypto.dto';
 import {
   GetCryptoCurrenciesQuery,
   GetCryptoIconQuery,
+  GetPortfolioQuery,
+  type PortfolioResponse,
   SearchCryptoCatalogQuery,
 } from '../../application/queries';
 import { AddCryptoCurrencyCommand } from '../../application/commands';
@@ -41,6 +44,12 @@ export class CryptoController {
   @Get('currencies')
   async list(): Promise<unknown> {
     return this.queryBus.execute(new GetCryptoCurrenciesQuery());
+  }
+
+  /** GET /crypto/portfolio — вся криптовалюта по всем счетам; бесплатно, без PremiumGuard. */
+  @Get('portfolio')
+  async portfolio(@CurrentUser('sub') userId: string): Promise<PortfolioResponse> {
+    return this.queryBus.execute(new GetPortfolioQuery(userId));
   }
 
   /** POST /crypto/currencies — выбрать криптовалюту из каталога. */

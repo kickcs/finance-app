@@ -28,6 +28,7 @@ import {
   AnalyticsQueryDto,
   DailyStatsQueryDto,
   AdjustBalanceDto,
+  CreateOpeningPositionDto,
   MonthlyStatsQueryDto,
   BulkUpdateTransactionsDto,
   BulkSelectionDto,
@@ -39,6 +40,7 @@ import {
   UpdateTransactionCommand,
   DeleteTransactionCommand,
   AdjustBalanceCommand,
+  CreateOpeningPositionCommand,
   BulkUpdateTransactionsCommand,
   UndoBulkUpdateCommand,
   type BulkAction,
@@ -245,6 +247,25 @@ export class TransactionsController {
         dto.accountId,
         dto.targetBalance,
         dto.currency,
+        dto.date ? new Date(dto.date) : new Date(),
+        dto.description,
+      ),
+    );
+  }
+
+  /** POST /transactions/opening-position — криптовалюта, купленная до начала учёта. */
+  @Post('opening-position')
+  async createOpeningPosition(
+    @CurrentUser('sub') userId: string,
+    @Body() dto: CreateOpeningPositionDto,
+  ): Promise<unknown> {
+    return this.commandBus.execute(
+      new CreateOpeningPositionCommand(
+        userId,
+        dto.accountId,
+        dto.amount,
+        dto.currency,
+        dto.usdValue ?? null,
         dto.date ? new Date(dto.date) : new Date(),
         dto.description,
       ),

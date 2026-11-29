@@ -28,7 +28,7 @@ export interface UsdFold {
 /** Снимок хранится с той же точностью, что и суммы (ADR 0002). */
 const SNAPSHOT_FACTOR = 1e8;
 
-function roundSnapshot(value: number): number {
+export function roundSnapshot(value: number): number {
   return Math.round(value * SNAPSHOT_FACTOR) / SNAPSHOT_FACTOR;
 }
 

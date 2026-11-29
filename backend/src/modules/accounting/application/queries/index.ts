@@ -47,6 +47,8 @@ export * from './get-balances-by-accounts/get-balances-by-accounts.query';
 export * from './get-balances-by-accounts/get-balances-by-accounts.handler';
 export * from './get-currencies-in-use/get-currencies-in-use.query';
 export * from './get-currencies-in-use/get-currencies-in-use.handler';
+export * from './get-crypto-ledger/get-crypto-ledger.query';
+export * from './get-crypto-ledger/get-crypto-ledger.handler';
 
 // Import handlers for module registration
 import { GetAccountsHandler } from './get-accounts/get-accounts.handler';
@@ -68,6 +70,7 @@ import { CountTransactionsByAccountHandler } from './count-transactions-by-accou
 import { GetHashtagsHandler } from './get-hashtags/get-hashtags.handler';
 import { GetQuickActionsHandler } from './get-quick-actions/get-quick-actions.handler';
 import { GetCurrenciesInUseHandler } from './get-currencies-in-use/get-currencies-in-use.handler';
+import { GetCryptoLedgerHandler } from './get-crypto-ledger/get-crypto-ledger.handler';
 
 export const QueryHandlers = [
   GetAccountsHandler,
@@ -89,4 +92,5 @@ export const QueryHandlers = [
   GetHashtagsHandler,
   GetQuickActionsHandler,
   GetCurrenciesInUseHandler,
+  GetCryptoLedgerHandler,
 ];

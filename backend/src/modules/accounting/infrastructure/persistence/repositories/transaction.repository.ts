@@ -181,6 +181,21 @@ export class TransactionRepository implements ITransactionRepository {
     return ormEntities.map((entity) => TransactionMapper.toDomain(entity));
   }
 
+  async findWithCryptoSide(userId: string): Promise<Transaction[]> {
+    // Фиат — ровно три латинские буквы (isFiatCurrencyCode), всё прочее — криптовалюта.
+    const entities = await this.ormRepository
+      .createQueryBuilder('t')
+      .where('t.userId = :userId', { userId })
+      .andWhere(
+        "(t.currency !~ '^[A-Z]{3}$' OR (t.to_currency IS NOT NULL AND t.to_currency !~ '^[A-Z]{3}$'))",
+      )
+      .orderBy('t.date', 'ASC')
+      .addOrderBy('t.createdAt', 'ASC')
+      .addOrderBy('t.id', 'ASC')
+      .getMany();
+    return entities.map((entity) => TransactionMapper.toDomain(entity));
+  }
+
   async save(transaction: Transaction, manager?: EntityManager): Promise<Transaction> {
     const ormEntity = TransactionMapper.toOrm(transaction);
     const savedEntity = await this.repo(manager).save(ormEntity);

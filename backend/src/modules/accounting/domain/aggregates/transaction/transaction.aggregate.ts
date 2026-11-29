@@ -1,6 +1,7 @@
 import { AggregateRoot } from '../../../../../shared/domain/base';
 import { Money, isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
 import { TransactionType } from '../../value-objects';
+import { OPENING_POSITION_CATEGORY_ID } from '../../constants/default-categories';
 import {
   TransactionCreatedEvent,
   TransactionUpdatedEvent,
@@ -251,6 +252,35 @@ export class Transaction extends AggregateRoot<string> {
     return transaction;
   }
 
+  /**
+   * Начальная позиция: зачисление криптовалюты корректировкой. Стоимость, которую назвал
+   * пользователь, и есть снимок; без неё операцию оценивают как любую новую.
+   */
+  static createOpeningPosition(
+    id: string,
+    userId: string,
+    accountId: string,
+    amount: number,
+    currency: string,
+    date: Date,
+    usdValue: number | null,
+    description?: string,
+  ): Transaction {
+    const transaction = Transaction.createAdjustment(
+      id,
+      userId,
+      accountId,
+      amount,
+      currency,
+      date,
+      false,
+      description,
+      OPENING_POSITION_CATEGORY_ID,
+    );
+    if (usdValue !== null) transaction.revalue(usdValue);
+    return transaction;
+  }
+
   static createAdjustment(
     id: string,
     userId: string,
@@ -260,12 +290,13 @@ export class Transaction extends AggregateRoot<string> {
     date: Date,
     isNegative: boolean,
     description?: string,
+    categoryId: string = 'balance_adjustment',
   ): Transaction {
     const transaction = Transaction.fresh({
       id,
       userId,
       accountId,
-      categoryId: 'balance_adjustment',
+      categoryId,
       amount: Money.create(amount, currency),
       type: TransactionType.ADJUSTMENT,
       description: description || null,

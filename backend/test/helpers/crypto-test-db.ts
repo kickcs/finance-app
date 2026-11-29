@@ -69,6 +69,7 @@ export interface CryptoTestContext {
   post: (path: string, body: object) => request.Test;
   patch: (path: string, body: object) => request.Test;
   put: (path: string, body: object) => request.Test;
+  delete: (path: string) => request.Test;
   /** Запрос без токена — как `<img>` за иконкой. */
   anonymousGet: (path: string) => request.Test;
   closeAndCleanup: () => Promise<void>;
@@ -152,6 +153,7 @@ export async function setupCryptoTestContext(): Promise<CryptoTestContext> {
       request(server).patch(`/api${path}`).set('Authorization', `Bearer ${token}`).send(body),
     put: (path, body) =>
       request(server).put(`/api${path}`).set('Authorization', `Bearer ${token}`).send(body),
+    delete: (path) => request(server).delete(`/api${path}`).set('Authorization', `Bearer ${token}`),
     anonymousGet: (path) => request(server).get(`/api${path}`),
     closeAndCleanup: async () => {
       await dataSource.getRepository(TransactionOrmEntity).delete({ userId });

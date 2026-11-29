@@ -226,12 +226,27 @@ const ADJUSTMENT_CATEGORY: DefaultCategory = {
   type: 'adjustment',
 };
 
+/**
+ * Начальная позиция — криптовалюта, купленная до начала учёта. Это корректировка, а не доход:
+ * баланс она двигает, а в доходы и расходы аналитики не попадает.
+ */
+export const OPENING_POSITION_CATEGORY_ID = 'opening_position';
+
+const OPENING_POSITION_CATEGORY: DefaultCategory = {
+  id: OPENING_POSITION_CATEGORY_ID,
+  name: 'Начальная позиция',
+  icon: 'savings',
+  color: '#f59e0b',
+  type: 'adjustment',
+};
+
 const ALL_DEFAULT_CATEGORIES: DefaultCategory[] = [
   ...EXPENSE_CATEGORIES,
   ...INCOME_CATEGORIES,
   ...DEBT_CATEGORIES,
   TRANSFER_CATEGORY,
   ADJUSTMENT_CATEGORY,
+  OPENING_POSITION_CATEGORY,
 ];
 
 // Map for quick lookup by ID
