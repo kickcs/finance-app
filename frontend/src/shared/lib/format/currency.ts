@@ -20,18 +20,47 @@ export const CURRENCIES: Record<string, CurrencyConfig> = {
   CNY: { code: 'CNY', symbol: '¥', locale: 'zh-CN', decimals: 2 },
 };
 
+/** Код ISO 4217 — ровно три буквы; ключ криптовалюты никогда не имеет такой формы (ADR 0004). */
+const FIAT_CODE = /^[A-Z]{3}$/;
+
+export function isFiatCurrencyCode(code: string): boolean {
+  return FIAT_CODE.test(code);
+}
+
+/** Количество криптовалюты ведётся до 8 знаков (ADR 0002). */
+const NON_FIAT_DECIMALS = 8;
+/** Интерфейс русскоязычный, как и у сумм в сумах. */
+const NON_FIAT_LOCALE = 'ru-RU';
+
+interface FormatCurrencyOptions {
+  showSymbol?: boolean;
+  compact?: boolean;
+  showSign?: boolean;
+}
+
+/** Intl со стилем `currency` не знает нефиатных кодов, поэтому число отдельно, код после него. */
+function formatNonFiat(amount: number, code: string, options: FormatCurrencyOptions): string {
+  const { showSymbol = true, compact = false, showSign = false } = options;
+  const formatter = getCachedNumberFormat(NON_FIAT_LOCALE, {
+    ...(compact
+      ? { notation: 'compact', maximumSignificantDigits: 3 }
+      : { maximumFractionDigits: NON_FIAT_DECIMALS }),
+    signDisplay: showSign ? 'exceptZero' : 'auto',
+  });
+  const number = formatter.format(amount);
+  return showSymbol ? `${number}\u00a0${getCurrencySymbol(code)}` : number;
+}
+
 /**
  * Format amount with currency
  */
 export function formatCurrency(
   amount: number,
   currencyCode: string = 'USD',
-  options?: {
-    showSymbol?: boolean;
-    compact?: boolean;
-    showSign?: boolean;
-  },
+  options?: FormatCurrencyOptions,
 ): string {
+  if (!isFiatCurrencyCode(currencyCode)) return formatNonFiat(amount, currencyCode, options ?? {});
+
   const config = CURRENCIES[currencyCode] ?? CURRENCIES.USD;
   const { showSymbol = true, compact = false, showSign = false } = options ?? {};
 
