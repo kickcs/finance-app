@@ -1,12 +1,15 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
+import { RouterView } from 'vue-router';
 import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { server } from '@/test/mocks/server';
 import { emptyPortfolioResponse } from '@/test/mocks/handlers/crypto';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { portfolioFixture, positionFixture } from '@/test/fixtures/portfolio';
 import PortfolioPage from './PortfolioPage.vue';
+import PortfolioCurrencyPage from './currency/PortfolioCurrencyPage.vue';
 
 vi.mock('@/app/router', () => ({
   goBackOr: vi.fn(),
@@ -29,8 +32,13 @@ function servePortfolio(body: JsonBodyType) {
   server.use(http.get('*/api/crypto/portfolio', () => HttpResponse.json(body)));
 }
 
+const stub = { template: '<div />' };
+
 async function renderPage(readyTestId = 'portfolio-summary') {
-  const router = createTestRouter([{ path: '/', component: { template: '<div />' } }]);
+  const router = createTestRouter([
+    { path: '/', component: stub },
+    { path: '/portfolio/:id', name: ROUTE_NAMES.PORTFOLIO_CURRENCY, component: stub },
+  ]);
   wrapper = renderWithProviders(PortfolioPage, { router, provideAuth: { user: mockUser } });
   await vi.waitFor(() =>
     expect(wrapper!.find(`[data-testid="${readyTestId}"]`).exists()).toBe(true),
@@ -318,5 +326,123 @@ describe('Портфель', () => {
 
     const submit = await inSheet<HTMLButtonElement>('[data-testid="opening-position-submit"]');
     expect(submit.disabled).toBe(true);
+  });
+
+  describe('экран валюты', () => {
+    /** Настоящие страницы за RouterView: тап по строке проходит через навигацию. */
+    async function renderApp() {
+      const router = createTestRouter([
+        { path: '/portfolio', name: ROUTE_NAMES.PORTFOLIO, component: PortfolioPage },
+        {
+          path: '/portfolio/:id',
+          name: ROUTE_NAMES.PORTFOLIO_CURRENCY,
+          component: PortfolioCurrencyPage,
+        },
+        { path: '/accounts/:id', name: ROUTE_NAMES.ACCOUNT_DETAIL, component: stub },
+      ]);
+      router.push('/portfolio');
+      await router.isReady();
+      wrapper = renderWithProviders(RouterView, { router, provideAuth: { user: mockUser } });
+      await vi.waitFor(() =>
+        expect(wrapper!.find('[data-testid="portfolio-row-bitcoin"]').exists()).toBe(true),
+      );
+      return { page: wrapper, router };
+    }
+
+    it('тап по строке открывает экран валюты с линейкой цены и разбивкой по местам', async () => {
+      servePortfolio({
+        ...portfolioFixture,
+        positions: [
+          positionFixture({
+            quantity: 0.0123,
+            accounts: [
+              { accountId: 'acc-1', accountName: 'Binance', quantity: 0.01 },
+              { accountId: 'acc-2', accountName: 'Холодный кошелёк', quantity: 0.0023 },
+            ],
+          }),
+          ...portfolioFixture.positions.slice(1),
+        ],
+      });
+      const { page, router } = await renderApp();
+
+      await page.find('[data-testid="portfolio-row-bitcoin"]').trigger('click');
+
+      await vi.waitFor(() => expect(page.find('[data-testid="price-ruler"]').exists()).toBe(true));
+      expect(router.currentRoute.value.params.id).toBe('bitcoin');
+
+      const ruler = textOf(page.find('[data-testid="price-ruler"]'));
+      expect(ruler).toContain('Средняя $80,000.00');
+      expect(ruler).toContain('Сейчас $100,000.00');
+      expect(ruler).toContain('выше средней на 25,0%');
+
+      const places = page.findAll('[data-testid="holding-row"]').map(textOf);
+      expect(places).toHaveLength(2);
+      expect(places[0]).toContain('Binance');
+      expect(places[0]).toContain('0,01');
+      expect(places[0]).toContain('81%');
+      expect(places[1]).toContain('Холодный кошелёк');
+      expect(places[1]).toContain('0,0023');
+      expect(places[1]).toContain('19%');
+    });
+
+    it('строка проданной целиком валюты тоже открывает её экран', async () => {
+      servePortfolio(portfolioFixture);
+      const { page, router } = await renderApp();
+
+      await page.find('[data-testid="portfolio-closed-solana"]').trigger('click');
+
+      await vi.waitFor(() => expect(router.currentRoute.value.params.id).toBe('solana'));
+      await vi.waitFor(() =>
+        expect(page.find('[data-testid="currency-realized"]').exists()).toBe(true),
+      );
+    });
+  });
+
+  describe('график стоимости', () => {
+    const points = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        date: `2026-11-${String(10 + i).padStart(2, '0')}`,
+        usdValue: 2000 + i * 100,
+      }));
+
+    function serveHistory(body: JsonBodyType) {
+      server.use(http.get('*/api/crypto/portfolio/history', () => HttpResponse.json(body)));
+    }
+
+    it('пока снимков меньше семи — обещание, через сколько дней появится график', async () => {
+      servePortfolio(portfolioFixture);
+      serveHistory(points(3));
+      const page = await renderPage();
+
+      await vi.waitFor(() =>
+        expect(page.find('[data-testid="portfolio-chart-placeholder"]').exists()).toBe(true),
+      );
+      expect(textOf(page.find('[data-testid="portfolio-chart-placeholder"]'))).toContain(
+        'График появится через 4 дня',
+      );
+      expect(page.find('[data-testid="portfolio-value-chart"]').exists()).toBe(false);
+    });
+
+    it('с семью снимками под списком — график стоимости', async () => {
+      servePortfolio(portfolioFixture);
+      serveHistory(points(7));
+      const page = await renderPage();
+
+      await vi.waitFor(() =>
+        expect(page.find('[data-testid="portfolio-value-chart"]').exists()).toBe(true),
+      );
+      expect(page.find('[data-testid="portfolio-value-chart"] svg path').exists()).toBe(true);
+      expect(textOf(page.find('[data-testid="portfolio-value-chart"]'))).toContain('$2,600.00');
+      expect(page.find('[data-testid="portfolio-chart-placeholder"]').exists()).toBe(false);
+    });
+
+    it('пустой портфель графика не обещает', async () => {
+      servePortfolio(emptyPortfolioResponse);
+      serveHistory([]);
+      const page = await renderPage('portfolio-empty');
+      await flushPromises();
+
+      expect(page.find('[data-testid="portfolio-chart-placeholder"]').exists()).toBe(false);
+    });
   });
 });

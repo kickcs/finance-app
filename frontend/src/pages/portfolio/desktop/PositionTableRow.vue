@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { computed } from 'vue';
 import { UBadge } from '@/shared/ui/badge';
 import { CurrencyAmount } from '@/shared/ui/amount';
@@ -17,8 +19,12 @@ const display = computed(() => describePosition(props.position));
 </script>
 
 <template>
-  <div
-    :class="[TABLE_GRID, 'items-center px-5 py-3']"
+  <RouterLink
+    :to="{ name: ROUTE_NAMES.PORTFOLIO_CURRENCY, params: { id: position.id } }"
+    :class="[
+      TABLE_GRID,
+      'items-center px-5 py-3 transition-colors hover:bg-surface-light dark:hover:bg-surface-dark',
+    ]"
     :data-testid="`portfolio-row-${position.id}`"
   >
     <div class="flex min-w-0 items-center gap-3">
@@ -89,5 +95,5 @@ const display = computed(() => describePosition(props.position));
         средняя {{ display.averagePrice }}
       </span>
     </div>
-  </div>
+  </RouterLink>
 </template>

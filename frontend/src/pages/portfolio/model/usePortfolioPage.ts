@@ -3,20 +3,18 @@ import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import {
   assignSegmentColors,
   formatRateTime,
+  isOpenPosition as isOpen,
   useCryptoPortfolio,
+  usePortfolioHistory,
   type PortfolioPosition,
 } from '@/entities/crypto';
 import type { DonutSegment } from '@/widgets/analytics/donut-chart';
-
-/** Тот же порог, что у бэкенда: остаток меньше него считается нулём. */
-const QUANTITY_EPSILON = 1e-8;
-
-const isOpen = (position: PortfolioPosition) => Math.abs(position.quantity) > QUANTITY_EPSILON;
 
 /** Логика «Портфеля», общая для мобильной и десктопной страниц. */
 export function usePortfolioPage() {
   const { userId } = useCurrentUser();
   const { portfolio, isLoading, error, refetch } = useCryptoPortfolio(userId);
+  const { points: historyPoints, isLoading: isHistoryLoading } = usePortfolioHistory(userId);
 
   const positions = computed(() => portfolio.value?.positions ?? []);
   const openPositions = computed(() => positions.value.filter(isOpen));
@@ -49,6 +47,9 @@ export function usePortfolioPage() {
 
   const isEmpty = computed(() => !!portfolio.value && positions.value.length === 0);
 
+  // Пока ряд грузится, карточку не показываем: иначе мигнуло бы «появится через 7 дней».
+  const showValueChart = computed(() => !isHistoryLoading.value && openPositions.value.length > 0);
+
   const showOpeningPosition = ref(false);
   // Форма монтируется при первом открытии и дальше живёт, чтобы шторка закрывалась с анимацией.
   const sheetRequested = ref(false);
@@ -69,6 +70,8 @@ export function usePortfolioPage() {
     missingRateSymbols,
     rateTime,
     isEmpty,
+    historyPoints,
+    showValueChart,
     showOpeningPosition,
     sheetRequested,
     openOpeningPosition,

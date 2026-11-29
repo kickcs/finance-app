@@ -185,6 +185,14 @@ export const router = createRouter({
           ),
         },
         {
+          path: 'portfolio/:id',
+          name: ROUTE_NAMES.PORTFOLIO_CURRENCY,
+          component: platformPage(
+            () => import('@/pages/portfolio/currency/PortfolioCurrencyPage.vue'),
+            () => import('@/pages/portfolio/currency/desktop/PortfolioCurrencyDesktopPage.vue'),
+          ),
+        },
+        {
           path: 'accounts/new',
           name: ROUTE_NAMES.NEW_ACCOUNT,
           component: () => import('@/pages/onboarding/first-account/FirstAccountPage.vue'),

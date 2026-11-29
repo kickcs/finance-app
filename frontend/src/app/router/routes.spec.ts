@@ -30,6 +30,7 @@ describe('таблица маршрутов', () => {
       ROUTE_NAMES.NEW_TRANSACTION,
       ROUTE_NAMES.HISTORY,
       ROUTE_NAMES.PORTFOLIO,
+      ROUTE_NAMES.PORTFOLIO_CURRENCY,
     ];
 
     for (const name of lazyRouteNames) {
@@ -44,6 +45,13 @@ describe('таблица маршрутов', () => {
 
   it('«Портфель» открывается по /portfolio', () => {
     expect(router.resolve('/portfolio').name).toBe(ROUTE_NAMES.PORTFOLIO);
+  });
+
+  it('экран валюты открывается по /portfolio/<id каталога>', () => {
+    const route = router.resolve('/portfolio/bitcoin');
+
+    expect(route.name).toBe(ROUTE_NAMES.PORTFOLIO_CURRENCY);
+    expect(route.params.id).toBe('bitcoin');
   });
 
   it('оболочка приложения тоже подключена лениво', () => {

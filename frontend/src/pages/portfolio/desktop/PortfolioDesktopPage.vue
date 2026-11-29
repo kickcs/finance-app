@@ -5,6 +5,7 @@ import { UButton, UCard, UIcon, EmptyState, Skeleton } from '@/shared/ui';
 import { usePortfolioPage } from '../model/usePortfolioPage';
 import PortfolioSummaryCard from '../ui/PortfolioSummaryCard.vue';
 import ClosedPositionRow from '../ui/ClosedPositionRow.vue';
+import PortfolioValueChart from '../ui/PortfolioValueChart.vue';
 import PositionTableRow from './PositionTableRow.vue';
 import { TABLE_GRID } from './tableGrid';
 
@@ -24,6 +25,8 @@ const {
   missingRateSymbols,
   rateTime,
   isEmpty,
+  historyPoints,
+  showValueChart,
   showOpeningPosition,
   sheetRequested,
   openOpeningPosition,
@@ -95,6 +98,8 @@ const {
             </div>
           </UCard>
         </section>
+
+        <PortfolioValueChart v-if="showValueChart" :points="historyPoints" />
 
         <section v-if="closedPositions.length" class="space-y-3">
           <h2

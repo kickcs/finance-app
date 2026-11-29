@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { computed } from 'vue';
 import { CurrencyAmount } from '@/shared/ui/amount';
 import CryptoIcon from '@/entities/crypto/ui/CryptoIcon.vue';
@@ -15,7 +17,11 @@ const display = computed(() => describePosition(props.position));
 </script>
 
 <template>
-  <div class="flex items-start gap-3 px-4 py-3" :data-testid="`portfolio-row-${position.id}`">
+  <RouterLink
+    :to="{ name: ROUTE_NAMES.PORTFOLIO_CURRENCY, params: { id: position.id } }"
+    class="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-surface-light dark:hover:bg-surface-dark"
+    :data-testid="`portfolio-row-${position.id}`"
+  >
     <CryptoIcon :src="position.icon_url" :symbol="position.symbol" :size="36" />
 
     <div class="flex-1 min-w-0 space-y-0.5">
@@ -84,5 +90,5 @@ const display = computed(() => describePosition(props.position));
         </span>
       </div>
     </div>
-  </div>
+  </RouterLink>
 </template>

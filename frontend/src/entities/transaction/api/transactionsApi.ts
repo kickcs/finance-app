@@ -34,6 +34,8 @@ export interface TransactionFilters {
   /** Календарные даты `YYYY-MM-DD`, обе границы включительно. */
   start_date?: string;
   end_date?: string;
+  /** Валюта на любой стороне операции — история одной криптовалюты. */
+  currency?: string;
 }
 
 /** Итог выборки по фильтру: «N операций, K по долгу» и число на кнопке «Изменить все». */
@@ -287,6 +289,7 @@ function filtersToServer(filters: TransactionFilters = {}): Record<string, strin
     tags: filters.tags,
     startDate: filters.start_date,
     endDate: filters.end_date,
+    currency: filters.currency,
   };
   return Object.fromEntries(Object.entries(camel).filter(([, v]) => !isEmptyValue(v))) as Record<
     string,

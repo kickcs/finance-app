@@ -27,3 +27,10 @@ export function profitTone(value: number | null): ProfitTone {
   if (value === null || Math.abs(value) < 0.005) return 'flat';
   return value > 0 ? 'profit' : 'loss';
 }
+
+/** Классы текста для прибыли; без cn(): tailwind-merge принял бы размер вроде `text-h3` за цвет. */
+export const PROFIT_TONE_TEXT: Readonly<Record<ProfitTone, string>> = {
+  profit: 'text-success',
+  loss: 'text-danger',
+  flat: 'text-text-primary-light dark:text-text-primary-dark',
+};

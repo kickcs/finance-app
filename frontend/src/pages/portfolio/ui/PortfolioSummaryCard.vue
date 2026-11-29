@@ -8,6 +8,7 @@ import {
   formatProfitPercent,
   formatUsd,
   profitTone,
+  PROFIT_TONE_TEXT,
   type CryptoPortfolio,
 } from '@/entities/crypto';
 import DonutChart from '@/widgets/analytics/donut-chart/ui/DonutChart.vue';
@@ -26,12 +27,7 @@ const props = withDefaults(
   { ringSize: 184 },
 );
 
-// Без cn(): tailwind-merge считает размеры вроде `text-h3` цветом и выкинул бы один из классов.
-const TONE_TEXT = {
-  profit: 'text-success',
-  loss: 'text-danger',
-  flat: 'text-text-primary-light dark:text-text-primary-dark',
-} as const;
+const TONE_TEXT = PROFIT_TONE_TEXT;
 const TONE_BADGE = { profit: 'success', loss: 'danger', flat: 'neutral' } as const;
 
 // Тап по сегменту показывает в центре валюту, повторный — снова итог.

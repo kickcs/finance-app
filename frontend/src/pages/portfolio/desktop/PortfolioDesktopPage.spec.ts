@@ -6,6 +6,7 @@ import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { server } from '@/test/mocks/server';
 import { emptyPortfolioResponse } from '@/test/mocks/handlers/crypto';
 import { portfolioFixture } from '@/test/fixtures/portfolio';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import PortfolioDesktopPage from './PortfolioDesktopPage.vue';
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
@@ -23,7 +24,11 @@ afterEach(async () => {
 async function renderPage(body: JsonBodyType, readyTestId: string) {
   server.use(http.get('*/api/crypto/portfolio', () => HttpResponse.json(body)));
   setIsDesktopForTests(true);
-  const router = createTestRouter([{ path: '/', component: { template: '<div />' } }]);
+  const stub = { template: '<div />' };
+  const router = createTestRouter([
+    { path: '/', component: stub },
+    { path: '/portfolio/:id', name: ROUTE_NAMES.PORTFOLIO_CURRENCY, component: stub },
+  ]);
   wrapper = renderWithProviders(PortfolioDesktopPage, { router, provideAuth: { user: mockUser } });
   await vi.waitFor(() =>
     expect(wrapper!.find(`[data-testid="${readyTestId}"]`).exists()).toBe(true),

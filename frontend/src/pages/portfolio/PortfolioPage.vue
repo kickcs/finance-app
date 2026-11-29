@@ -9,6 +9,7 @@ import { usePortfolioPage } from './model/usePortfolioPage';
 import PortfolioSummaryCard from './ui/PortfolioSummaryCard.vue';
 import PositionRow from './ui/PositionRow.vue';
 import ClosedPositionRow from './ui/ClosedPositionRow.vue';
+import PortfolioValueChart from './ui/PortfolioValueChart.vue';
 
 // Форма нужна редко — её чанк грузится при первом открытии.
 const OpeningPositionSheet = defineAsyncComponent(
@@ -27,6 +28,8 @@ const {
   missingRateSymbols,
   rateTime,
   isEmpty,
+  historyPoints,
+  showValueChart,
   showOpeningPosition,
   sheetRequested,
   openOpeningPosition,
@@ -130,6 +133,8 @@ async function handleRefresh() {
                 />
               </UCard>
             </section>
+
+            <PortfolioValueChart v-if="showValueChart" :points="historyPoints" />
 
             <section v-if="closedPositions.length" class="space-y-3">
               <h2

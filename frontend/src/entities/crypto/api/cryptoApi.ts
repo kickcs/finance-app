@@ -4,6 +4,7 @@ import type {
   CryptoCurrency,
   CryptoPortfolio,
   PortfolioPosition,
+  PortfolioValuePoint,
 } from '../model/types';
 
 interface CatalogCoinResponse {
@@ -115,6 +116,11 @@ export const cryptoApi = {
   async getPortfolio(): Promise<CryptoPortfolio> {
     const data = await http.get<PortfolioResponse>('/crypto/portfolio');
     return transformPortfolio(data);
+  },
+
+  async getPortfolioHistory(): Promise<PortfolioValuePoint[]> {
+    const data = await http.get<{ date: string; usdValue: number }[]>('/crypto/portfolio/history');
+    return data.map((point) => ({ date: point.date, usd_value: point.usdValue }));
   },
 
   async addCurrency(catalogId: string): Promise<CryptoCurrency> {

@@ -50,3 +50,10 @@ export interface CryptoPortfolio {
   rate_updated_at: string | null;
   positions: PortfolioPosition[];
 }
+
+/** Снимок стоимости портфеля за день, в USD. */
+export interface PortfolioValuePoint {
+  /** YYYY-MM-DD — календарный день пользователя. */
+  date: string;
+  usd_value: number;
+}

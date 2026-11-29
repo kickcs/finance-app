@@ -16,4 +16,5 @@ export const cryptoHandlers = [
   http.get('*/api/crypto/currencies', () => HttpResponse.json([])),
   http.get('*/api/crypto/catalog/search', () => HttpResponse.json([])),
   http.get('*/api/crypto/portfolio', () => HttpResponse.json(emptyPortfolioResponse)),
+  http.get('*/api/crypto/portfolio/history', () => HttpResponse.json([])),
 ];
