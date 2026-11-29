@@ -301,6 +301,20 @@ describe('Криптовалюта: каталог, справочник, кур
       expect((await ctx.anonymousGet(`/crypto/icons/${eth.id}`)).status).toBe(200);
     });
 
+    it('у иконок свой предел частоты, щедрее общего: 300 в минуту, дальше 429', async () => {
+      const btc = coin(ctx.coinId('bitcoin'), 'btc');
+      ctx.catalog.quotes.set(btc.id, quote(btc, 90_000));
+      await addCurrency(btc.id);
+
+      const statuses: number[] = [];
+      for (let i = 0; i < 301; i++) {
+        statuses.push((await ctx.anonymousGet(`/crypto/icons/${btc.id}`)).status);
+      }
+
+      expect(statuses.slice(0, 300).every((status) => status === 200)).toBe(true);
+      expect(statuses[300]).toBe(429);
+    });
+
     it('неизвестная монета — 404, и браузер его не запоминает', async () => {
       const res = await ctx.anonymousGet(`/crypto/icons/${ctx.coinId('unknown')}`);
 

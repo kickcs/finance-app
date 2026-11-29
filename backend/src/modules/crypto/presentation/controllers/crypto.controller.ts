@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import type { Response } from 'express';
-import { SkipThrottle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../../../common/decorators/public.decorator';
 import { CurrentUser } from '../../../../common';
 import { AddCryptoCurrencyDto, SearchCryptoCatalogDto } from '../dto/crypto.dto';
@@ -29,6 +29,8 @@ import type { CryptoImage } from '../../domain/crypto-catalog.provider';
 import type { PortfolioValuePoint } from '../../domain/repositories/portfolio-history.repository.interface';
 
 const ICON_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+/** Экран выдачи поиска тянет до 20 иконок разом: запас на несколько таких экранов в минуту. */
+const ICON_REQUESTS_PER_MINUTE = 300;
 
 @Controller('crypto')
 export class CryptoController {
@@ -68,11 +70,11 @@ export class CryptoController {
   }
 
   /**
-   * GET /crypto/icons/:id. Открыт без токена: `<img>` не шлёт заголовок авторизации. Троттлинг
-   * снят, потому что выдача поиска тянет десятки иконок разом, а отдаются они из кэша.
+   * GET /crypto/icons/:id. Открыт без токена: `<img>` не шлёт заголовок авторизации, поэтому
+   * предел частоты свой, щедрее общего, а походы в источник ограничивает обработчик.
    */
   @Public()
-  @SkipThrottle()
+  @Throttle({ default: { limit: ICON_REQUESTS_PER_MINUTE, ttl: 60_000 } })
   @Get('icons/:id')
   async icon(
     @Param('id') id: string,

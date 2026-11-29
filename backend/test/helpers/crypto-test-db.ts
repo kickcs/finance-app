@@ -20,6 +20,14 @@ import {
 } from '../../src/modules/crypto/domain/crypto-catalog.provider';
 import { cryptoKeyFromCatalogId } from '../../src/modules/crypto/domain/crypto-key';
 import { CryptoRateSyncScheduler } from '../../src/modules/crypto/application/services/crypto-rate-sync.scheduler';
+import {
+  EXCHANGE_RATE_CACHE,
+  type IExchangeRateCache,
+} from '../../src/modules/exchange/application/services/exchange-rate-cache.service';
+import { ExchangeRate } from '../../src/modules/exchange/domain/aggregates';
+
+/** Курс стейблкоина в тестах: задаётся явно, а не берётся из общей базы. */
+export const STABLECOIN_TEST_RATE = 0.9998;
 
 /** Каталог вместо CoinGecko: тесты в сеть не ходят. */
 export class FakeCryptoCatalog implements ICryptoCatalogProvider {
@@ -200,10 +208,17 @@ export async function addCryptoCurrency(
 /** Настоящий стейблкоин из зашитого списка (`tether`, `usd-coin`). Возвращает ключ. */
 export async function addStablecoinCurrency(ctx: CryptoTestContext, id: string): Promise<string> {
   const c = coin(await ctx.sharedCoinId(id), id);
-  ctx.catalog.quotes.set(c.id, quote(c, 0.9998));
+  ctx.catalog.quotes.set(c.id, quote(c, STABLECOIN_TEST_RATE));
   const res = await ctx.post('/crypto/currencies', { id: c.id });
+  // Без котировки синк курсов в тесте не перепишет общую запись справочника данными подделки.
+  ctx.catalog.quotes.delete(c.id);
   if (res.status !== 201) throw new Error(`Стейблкоин ${id} не добавился: ${res.status}`);
-  return (res.body as { code: string }).code;
+  const { code } = res.body as { code: string };
+  // Уже выбранный стейблкоин приходит с курсом из общей базы: свой курс — только в кэш приложения.
+  ctx.app
+    .get<IExchangeRateCache>(EXCHANGE_RATE_CACHE)
+    .set(ExchangeRate.create(code, 'USD', STABLECOIN_TEST_RATE));
+  return code;
 }
 
 /** Новый курс приходит так же, как по расписанию: пакетным запросом по валютам на балансах. */
