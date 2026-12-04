@@ -154,7 +154,7 @@ function handleAdd() {
               :aria-pressed="mode === 'percent'"
               :class="
                 cn(
-                  'px-3 py-2 rounded-[10px] text-body-sm font-semibold transition-all',
+                  'px-3 py-2 rounded-[10px] font-semibold transition-all',
                   mode === 'percent'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary-light dark:text-text-secondary-dark',
@@ -169,7 +169,7 @@ function handleAdd() {
               :aria-pressed="mode === 'amount'"
               :class="
                 cn(
-                  'px-3 py-2 rounded-[10px] text-body-sm font-semibold transition-all',
+                  'px-3 py-2 rounded-[10px] font-semibold transition-all',
                   mode === 'amount'
                     ? 'bg-primary text-white shadow-sm'
                     : 'text-text-secondary-light dark:text-text-secondary-dark',

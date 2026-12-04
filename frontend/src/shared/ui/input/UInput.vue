@@ -3,6 +3,7 @@ import { computed, useId, ref, watch } from 'vue';
 import { cn, isNonEmpty } from '@/shared/lib/utils';
 import {
   formatNumberWithSpaces,
+  isPastedInput,
   sanitizeCurrencyInput,
   toPlainNumberString,
 } from '@/shared/lib/format/currency';
@@ -87,7 +88,9 @@ watch(
 function handleInput(event: Event) {
   const value = (event.target as HTMLInputElement).value;
   if (props.variant === 'currency') {
-    const sanitized = sanitizeCurrencyInput(value, props.maxDecimals);
+    const sanitized = sanitizeCurrencyInput(value, props.maxDecimals, {
+      pasted: isPastedInput(event),
+    });
     rawInput.value = sanitized;
     if (!sanitized || sanitized === '.') {
       emit('update:modelValue', '');

@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UButton, UIcon } from '@/shared/ui';
-import { formatCurrency, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
+import { formatCurrency, isPastedInput, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
 import { PersonSelector, type Person, type DebtUsage } from '@/entities/person';
 import {
   debtNetAmount,
@@ -42,9 +42,11 @@ const namePlaceholder = 'Имя человека';
 const netAmount = computed(() => debtNetAmount(props.totalAmount, draft.value.fee));
 const showBreakdown = computed(() => props.direction === 'given' && draft.value.fee > 0);
 
-function handleFeeInput(raw: string) {
+function handleFeeInput(event: Event) {
   // Как fee-инпут в TransferPanel: sanitize → сырая строка → parseFloat.
-  const sanitized = sanitizeCurrencyInput(raw);
+  const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value, undefined, {
+    pasted: isPastedInput(event),
+  });
   rawFeeValue.value = sanitized;
   const num = parseFloat(sanitized);
   draft.value.fee = Number.isNaN(num) ? 0 : num;
@@ -136,7 +138,7 @@ watch(
           :value="rawFeeValue"
           placeholder="0"
           class="flex-1 min-w-0 bg-transparent text-sm text-right text-text-primary-light dark:text-text-primary-dark outline-none tabular-nums"
-          @input="handleFeeInput(($event.target as HTMLInputElement).value)"
+          @input="handleFeeInput"
         />
         <span class="text-xs text-text-tertiary-light dark:text-text-tertiary-dark shrink-0">
           {{ currency }}

@@ -6,6 +6,7 @@ import { AccountSelector, useAccounts } from '@/entities/account';
 import { CURRENCIES, getCurrencyByCode } from '@/entities/currency';
 import {
   formatNumberWithSpaces,
+  isPastedInput,
   sanitizeCurrencyInput,
   getCurrencySymbol,
 } from '@/shared/lib/format/currency';
@@ -145,7 +146,9 @@ function handlePresetSelect(preset: ServicePreset | null, key: string | null) {
 }
 
 function onAmountInput(event: Event) {
-  const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value);
+  const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value, undefined, {
+    pasted: isPastedInput(event),
+  });
   rawAmount.value = sanitized;
   const num = parseFloat(sanitized) || 0;
   if (!props.formData.amount && num > 0) {

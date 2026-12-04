@@ -7,14 +7,17 @@ import {
   DrawerHandle,
   DrawerTitle,
 } from 'vaul-vue';
+import { computed } from 'vue';
 import { UIcon, IconBadge } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
+import type { ReviewType } from '../model/reviewRows';
+import { CRYPTO_PURCHASE_COLOR } from '../model/cryptoPurchase';
 
-type ReviewType = 'expense' | 'income' | 'transfer';
-
-defineProps<{
+const props = defineProps<{
   open: boolean;
   modelValue: ReviewType;
+  /** Покупкой криптовалюты бывает только списание. */
+  withCrypto?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,7 +31,17 @@ const OPTIONS: { type: ReviewType; label: string; icon: string; color: string }[
   { type: 'expense', label: 'Расход', icon: 'trending_down', color: '#ef4444' },
   { type: 'income', label: 'Доход', icon: 'trending_up', color: '#22c55e' },
   { type: 'transfer', label: 'Перевод', icon: 'swap_horiz', color: '#4f46e5' },
+  {
+    type: 'crypto',
+    label: 'Покупка криптовалюты',
+    icon: 'candlestick_chart',
+    color: CRYPTO_PURCHASE_COLOR,
+  },
 ];
+
+const options = computed(() =>
+  props.withCrypto ? OPTIONS : OPTIONS.filter((option) => option.type !== 'crypto'),
+);
 
 function pick(type: ReviewType) {
   emit('update:modelValue', type);
@@ -66,10 +79,11 @@ function pick(type: ReviewType) {
 
         <div class="px-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
-            v-for="option in OPTIONS"
+            v-for="option in options"
             :key="option.type"
             type="button"
             class="w-full flex items-center gap-3 px-2 py-2.5 rounded-xl transition-colors text-left"
+            :data-testid="`type-option-${option.type}`"
             :class="
               option.type === modelValue
                 ? 'bg-primary/10'

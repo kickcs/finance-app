@@ -11,6 +11,7 @@ import {
   formatMasked,
   formatQuantityParts,
   registerCurrencySymbols,
+  sanitizeCurrencyInput,
   CURRENCIES,
 } from './currency';
 
@@ -163,6 +164,81 @@ describe('formatNumberWithSpaces', () => {
 
   it('returns empty string for zero', () => {
     expect(formatNumberWithSpaces(0)).toBe('');
+  });
+});
+
+describe('sanitizeCurrencyInput', () => {
+  const FIAT = 3;
+  const CRYPTO = 8;
+  const pasted = { pasted: true };
+
+  describe('набор', () => {
+    it('первый разделитель — дробный, запятая становится точкой', () => {
+      expect(sanitizeCurrencyInput('1,5')).toBe('1.5');
+      expect(sanitizeCurrencyInput('1..2')).toBe('1.2');
+      expect(sanitizeCurrencyInput('12.3,4')).toBe('12.34');
+    });
+
+    it('оставляет точку в конце, пока дробь ещё не набрана', () => {
+      expect(sanitizeCurrencyInput('1.')).toBe('1.');
+      expect(sanitizeCurrencyInput('1,')).toBe('1.');
+    });
+
+    it('не печатает лишние знаки дроби', () => {
+      expect(sanitizeCurrencyInput('1.23456', FIAT)).toBe('1.234');
+      expect(sanitizeCurrencyInput('0.123456789', CRYPTO)).toBe('0.12345678');
+    });
+
+    it('вырезает всё, кроме цифр и разделителей', () => {
+      expect(sanitizeCurrencyInput('abc')).toBe('');
+      expect(sanitizeCurrencyInput('1 000')).toBe('1000');
+    });
+
+    it('обрезает целую часть до 13 цифр', () => {
+      expect(sanitizeCurrencyInput('12345678901234')).toBe('1234567890123');
+      expect(sanitizeCurrencyInput('12345678901234.5')).toBe('1234567890123.5');
+    });
+  });
+
+  describe('вставка', () => {
+    it('точка и запятая вместе: дробь за последним знаком', () => {
+      expect(sanitizeCurrencyInput('1,200,000.50', FIAT, pasted)).toBe('1200000.50');
+      expect(sanitizeCurrencyInput('1.200.000,75', FIAT, pasted)).toBe('1200000.75');
+    });
+
+    it('отбрасывает нулевые копейки из уведомления', () => {
+      expect(sanitizeCurrencyInput('1.200.000,00', FIAT, pasted)).toBe('1200000');
+      expect(sanitizeCurrencyInput('99,0', FIAT, pasted)).toBe('99');
+    });
+
+    it('один знак, повторённый несколько раз, — разряды', () => {
+      expect(sanitizeCurrencyInput('1.200.000', FIAT, pasted)).toBe('1200000');
+      expect(sanitizeCurrencyInput('1,200,000', CRYPTO, pasted)).toBe('1200000');
+    });
+
+    it('одиночный знак и ровно три цифры в фиатном поле — разряды', () => {
+      expect(sanitizeCurrencyInput('1.200', FIAT, pasted)).toBe('1200');
+      expect(sanitizeCurrencyInput('1,200', FIAT, pasted)).toBe('1200');
+    });
+
+    it('в поле криптовалюты одиночный знак — дробь', () => {
+      expect(sanitizeCurrencyInput('0.17712345', CRYPTO, pasted)).toBe('0.17712345');
+      expect(sanitizeCurrencyInput('1.200', CRYPTO, pasted)).toBe('1.200');
+    });
+
+    it('одиночный знак с другим числом цифр — дробь', () => {
+      expect(sanitizeCurrencyInput('12,5', FIAT, pasted)).toBe('12.5');
+      expect(sanitizeCurrencyInput('1 200,50', FIAT, pasted)).toBe('1200.50');
+    });
+
+    it('вырезает валюту и пробелы', () => {
+      expect(sanitizeCurrencyInput('125 000 000 UZS', FIAT, pasted)).toBe('125000000');
+      expect(sanitizeCurrencyInput('$1,234.56', FIAT, pasted)).toBe('1234.56');
+    });
+
+    it('обрезает целую часть до 13 цифр', () => {
+      expect(sanitizeCurrencyInput('12345678901234', FIAT, pasted)).toBe('1234567890123');
+    });
   });
 });
 

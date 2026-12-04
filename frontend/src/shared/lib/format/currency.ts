@@ -241,21 +241,56 @@ export function roundAmount(value: number, currency: string | null | undefined):
   return Math.round(value * factor) / factor;
 }
 
+/** Целая часть суммы: больше 13 цифр не бывает, бэкенд принимает до 1 трлн. */
+const MAX_INTEGER_DIGITS = 13;
+
 /**
- * Normalize a raw amount input string to a valid decimal string.
- * Replaces commas with dots, strips non-numeric chars, and enforces a single decimal point.
- * "1,5" → "1.5", "1..2" → "1.2", "abc" → ""
+ * Где во вставленном тексте дробный разделитель (-1 — его нет). Есть и точка, и запятая — дробь
+ * за последним; один знак повторён — это разряды; «1.200» в фиатном поле — тысяча двести.
  */
-export function sanitizeCurrencyInput(value: string, maxDecimals = FIAT_INPUT_DECIMALS): string {
-  const withDot = value.replace(/,/g, '.');
-  const cleaned = withDot.replace(/[^\d.]/g, '');
-  const parts = cleaned.split('.');
-  const joined = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
-  const dotIdx = joined.indexOf('.');
-  if (dotIdx !== -1 && joined.length - dotIdx - 1 > maxDecimals) {
-    return joined.slice(0, dotIdx + maxDecimals + 1);
-  }
-  return joined;
+function pastedSeparatorIndex(cleaned: string, maxDecimals: number): number {
+  const dot = cleaned.lastIndexOf('.');
+  const comma = cleaned.lastIndexOf(',');
+  if (dot >= 0 && comma >= 0) return Math.max(dot, comma);
+  if (dot < 0 && comma < 0) return -1;
+  const separator = dot >= 0 ? '.' : ',';
+  const first = cleaned.indexOf(separator);
+  if (first !== cleaned.lastIndexOf(separator)) return -1;
+  const digitsAfter = cleaned.length - first - 1;
+  return digitsAfter === 3 && maxDecimals <= FIAT_INPUT_DECIMALS ? -1 : first;
+}
+
+/**
+ * Строка поля суммы → десятичная строка с точкой: "1,5" → "1.5". Вставленный текст (сумма из
+ * уведомления) разбирается эвристиками разрядов: "1.200.000,00" → "1200000".
+ */
+export function sanitizeCurrencyInput(
+  value: string,
+  maxDecimals = FIAT_INPUT_DECIMALS,
+  options: { pasted?: boolean } = {},
+): string {
+  const cleaned = value.replace(/[^\d.,]/g, '');
+  const separator = options.pasted
+    ? pastedSeparatorIndex(cleaned, maxDecimals)
+    : cleaned.search(/[.,]/);
+  const integer = (separator >= 0 ? cleaned.slice(0, separator) : cleaned)
+    .replace(/[.,]/g, '')
+    .slice(0, MAX_INTEGER_DIGITS);
+  if (separator < 0) return integer;
+
+  const fraction = cleaned
+    .slice(separator + 1)
+    .replace(/[.,]/g, '')
+    .slice(0, maxDecimals);
+  // Копейки «,00» из уведомления ничего не значат, а при наборе точка в конце — ещё не дробь.
+  if (options.pasted && /^0*$/.test(fraction)) return integer;
+  return `${integer}.${fraction}`;
+}
+
+/** Текст вставлен или перетащен, а не набран: его `sanitizeCurrencyInput` разбирает как вставку. */
+export function isPastedInput(event: Event): boolean {
+  const { inputType } = event as InputEvent;
+  return inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
 }
 
 /**

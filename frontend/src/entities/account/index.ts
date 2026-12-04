@@ -11,6 +11,7 @@ export type { AccountTypeFieldValues } from './model/types';
 export * from './model/types';
 export * from './model/account-types';
 export * from './model/creditCard';
+export { accountDayTotal, dayTotalCurrency } from './lib/dayTotal';
 
 // API
 export * from './api';

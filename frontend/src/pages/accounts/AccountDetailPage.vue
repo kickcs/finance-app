@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, defineAsyncComponent } from 'vue';
 import { RouterLink, useRouter, useRoute } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
@@ -11,9 +11,10 @@ import {
   useAccounts,
   getAccountTypeLabel,
   CreditCardSummary,
+  accountDayTotal,
+  dayTotalCurrency,
   type AccountWithBalances,
 } from '@/entities/account';
-import { DEBT_CATEGORY_IDS } from '@/entities/category';
 import {
   VirtualGroupedTransactionList,
   TransactionGroupSkeleton,
@@ -32,8 +33,14 @@ import {
 import { AdjustBalanceModal, useAdjustBalance } from '@/features/adjust-balance';
 import type { Account } from '@/shared/api/database.types';
 import { goBackOr } from '@/app/router';
+import { isHeldCrypto } from '@/features/add-crypto/model/places';
 import { useProfile } from '@/shared/api';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
+
+// Конвертация нужна редко — чанк шторки грузится при первом открытии.
+const ConversionSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
+);
 
 const router = useRouter();
 const route = useRoute();
@@ -56,6 +63,16 @@ const account = computed<AccountWithBalances | null>(() => {
 const hasCryptoBalance = computed(
   () => !!account.value?.balances.some((b) => !isFiatCurrencyCode(b.currency)),
 );
+// Конвертировать можно только то, что есть: криптовалюту с остатком.
+const canConvert = computed(() => !!account.value?.balances.some(isHeldCrypto));
+
+const showConversion = ref(false);
+// Шторка монтируется при первом открытии и дальше живёт, чтобы закрываться с анимацией.
+const conversionRequested = ref(false);
+function openConversion() {
+  conversionRequested.value = true;
+  showConversion.value = true;
+}
 
 // Account transactions with infinite scroll
 const {
@@ -73,6 +90,8 @@ function getAccountName(id: string | null): string {
   return acc?.name || 'Счёт';
 }
 
+const dayCurrency = computed(() => dayTotalCurrency(account.value?.balances, currency.value));
+
 // Group transactions by date
 const groupedTransactions = useGroupedTransactions(accountTransactions, {
   // API already returns transactions newest-first; preserve server order for groups
@@ -84,20 +103,7 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
     if (timeA !== timeB) return timeB - timeA;
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   },
-  // Transfer totals are account-specific: incoming transfers add, outgoing subtract
-  computeTotal: (txs) => {
-    const currentAccountId = accountId.value;
-    return txs.reduce((sum, tx) => {
-      if (DEBT_CATEGORY_IDS.has(tx.category_id)) return sum;
-      if (tx.type === 'transfer') {
-        if (tx.to_account_id === currentAccountId) {
-          return sum + (tx.to_amount ?? 0);
-        }
-        return sum - tx.amount;
-      }
-      return sum + (tx.type === 'income' ? tx.amount : -tx.amount);
-    }, 0);
-  },
+  computeTotal: (txs) => accountDayTotal(txs, accountId.value, dayCurrency.value),
 });
 
 // Edit account
@@ -312,31 +318,42 @@ async function handleAdjustBalance(data: {
             </div>
           </div>
 
-          <RouterLink
-            v-if="hasCryptoBalance"
-            :to="{ name: ROUTE_NAMES.PORTFOLIO }"
-            data-testid="account-portfolio-link"
-            class="mt-4 flex items-center gap-3 rounded-xl bg-surface-light px-3 py-2.5 transition-opacity hover:opacity-80 dark:bg-surface-dark"
-          >
-            <UIcon name="candlestick_chart" size="sm" class="shrink-0 text-primary" />
-            <span class="min-w-0 flex-1">
-              <span
-                class="block text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
-              >
-                Портфель
+          <div v-if="hasCryptoBalance" class="mt-4 flex gap-2">
+            <RouterLink
+              :to="{ name: ROUTE_NAMES.PORTFOLIO }"
+              data-testid="account-portfolio-link"
+              class="flex min-w-0 flex-1 items-center gap-3 rounded-xl bg-surface-light px-3 py-2.5 transition-opacity hover:opacity-80 dark:bg-surface-dark"
+            >
+              <UIcon name="candlestick_chart" size="sm" class="shrink-0 text-primary" />
+              <span class="min-w-0 flex-1">
+                <span
+                  class="block text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
+                >
+                  Портфель
+                </span>
+                <span
+                  class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
+                >
+                  Прибыль и средняя цена по всем счетам
+                </span>
               </span>
-              <span
-                class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
-              >
-                Прибыль и средняя цена по всем счетам
-              </span>
-            </span>
-            <UIcon
-              name="chevron_right"
-              size="sm"
-              class="shrink-0 text-text-tertiary-light dark:text-text-tertiary-dark"
-            />
-          </RouterLink>
+              <UIcon
+                name="chevron_right"
+                size="sm"
+                class="shrink-0 text-text-tertiary-light dark:text-text-tertiary-dark"
+              />
+            </RouterLink>
+            <button
+              v-if="canConvert"
+              type="button"
+              class="flex shrink-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl bg-surface-light px-3 text-xs font-medium text-text-primary-light transition-opacity hover:opacity-80 dark:bg-surface-dark dark:text-text-primary-dark"
+              data-testid="account-conversion"
+              @click="openConversion"
+            >
+              <UIcon name="swap_horiz" size="sm" class="text-primary" />
+              Конвертация
+            </button>
+          </div>
 
           <!-- Inline Actions -->
           <div class="flex gap-2 mt-4">
@@ -500,7 +517,7 @@ async function handleAdjustBalance(data: {
           <VirtualGroupedTransactionList
             v-else
             :groups="groupedTransactions"
-            :currency="currency"
+            :currency="dayCurrency"
             :has-next-page="hasNextPage"
             :is-fetching-next-page="isFetchingNextPage"
             :get-account-name="getAccountName"
@@ -554,6 +571,12 @@ async function handleAdjustBalance(data: {
       :currency="currency"
       :is-deleting="isDeletingTransaction"
       @confirm="handleDeleteTransaction"
+    />
+
+    <ConversionSheet
+      v-if="conversionRequested && account"
+      v-model="showConversion"
+      :account="account"
     />
 
     <!-- Adjust Balance Modal -->

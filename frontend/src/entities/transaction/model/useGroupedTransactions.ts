@@ -17,7 +17,7 @@ import { DEBT_CATEGORY_IDS } from '@/entities/category';
  *   Defaults to descending `created_at`.
  */
 export interface UseGroupedTransactionsOptions {
-  computeTotal?: (txs: Transaction[], dateKey: string) => number;
+  computeTotal?: (txs: Transaction[], dateKey: string) => number | null;
   sortGroups?: boolean;
   sortTransactions?: (a: Transaction, b: Transaction) => number;
 }

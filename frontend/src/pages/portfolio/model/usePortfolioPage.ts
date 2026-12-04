@@ -9,6 +9,7 @@ import {
   type PortfolioPosition,
 } from '@/entities/crypto';
 import type { DonutSegment } from '@/widgets/analytics/donut-chart';
+import type { AddCryptoPreset } from '@/features/add-crypto/model/useAddCryptoForm';
 
 /** Логика «Портфеля», общая для мобильной и десктопной страниц. */
 export function usePortfolioPage() {
@@ -50,12 +51,14 @@ export function usePortfolioPage() {
   // Пока ряд грузится, карточку не показываем: иначе мигнуло бы «появится через 7 дней».
   const showValueChart = computed(() => !isHistoryLoading.value && openPositions.value.length > 0);
 
-  const showOpeningPosition = ref(false);
+  const showAddCrypto = ref(false);
   // Форма монтируется при первом открытии и дальше живёт, чтобы шторка закрывалась с анимацией.
   const sheetRequested = ref(false);
-  function openOpeningPosition() {
+  const addCryptoRequest = ref<AddCryptoPreset>({});
+  function openAddCrypto(request: AddCryptoPreset = {}) {
+    addCryptoRequest.value = request;
     sheetRequested.value = true;
-    showOpeningPosition.value = true;
+    showAddCrypto.value = true;
   }
 
   return {
@@ -72,8 +75,9 @@ export function usePortfolioPage() {
     isEmpty,
     historyPoints,
     showValueChart,
-    showOpeningPosition,
+    showAddCrypto,
     sheetRequested,
-    openOpeningPosition,
+    addCryptoRequest,
+    openAddCrypto,
   };
 }

@@ -157,6 +157,8 @@ export class TransactionRepository implements ITransactionRepository {
         .createQueryBuilder('t')
         .where('t.to_account_id = :accountId', { accountId })
         .andWhere('t.type = :type', { type: 'transfer' })
+        // Конвертация внутри счёта уже пришла исходящей — без этого строка задвоится.
+        .andWhere('t.account_id <> :accountId', { accountId })
         .orderBy('t.date', 'DESC')
         .addOrderBy('t.created_at', 'DESC')
         .limit(limit)
@@ -613,6 +615,8 @@ export class TransactionRepository implements ITransactionRepository {
       .createQueryBuilder('t')
       .where('t.to_account_id = :accountId', { accountId })
       .andWhere('t.type = :type', { type: 'transfer' })
+      // Конвертация внутри счёта уже пришла исходящей — без этого строка задвоится.
+      .andWhere('t.account_id <> :accountId', { accountId })
       .orderBy('t.date', 'DESC')
       .addOrderBy(TRUNCATED_CREATED_AT, 'DESC')
       .addOrderBy('t.id', 'DESC')

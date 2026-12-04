@@ -10,10 +10,11 @@ import PortfolioSummaryCard from './ui/PortfolioSummaryCard.vue';
 import PositionRow from './ui/PositionRow.vue';
 import ClosedPositionRow from './ui/ClosedPositionRow.vue';
 import PortfolioValueChart from './ui/PortfolioValueChart.vue';
+import PortfolioEmptyState from './ui/PortfolioEmptyState.vue';
 
 // Форма нужна редко — её чанк грузится при первом открытии.
-const OpeningPositionSheet = defineAsyncComponent(
-  () => import('@/features/add-opening-position/ui/OpeningPositionSheet.vue'),
+const AddCryptoSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
 );
 
 const {
@@ -30,9 +31,10 @@ const {
   isEmpty,
   historyPoints,
   showValueChart,
-  showOpeningPosition,
+  showAddCrypto,
   sheetRequested,
-  openOpeningPosition,
+  addCryptoRequest,
+  openAddCrypto,
 } = usePortfolioPage();
 
 const scrollRef = ref<HTMLElement | null>(null);
@@ -68,9 +70,9 @@ async function handleRefresh() {
         <UButton
           variant="ghost"
           icon-only
-          aria-label="Начальная позиция"
+          aria-label="Добавить криптовалюту"
           data-testid="portfolio-add"
-          @click="openOpeningPosition"
+          @click="openAddCrypto()"
         >
           <UIcon name="add" size="md" />
         </UButton>
@@ -97,14 +99,11 @@ async function handleRefresh() {
             />
           </UCard>
 
-          <UCard v-else-if="isEmpty" class="py-4" data-testid="portfolio-empty">
-            <EmptyState
-              icon="pie_chart"
-              title="В портфеле пока пусто"
-              description="Добавьте криптовалюту, купленную до начала учёта, — начальной позицией"
-              :action="{ label: 'Добавить позицию', onClick: openOpeningPosition }"
-            />
-          </UCard>
+          <PortfolioEmptyState
+            v-else-if="isEmpty"
+            @place="openAddCrypto({ place: $event })"
+            @existing-account="openAddCrypto({ existingAccount: true })"
+          />
 
           <template v-else-if="portfolio">
             <PortfolioSummaryCard
@@ -159,9 +158,11 @@ async function handleRefresh() {
       </PullToRefresh>
     </main>
 
-    <OpeningPositionSheet
+    <AddCryptoSheet
       v-if="sheetRequested"
-      v-model="showOpeningPosition"
+      v-model="showAddCrypto"
+      :place="addCryptoRequest.place"
+      :existing-account="addCryptoRequest.existingAccount"
       :suggested-currencies="openPositions"
     />
   </div>

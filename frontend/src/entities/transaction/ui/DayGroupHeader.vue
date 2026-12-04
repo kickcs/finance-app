@@ -5,7 +5,8 @@ import { formatCurrency, COMPACT_FORMAT } from '@/shared/lib/format/currency';
 const props = withDefaults(
   defineProps<{
     date: string;
-    total: number;
+    /** `null` — итог в одной валюте не сложить, он не показывается. */
+    total: number | null;
     currency?: string;
     /** Липкий вариант: непрозрачная подложка, чтобы список уезжал под него */
     sticky?: boolean;
@@ -13,11 +14,12 @@ const props = withDefaults(
   { currency: 'UZS', sticky: false },
 );
 
-const isPositive = computed(() => props.total >= 0);
+const isPositive = computed(() => (props.total ?? 0) >= 0);
 
-const formattedTotal = computed(
-  () =>
-    `${isPositive.value ? '+' : ''}${formatCurrency(props.total, props.currency, COMPACT_FORMAT)}`,
+const formattedTotal = computed(() =>
+  props.total === null
+    ? ''
+    : `${isPositive.value ? '+' : ''}${formatCurrency(props.total, props.currency, COMPACT_FORMAT)}`,
 );
 </script>
 
@@ -34,6 +36,7 @@ const formattedTotal = computed(
     <!-- Линейка гроссбуха: связывает дату с итогом дня -->
     <span class="flex-1 h-px bg-border-light dark:bg-border-dark" aria-hidden="true" />
     <span
+      v-if="total !== null"
       class="text-xs font-semibold tabular-nums"
       :class="isPositive ? 'text-success' : 'text-danger'"
     >

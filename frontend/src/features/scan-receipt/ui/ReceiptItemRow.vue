@@ -55,7 +55,7 @@ const hasName = computed(() => props.item.name.trim().length > 0);
         <span
           :class="
             cn(
-              'text-caption-sm font-mono font-semibold tabular-nums shrink-0 w-5',
+              'font-mono font-semibold tabular-nums shrink-0 w-5',
               props.isInvalid
                 ? 'text-danger'
                 : 'text-text-tertiary-light dark:text-text-tertiary-dark',
@@ -69,7 +69,7 @@ const hasName = computed(() => props.item.name.trim().length > 0);
           <p
             :class="
               cn(
-                'text-body-sm font-medium truncate',
+                'font-medium truncate',
                 hasName
                   ? 'text-text-primary-light dark:text-text-primary-dark'
                   : 'text-text-tertiary-light dark:text-text-tertiary-dark italic',

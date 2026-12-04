@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
@@ -11,6 +11,9 @@ import PortfolioDesktopPage from './PortfolioDesktopPage.vue';
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
+// Шторка ленивая: первая трансформация её графа под нагрузкой дольше таймаута waitFor.
+beforeAll(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'), 30_000);
+
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
 afterEach(async () => {
@@ -22,12 +25,16 @@ afterEach(async () => {
 });
 
 async function renderPage(body: JsonBodyType, readyTestId: string) {
-  server.use(http.get('*/api/crypto/portfolio', () => HttpResponse.json(body)));
+  server.use(
+    http.get('*/api/crypto/portfolio', () => HttpResponse.json(body)),
+    http.get('*/api/telegram-import/inbox', () => HttpResponse.json({ items: [], count: 0 })),
+  );
   setIsDesktopForTests(true);
   const stub = { template: '<div />' };
   const router = createTestRouter([
     { path: '/', component: stub },
     { path: '/portfolio/:id', name: ROUTE_NAMES.PORTFOLIO_CURRENCY, component: stub },
+    { path: '/import', name: ROUTE_NAMES.IMPORT_INBOX, component: stub },
   ]);
   wrapper = renderWithProviders(PortfolioDesktopPage, { router, provideAuth: { user: mockUser } });
   await vi.waitFor(() =>
@@ -56,23 +63,25 @@ describe('десктопный Портфель', () => {
     expect(w.find('[data-testid="portfolio-closed-solana"]').exists()).toBe(true);
   });
 
-  it('кнопка в шапке открывает форму начальной позиции', async () => {
+  it('кнопка в шапке открывает шторку «Добавить криптовалюту»', async () => {
     const w = await renderPage(portfolioFixture, 'portfolio-summary');
 
     await w.find('[data-testid="portfolio-add"]').trigger('click');
 
     await vi.waitFor(() =>
-      expect(document.body.querySelector('[data-testid="opening-position-form"]')).not.toBeNull(),
+      expect(document.body.querySelector('[data-testid="add-crypto-form"]')).not.toBeNull(),
     );
   });
 
-  it('пустой портфель ведёт к форме начальной позиции', async () => {
+  it('в пустом портфеле тап по бирже открывает шторку с этой биржей', async () => {
     const w = await renderPage(emptyPortfolioResponse, 'portfolio-empty');
 
-    await w.find('[data-testid="portfolio-empty"] button').trigger('click');
+    await w.find('[data-testid="place-tile-okx"]').trigger('click');
 
     await vi.waitFor(() =>
-      expect(document.body.querySelector('[data-testid="opening-position-form"]')).not.toBeNull(),
+      expect(document.body.querySelector('[data-testid="place-chip"]')?.textContent).toContain(
+        'OKX',
+      ),
     );
   });
 });

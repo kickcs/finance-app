@@ -56,10 +56,10 @@ withDefaults(
       <span
         :class="
           cn(
-            'font-medium leading-tight text-text-primary-light dark:text-text-primary-dark',
+            'font-medium text-text-primary-light dark:text-text-primary-dark',
             stacked
-              ? 'w-full truncate text-center text-caption'
-              : 'line-clamp-2 min-w-0 flex-1 text-body-sm',
+              ? 'w-full truncate text-center text-caption leading-tight'
+              : 'line-clamp-2 min-w-0 flex-1 text-body-sm leading-tight',
           )
         "
       >

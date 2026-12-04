@@ -13,7 +13,7 @@ import { transitionName } from '@/app/router';
 import { useCategories } from '@/entities/category/api/useCategories';
 import { ToastProvider, Toaster } from '@/shared/ui/primitives/toast';
 import { DemoBanner, useDemoMode } from '@/features/demo-mode';
-import { useChangelog } from '@/features/changelog/model/useChangelog';
+import { useChangelogSeen } from '@/features/changelog/model/useChangelogSeen';
 import { NavigationProgress } from '@/shared/ui/navigation-progress';
 import { usePwaUpdate } from '@/shared/lib/composables/usePwaUpdate';
 import { usePremiumFeature } from '@/shared/lib/composables/usePremiumFeature';
@@ -82,7 +82,7 @@ watch(
 const { isDemo, formattedRemaining } = useDemoMode(profile);
 
 // Changelog modal
-const { hasUnseenChanges, markAsSeen } = useChangelog();
+const { hasUnseenChanges, markAsSeen } = useChangelogSeen();
 const showChangelogModal = ref(false);
 
 // Initialize auth on app mount
