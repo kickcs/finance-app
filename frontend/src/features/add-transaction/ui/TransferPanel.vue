@@ -2,7 +2,12 @@
 import { computed, ref, watch } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { getCurrencyByCode, DEFAULT_CURRENCY } from '@/entities/currency';
-import { formatCurrency, roundAmount, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
+import {
+  formatCurrency,
+  isPastedInput,
+  roundAmount,
+  sanitizeCurrencyInput,
+} from '@/shared/lib/format/currency';
 import { useExchangeRates } from '@/shared/api';
 import type { AccountWithBalances } from '@/entities/account';
 import type { TransactionFormData } from '../model/useTransactionForm';
@@ -321,8 +326,10 @@ watch(
   },
 );
 
-function handleFeeAmountChange(value: string) {
-  const sanitized = sanitizeCurrencyInput(value);
+function handleFeeAmountChange(event: Event) {
+  const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value, undefined, {
+    pasted: isPastedInput(event),
+  });
   rawFeeValue.value = sanitized;
   const num = parseFloat(sanitized);
   emit('update:formData', { ...props.formData, feeAmount: Number.isNaN(num) ? 0 : num });
@@ -551,7 +558,7 @@ function handleFeeTypeToggle() {
             :value="rawFeeValue"
             placeholder="0"
             class="flex-1 min-w-0 bg-transparent text-sm text-right text-text-primary-light dark:text-text-primary-dark outline-none tabular-nums"
-            @input="handleFeeAmountChange(($event.target as HTMLInputElement).value)"
+            @input="handleFeeAmountChange"
             @focus="isFeeInputFocused = true"
             @blur="isFeeInputFocused = false"
           />

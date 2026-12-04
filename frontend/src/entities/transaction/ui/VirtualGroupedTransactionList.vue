@@ -12,7 +12,7 @@ import type { Transaction, TransactionGroup } from '../model/types';
 
 interface HeaderData {
   date: string;
-  total: number;
+  total: number | null;
 }
 
 interface FlatItem {

@@ -1,13 +1,13 @@
 import { beforeAll, describe, it, expect } from 'vitest';
 import { registerCurrencySymbols } from '@/shared/lib/format/currency';
 import {
-  checkExchange,
+  checkConversion,
   defaultGaveCurrency,
-  exchangeableBalances,
+  convertibleBalances,
   marketQuantity,
   quickAmount,
-  type ExchangeCheckInput,
-} from './exchangeRules';
+  type ConversionCheckInput,
+} from './conversionRules';
 
 const usdt = { code: 'CG:TETHER', symbol: 'USDT' };
 const btc = { code: 'CG:BITCOIN', symbol: 'BTC' };
@@ -25,8 +25,8 @@ function balance(currency: string, amount: number) {
   return { id: currency, account_id: 'acc-bn', currency, balance: amount, created_at: '' };
 }
 
-function exchange(overrides: Partial<ExchangeCheckInput> = {}) {
-  return checkExchange({
+function conversion(overrides: Partial<ConversionCheckInput> = {}) {
+  return checkConversion({
     sent: 10_000,
     gave: usdt,
     gaveUsdPrice: 1,
@@ -39,7 +39,7 @@ function exchange(overrides: Partial<ExchangeCheckInput> = {}) {
   });
 }
 
-describe('exchangeableBalances', () => {
+describe('convertibleBalances', () => {
   it('только монеты с остатком: фиат и пустые не отдаются', () => {
     const balances = [
       balance('UZS', 500_000),
@@ -47,7 +47,7 @@ describe('exchangeableBalances', () => {
       balance('CG:BITCOIN', 0),
       balance('CG:PEPE', -1),
     ];
-    expect(exchangeableBalances({ balances }).map((b) => b.currency)).toEqual(['CG:TETHER']);
+    expect(convertibleBalances({ balances }).map((b) => b.currency)).toEqual(['CG:TETHER']);
   });
 });
 
@@ -113,9 +113,9 @@ describe('marketQuantity', () => {
   });
 });
 
-describe('checkExchange', () => {
+describe('checkConversion', () => {
   it('курс за более дорогую монету, по рынку — можно записать', () => {
-    const { seam, canSubmit } = exchange();
+    const { seam, canSubmit } = conversion();
     expect(canSubmit).toBe(true);
     expect(seam.state).toBe('rate');
     expect(nbsp(seam.main)).toBe('1 BTC = 100 000 USDT');
@@ -123,41 +123,41 @@ describe('checkExchange', () => {
   });
 
   it('нельзя отдать больше, чем есть: остаток точный, всеми знаками', () => {
-    const over = exchange({ sent: 10_379.71 });
+    const over = conversion({ sent: 10_379.71 });
     expect(over.canSubmit).toBe(false);
     expect(over.seam.state).toBe('error');
     expect(nbsp(over.seam.main)).toBe('На «Binance» только 10 379,7 USDT');
   });
 
   it('ровно остаток — можно, даже без вписанного «Получил» ошибки нет', () => {
-    expect(exchange({ sent: 10_379.7 }).canSubmit).toBe(true);
-    expect(exchange({ sent: 10_379.7, received: 0 }).seam.state).toBe('idle');
+    expect(conversion({ sent: 10_379.7 }).canSubmit).toBe(true);
+    expect(conversion({ sent: 10_379.7, received: 0 }).seam.state).toBe('idle');
   });
 
-  it('та же монета с двух сторон — ошибка, а не курс', () => {
-    expect(exchange({ got: usdt, gotUsdPrice: 1 })).toMatchObject({
-      seam: { state: 'error', main: 'Та же монета с двух сторон' },
+  it('та же криптовалюта с двух сторон — ошибка, а не курс', () => {
+    expect(conversion({ got: usdt, gotUsdPrice: 1 })).toMatchObject({
+      seam: { state: 'error', main: 'Та же криптовалюта с двух сторон' },
       canSubmit: false,
     });
   });
 
   it('пока сумм нет — подсказка; без монеты — просьба выбрать', () => {
-    expect(exchange({ sent: 0 })).toMatchObject({
+    expect(conversion({ sent: 0 })).toMatchObject({
       seam: { state: 'idle', main: 'Впишите, сколько отдали и получили' },
       canSubmit: false,
     });
-    expect(exchange({ got: null }).seam.main).toBe('Выберите монету');
+    expect(conversion({ got: null }).seam.main).toBe('Выберите криптовалюту');
   });
 
   it('больше триллиона не записать', () => {
-    expect(exchange({ received: 1e12 + 1 })).toMatchObject({
+    expect(conversion({ received: 1e12 + 1 })).toMatchObject({
       seam: { state: 'error', main: 'Больше 1 трлн не записать' },
       canSubmit: false,
     });
   });
 
   it('получили в разы больше рынка — предупреждение, но записать можно', () => {
-    const { seam, canSubmit } = exchange({ received: 1 });
+    const { seam, canSubmit } = conversion({ received: 1 });
     expect(canSubmit).toBe(true);
     expect(seam.deviation?.tone).toBe('warning');
   });

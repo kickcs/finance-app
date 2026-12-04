@@ -11,11 +11,12 @@ import { computed } from 'vue';
 import { UIcon, IconBadge } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
 import type { ReviewType } from '../model/reviewRows';
+import { CRYPTO_PURCHASE_COLOR } from '../model/cryptoPurchase';
 
 const props = defineProps<{
   open: boolean;
   modelValue: ReviewType;
-  /** Покупкой крипты бывает только списание. */
+  /** Покупкой криптовалюты бывает только списание. */
   withCrypto?: boolean;
 }>();
 
@@ -30,7 +31,12 @@ const OPTIONS: { type: ReviewType; label: string; icon: string; color: string }[
   { type: 'expense', label: 'Расход', icon: 'trending_down', color: '#ef4444' },
   { type: 'income', label: 'Доход', icon: 'trending_up', color: '#22c55e' },
   { type: 'transfer', label: 'Перевод', icon: 'swap_horiz', color: '#4f46e5' },
-  { type: 'crypto', label: 'Покупка крипты', icon: 'candlestick_chart', color: '#26A17B' },
+  {
+    type: 'crypto',
+    label: 'Покупка криптовалюты',
+    icon: 'candlestick_chart',
+    color: CRYPTO_PURCHASE_COLOR,
+  },
 ];
 
 const options = computed(() =>

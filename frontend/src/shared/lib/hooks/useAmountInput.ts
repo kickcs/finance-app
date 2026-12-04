@@ -3,6 +3,7 @@ import { useEventListener } from '@vueuse/core';
 import {
   formatNumberWithSpaces,
   inputDecimalsFor,
+  isPastedInput,
   sanitizeCurrencyInput,
   toPlainNumberString,
 } from '@/shared/lib/format/currency';
@@ -20,6 +21,8 @@ export function useAmountInput(options: {
   amount: MaybeRefOrGetter<number>;
   /** Валюта суммы: от неё зависит, сколько знаков после точки принимает поле. */
   currency?: MaybeRefOrGetter<string | null | undefined>;
+  /** Знаков после точки, если их задаёт не валюта: количество ещё не выбранной криптовалюты. */
+  decimals?: MaybeRefOrGetter<number | undefined>;
   autofocus?: MaybeRefOrGetter<boolean | undefined>;
   onChange: (value: number) => void;
 }) {
@@ -57,13 +60,10 @@ export function useAmountInput(options: {
 
   function onInput(event: Event) {
     const input = event.target as HTMLInputElement;
-    const { inputType } = event as InputEvent;
     const sanitized = sanitizeCurrencyInput(
       input.value,
-      inputDecimalsFor(toValue(options.currency)),
-      {
-        pasted: inputType === 'insertFromPaste' || inputType === 'insertFromDrop',
-      },
+      toValue(options.decimals) ?? inputDecimalsFor(toValue(options.currency)),
+      { pasted: isPastedInput(event) },
     );
     // Отброшенный символ (14-я цифра, буква) иначе остался бы в скрытом поле: если санитайз не
     // изменил rawValue, Vue value не перепишет, и стирать пришлось бы невидимое.

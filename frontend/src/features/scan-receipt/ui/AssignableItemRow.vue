@@ -114,7 +114,7 @@ const isHighlighted = computed(() => {
         :aria-label="isAssignedToAll ? 'Снять со всех' : 'Назначить всем'"
         :class="
           cn(
-            'px-2 py-1 rounded-full text-caption-sm font-semibold transition-all active:scale-90 flex-shrink-0 select-none',
+            'px-2 py-1 rounded-full font-semibold transition-all active:scale-90 flex-shrink-0 select-none',
             isAssignedToAll
               ? 'bg-primary/15 text-primary'
               : 'bg-surface-light dark:bg-surface-dark text-text-tertiary-light dark:text-text-tertiary-dark border border-border-light dark:border-border-dark',

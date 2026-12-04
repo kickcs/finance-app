@@ -82,7 +82,7 @@ const ariaLabel = computed(() =>
       v-if="isMutual"
       :class="
         cn(
-          'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-body-sm font-semibold',
+          'flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-semibold',
           isGiven ? 'text-debt-given' : 'text-debt-received',
         )
       "
@@ -121,7 +121,7 @@ const ariaLabel = computed(() =>
         <p
           :class="
             cn(
-              'ml-auto shrink-0 text-body font-bold tabular-nums',
+              'ml-auto shrink-0 font-bold tabular-nums',
               isGiven ? 'text-debt-given' : 'text-debt-received',
             )
           "

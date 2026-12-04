@@ -9,13 +9,7 @@ import {
   type PortfolioPosition,
 } from '@/entities/crypto';
 import type { DonutSegment } from '@/widgets/analytics/donut-chart';
-import type { PlaceChoice } from '@/features/add-crypto/model/places';
-
-/** С чем открыть шторку «Добавить крипту». */
-export interface AddCryptoRequest {
-  place: PlaceChoice | null;
-  existingAccount: boolean;
-}
+import type { AddCryptoPreset } from '@/features/add-crypto/model/useAddCryptoForm';
 
 /** Логика «Портфеля», общая для мобильной и десктопной страниц. */
 export function usePortfolioPage() {
@@ -60,12 +54,9 @@ export function usePortfolioPage() {
   const showAddCrypto = ref(false);
   // Форма монтируется при первом открытии и дальше живёт, чтобы шторка закрывалась с анимацией.
   const sheetRequested = ref(false);
-  const addCryptoRequest = ref<AddCryptoRequest>({ place: null, existingAccount: false });
-  function openAddCrypto(request: Partial<AddCryptoRequest> = {}) {
-    addCryptoRequest.value = {
-      place: request.place ?? null,
-      existingAccount: !!request.existingAccount,
-    };
+  const addCryptoRequest = ref<AddCryptoPreset>({});
+  function openAddCrypto(request: AddCryptoPreset = {}) {
+    addCryptoRequest.value = request;
     sheetRequested.value = true;
     showAddCrypto.value = true;
   }

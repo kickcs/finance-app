@@ -3,32 +3,35 @@ import { useQueryClient } from '@tanstack/vue-query';
 import type { AccountWithBalances } from '@/entities/account';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
-import { formatCoinQuantity, type CryptoCatalogCoin } from '@/entities/crypto';
-import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
-import { CATEGORY_IDS } from '@/shared/config/categoryIds';
+import {
+  coinQuantityLabel,
+  formatCoinQuantity,
+  type CryptoCatalogCoin,
+  type QuantityLabel,
+} from '@/entities/crypto';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { usdEstimateLine } from './addCryptoRules';
 import {
-  checkExchange,
+  checkConversion,
   defaultGaveCurrency,
-  exchangeableBalances,
+  convertibleBalances,
   marketQuantity,
   quickAmount,
-} from './exchangeRules';
+} from './conversionRules';
+import { cryptoTransferPayload, refreshAfterCryptoRecord } from './cryptoTransfer';
 
-/** Монета, которой нет в справочнике: тикер — из зарегистрированных символов, иконка — буквой. */
+/** Криптовалюта, которой нет в справочнике: тикер — из зарегистрированных символов, иконка — буквой. */
 function bareCoin(code: string): CryptoCatalogCoin {
   const symbol = getCurrencySymbol(code);
   return { id: code.replace(/^CG:/, '').toLowerCase(), code, symbol, name: symbol, icon_url: '' };
 }
 
 /**
- * Обмен одной монеты на другую внутри места (USDT → BTC на Binance): перевод внутри счёта —
- * `to_account_id` тот же, валюты разные. «Получил» подставляется по рыночному курсу, пока его
- * не правили руками.
+ * Конвертация внутри места (USDT → BTC на Binance): перевод на тот же счёт в другой валюте.
+ * «Получил» идёт по рыночному курсу, пока его не правили руками.
  */
-export function useExchangeForm(
+export function useConversionForm(
   userId: MaybeRefOrGetter<string | null>,
   account: MaybeRefOrGetter<AccountWithBalances | null>,
 ) {
@@ -36,7 +39,7 @@ export function useExchangeForm(
   const { toast } = useToast();
   const { currencies, byCode } = useCryptoCurrencies(userId);
 
-  // Пока не выбрано руками, монеты — по умолчанию и следуют за пришедшими данными.
+  // Пока не выбрано руками, криптовалюты — по умолчанию и следуют за пришедшими данными.
   const pickedGave = ref<string | null>(null);
   const pickedGot = shallowRef<CryptoCatalogCoin | null>(null);
   const sentValue = ref(0);
@@ -46,7 +49,7 @@ export function useExchangeForm(
 
   const held = computed(() => {
     const current = toValue(account);
-    return current ? exchangeableBalances(current) : [];
+    return current ? convertibleBalances(current) : [];
   });
 
   const priceOf = (code: string) => byCode.value.get(code)?.usd_rate ?? null;
@@ -63,7 +66,7 @@ export function useExchangeForm(
     () => held.value.find((b) => b.currency === gaveCode.value)?.balance ?? 0,
   );
 
-  /** Вписанная сумма — в этой монете: дальше монета не переключается вслед за курсами и остатками. */
+  /** Сумма вписана в этой криптовалюте: дальше выбор не следует за курсами и остатками. */
   const sent = computed({
     get: () => sentValue.value,
     set: (value: number) => {
@@ -73,22 +76,21 @@ export function useExchangeForm(
   });
 
   const gaveOptions = computed(() => held.value.map((b) => coinOf(b.currency)));
-  /** Остаток каждой монеты — справа в списке выбора и в подписи «есть …». */
-  const gaveDetails = computed<Record<string, string>>(() =>
+  /** Остаток каждой криптовалюты — справа в списке выбора и в подписи «есть …». */
+  const gaveDetails = computed<Record<string, QuantityLabel>>(() =>
     Object.fromEntries(
       held.value.map((b) => [
         b.currency,
-        formatCoinQuantity(b.balance, coinOf(b.currency).symbol, priceOf(b.currency), {
-          compact: true,
-        }),
+        coinQuantityLabel(b.balance, coinOf(b.currency).symbol, priceOf(b.currency)),
       ]),
     ),
   );
-  const availableLine = computed(() =>
-    gaveCode.value ? `есть ${gaveDetails.value[gaveCode.value]}` : null,
-  );
+  const availableLine = computed<QuantityLabel | null>(() => {
+    const label = gaveCode.value ? gaveDetails.value[gaveCode.value] : undefined;
+    return label ? { text: `есть ${label.text}`, title: label.title } : null;
+  });
 
-  // Монеты этого счёта первыми, затем справочник; отданную не предлагаем — это не обмен.
+  // Сначала криптовалюты этого счёта, затем справочник; отданную не предлагаем.
   const gotSuggestions = computed(() => {
     const seen = new Set<string>(gaveCode.value ? [gaveCode.value] : []);
     const result: CryptoCatalogCoin[] = [];
@@ -114,7 +116,7 @@ export function useExchangeForm(
     },
   });
 
-  /** Сумма относилась к прежней монете, поэтому сбрасывается. Совпала с «Получил» — меняем местами. */
+  /** Сумма относилась к прежней криптовалюте, поэтому сбрасывается. Совпала с «Получил» — меняем местами. */
   function selectGave(coin: CryptoCatalogCoin) {
     const previous = gaveCode.value;
     if (coin.code === previous) return;
@@ -134,7 +136,7 @@ export function useExchangeForm(
   }
 
   const check = computed(() =>
-    checkExchange({
+    checkConversion({
       sent: sent.value,
       gave: gaveCoin.value,
       gaveUsdPrice: gaveUsdPrice.value,
@@ -157,17 +159,6 @@ export function useExchangeForm(
     receivedTouched.value = false;
   }
 
-  async function invalidate(uid: string) {
-    try {
-      await Promise.all([
-        invalidateTransactionRelated(queryClient, uid),
-        invalidateAccountRelated(queryClient, uid),
-      ]);
-    } catch (e) {
-      console.error('Failed to refresh after exchange:', e);
-    }
-  }
-
   async function submit(): Promise<boolean> {
     const current = toValue(account);
     const uid = toValue(userId);
@@ -177,33 +168,31 @@ export function useExchangeForm(
     const amount = sent.value;
     const quantity = received.value;
 
-    // Флаг держится до конца обновления кэша: шторка закрывается сразу после, и второй тап
-    // в промежутке записал бы обмен дважды.
+    // Флаг держится до конца обновления кэша: второй тап в промежутке записал бы конвертацию дважды.
     isSubmitting.value = true;
     try {
-      await transactionsApi.create({
-        user_id: uid,
-        account_id: current.id,
-        category_id: CATEGORY_IDS.TRANSFER,
-        type: 'transfer',
-        amount,
-        currency: gave.code,
-        description: null,
-        date: new Date().toISOString(),
-        to_account_id: current.id,
-        to_amount: quantity,
-        to_currency: got.code,
-      });
-      await invalidate(uid);
+      await transactionsApi.create(
+        cryptoTransferPayload({
+          userId: uid,
+          fromAccountId: current.id,
+          amount,
+          currency: gave.code,
+          toAccountId: current.id,
+          toAmount: quantity,
+          toCurrency: got.code,
+          date: new Date().toISOString(),
+        }),
+      );
+      await refreshAfterCryptoRecord(queryClient, uid);
       toast({
-        title: 'Обмен записан',
+        title: 'Конвертация записана',
         description: `${formatCoinQuantity(amount, gave.symbol, gaveUsdPrice.value, { compact: true })} → ${formatCoinQuantity(quantity, got.symbol, gotUsdPrice.value, { compact: true })}`,
         variant: 'success',
       });
       return true;
     } catch (error) {
-      console.error('Failed to record exchange:', error);
-      toast({ title: 'Ошибка', description: 'Не удалось записать обмен', variant: 'error' });
+      console.error('Failed to record conversion:', error);
+      toast({ title: 'Ошибка', description: 'Не удалось записать конвертацию', variant: 'error' });
       return false;
     } finally {
       isSubmitting.value = false;

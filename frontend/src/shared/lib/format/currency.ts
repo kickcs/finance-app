@@ -261,10 +261,8 @@ function pastedSeparatorIndex(cleaned: string, maxDecimals: number): number {
 }
 
 /**
- * Строка поля суммы → десятичная строка с точкой. При наборе первая точка или запятая — дробный
- * разделитель, лишние знаки дроби не печатаются: "1,5" → "1.5", "1..2" → "1.2", "abc" → "".
- * Вставленный текст (сумма из уведомления банка) разбирается эвристиками разрядов:
- * "1.200.000,00" → "1200000", "125 000 000 UZS" → "125000000".
+ * Строка поля суммы → десятичная строка с точкой: "1,5" → "1.5". Вставленный текст (сумма из
+ * уведомления) разбирается эвристиками разрядов: "1.200.000,00" → "1200000".
  */
 export function sanitizeCurrencyInput(
   value: string,
@@ -287,6 +285,12 @@ export function sanitizeCurrencyInput(
   // Копейки «,00» из уведомления ничего не значат, а при наборе точка в конце — ещё не дробь.
   if (options.pasted && /^0*$/.test(fraction)) return integer;
   return `${integer}.${fraction}`;
+}
+
+/** Текст вставлен или перетащен, а не набран: его `sanitizeCurrencyInput` разбирает как вставку. */
+export function isPastedInput(event: Event): boolean {
+  const { inputType } = event as InputEvent;
+  return inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
 }
 
 /**

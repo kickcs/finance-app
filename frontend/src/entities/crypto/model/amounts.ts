@@ -12,8 +12,8 @@ import { pluralize } from '@/shared/lib/format/pluralize';
 const LOCALE = 'ru-RU';
 const NBSP = '\u00a0';
 /** Количество криптовалюты ведётся до 8 знаков (ADR 0002). */
-const MAX_DECIMALS = 8;
-const SMALLEST_QUANTITY = 10 ** -MAX_DECIMALS;
+export const QUANTITY_DECIMALS = 8;
+const SMALLEST_QUANTITY = 10 ** -QUANTITY_DECIMALS;
 /** С миллиона штук количество пишется компактно: «1,16 млрд PEPE». */
 const COMPACT_FROM = 1e6;
 
@@ -23,8 +23,8 @@ function formatNumber(value: number, maximumFractionDigits: number): string {
 
 /** Знаков после запятой столько, чтобы последний стоил около цента; без цены — все 8. */
 export function quantityDecimals(usdPrice: number | null): number {
-  if (usdPrice === null || !Number.isFinite(usdPrice) || usdPrice <= 0) return MAX_DECIMALS;
-  return Math.min(MAX_DECIMALS, Math.max(0, Math.ceil(Math.log10(usdPrice * 100))));
+  if (usdPrice === null || !Number.isFinite(usdPrice) || usdPrice <= 0) return QUANTITY_DECIMALS;
+  return Math.min(QUANTITY_DECIMALS, Math.max(0, Math.ceil(Math.log10(usdPrice * 100))));
 }
 
 function formatQuantityNumber(quantity: number, usdPrice: number | null, compact: boolean): string {
@@ -38,8 +38,8 @@ function formatQuantityNumber(quantity: number, usdPrice: number | null, compact
   // Пыль не превращается в 0: «0 BTC» на непустом счёте выглядел бы ошибкой.
   if (quantity > 0 && Number(quantity.toFixed(decimals)) === 0) {
     if (quantity < SMALLEST_QUANTITY)
-      return `меньше ${formatNumber(SMALLEST_QUANTITY, MAX_DECIMALS)}`;
-    return formatNumber(Number(quantity.toPrecision(2)), MAX_DECIMALS);
+      return `меньше ${formatNumber(SMALLEST_QUANTITY, QUANTITY_DECIMALS)}`;
+    return formatNumber(Number(quantity.toPrecision(2)), QUANTITY_DECIMALS);
   }
   return formatNumber(quantity, decimals);
 }
@@ -59,10 +59,43 @@ export function formatCoinQuantity(
 
 /** Количество со всеми восемью знаками, без хвостовых нулей. */
 export function formatCoinQuantityExact(quantity: number, symbol: string): string {
-  return `${formatNumber(quantity, MAX_DECIMALS)}${NBSP}${symbol}`;
+  return `${formatNumber(quantity, QUANTITY_DECIMALS)}${NBSP}${symbol}`;
 }
 
-/** Сторона обмена: сколько и чего, плюс цена единицы в USD, если она известна. */
+/** Подпись количества: компактный текст и точное значение для `title`. */
+export interface QuantityLabel {
+  text: string;
+  title: string;
+}
+
+export function coinQuantityLabel(
+  quantity: number,
+  symbol: string,
+  usdPrice: number | null,
+): QuantityLabel {
+  return {
+    text: formatCoinQuantity(quantity, symbol, usdPrice, { compact: true }),
+    title: formatCoinQuantityExact(quantity, symbol),
+  };
+}
+
+const USD_WHOLE = { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } as const;
+const USD_CENTS = { style: 'currency', currency: 'USD', minimumFractionDigits: 2 } as const;
+const USD_COMPACT = {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+} as const;
+
+/** Оценка в USD (ADR 0003): от тысячи без центов, от миллиона компактно. */
+export function formatUsdEstimate(value: number): string {
+  if (value > 0 && value < 0.01) return 'меньше $0.01';
+  const options = value >= 1e6 ? USD_COMPACT : value >= 1000 ? USD_WHOLE : USD_CENTS;
+  return getCachedNumberFormat('en-US', options).format(value);
+}
+
+/** Сторона сделки: сколько и чего, плюс цена единицы в USD, если она известна. */
 export interface RateSide {
   currency: string;
   amount: number;
@@ -81,6 +114,11 @@ export interface RateDeviation {
 export interface RateLine {
   main: string;
   deviation: RateDeviation | null;
+}
+
+/** Разрез билета: курс, подсказка (`idle`) или ошибка. */
+export interface SeamView extends RateLine {
+  state: 'rate' | 'idle' | 'error';
 }
 
 /** Дешёвую монету считаем лотами, чтобы курс не начинался с «0,0000». */
@@ -153,8 +191,8 @@ function deviationOf(gave: RateSide, got: RateSide): RateDeviation | null {
 }
 
 /**
- * Курс обмена для разреза «билета» и отклонение от рынка отдельной плашкой. `null`, если курса
- * нет: сумма не вписана или по обе стороны одна валюта — там вместо курса комиссия сети.
+ * Курс для разреза «билета» и отклонение от рынка отдельной плашкой. `null`, если курса нет:
+ * сумма не вписана или по обе стороны одна валюта — там вместо курса комиссия сети.
  */
 export function rateLine(gave: RateSide, got: RateSide): RateLine | null {
   if (gave.currency === got.currency || !(gave.amount > 0) || !(got.amount > 0)) return null;

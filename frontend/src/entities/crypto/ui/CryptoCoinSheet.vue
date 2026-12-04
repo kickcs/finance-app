@@ -3,26 +3,28 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UInput } from '@/shared/ui/input';
 import { UIcon } from '@/shared/ui/icon';
+import { cn } from '@/shared/lib/utils';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
-import { useCryptoCatalogSearch } from '../api/useCryptoCatalogSearch';
+import { MIN_CATALOG_QUERY, useCryptoCatalogSearch } from '../api/useCryptoCatalogSearch';
 import { useAddCryptoCurrency } from '../api/useCryptoCurrencies';
+import type { QuantityLabel } from '../model/amounts';
 import type { CryptoCatalogCoin } from '../model/types';
 import CryptoIcon from './CryptoIcon.vue';
 
 /**
- * Выбор монеты для `CryptoCoinChip`: сначала переданные монеты, поиском — весь каталог. Монета из
- * каталога сначала встаёт в справочник, иначе у неё не будет курса.
+ * Выбор криптовалюты для `CryptoCoinChip`: сначала переданные, поиском — весь каталог. Выбранная
+ * из каталога сначала встаёт в справочник, иначе у неё не будет курса.
  */
 const props = defineProps<{
   open: boolean;
   selectedCode: string | null;
   suggestions: CryptoCatalogCoin[];
   title?: string;
-  /** Только переданные монеты, без поиска по каталогу: отдать можно лишь то, что есть. */
+  /** Только переданные, без поиска по каталогу: отдать можно лишь то, что есть. */
   listOnly?: boolean;
-  /** Подпись справа у монеты по её ключу: остаток на счёте. */
-  details?: Readonly<Record<string, string>>;
-  /** Монета, которую выбрать нельзя и в каталоге: она уже на другой стороне обмена. */
+  /** Подпись справа по ключу валюты: остаток на счёте. */
+  details?: Readonly<Record<string, QuantityLabel>>;
+  /** Не выбирается и в каталоге: она уже на другой стороне конвертации. */
   exclude?: string | null;
 }>();
 
@@ -30,9 +32,6 @@ const emit = defineEmits<{
   'update:open': [value: boolean];
   select: [coin: CryptoCatalogCoin];
 }>();
-
-/** Каталог ищется с двух символов — так же, как `useCryptoCatalogSearch`. */
-const MIN_CATALOG_QUERY = 2;
 
 const query = ref('');
 const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
@@ -61,8 +60,8 @@ const catalogCoins = computed(() => {
   return results.value.filter((coin) => !known.has(coin.code));
 });
 
-// Автофокус только на компьютере: на телефоне клавиатура съела бы полшторки, а монету чаще
-// выбирают из списка пальцем.
+// Автофокус только на компьютере: на телефоне клавиатура съела бы полшторки, а выбирают
+// чаще из списка пальцем.
 watch(
   () => props.open,
   async (open) => {
@@ -98,7 +97,7 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
 <template>
   <UOverlay
     :model-value="open"
-    :title="title ?? 'Монета'"
+    :title="title ?? 'Криптовалюта'"
     desktop="dialog"
     :fill="!listOnly"
     @update:model-value="emit('update:open', $event)"
@@ -137,8 +136,9 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
       <span
         v-if="details?.[coin.code]"
         class="shrink-0 text-xs tabular-nums text-text-tertiary-light dark:text-text-tertiary-dark"
+        :title="details[coin.code].title"
       >
-        {{ details[coin.code] }}
+        {{ details[coin.code].text }}
       </span>
       <UIcon
         v-if="coin.code === selectedCode"
@@ -149,7 +149,7 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
     </button>
 
     <template v-if="searchesCatalog">
-      <p v-if="localCoins.length && catalogCoins.length" :class="[HINT, 'pb-1 pt-3']">Каталог</p>
+      <p v-if="localCoins.length && catalogCoins.length" :class="cn(HINT, 'pb-1 pt-3')">Каталог</p>
       <button
         v-for="coin in catalogCoins"
         :key="coin.code"
@@ -171,9 +171,11 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
       </button>
 
       <p v-if="error || addFailed" class="px-2 pt-2 text-xs text-danger">
-        {{ addFailed ? 'Не удалось выбрать монету' : 'Каталог монет сейчас недоступен' }}
+        {{
+          addFailed ? 'Не удалось выбрать криптовалюту' : 'Каталог криптовалют сейчас недоступен'
+        }}
       </p>
-      <p v-else-if="isSearching && !catalogCoins.length" :class="[HINT, 'pt-2']">
+      <p v-else-if="isSearching && !catalogCoins.length" :class="cn(HINT, 'pt-2')">
         Ищем в каталоге…
       </p>
       <p
@@ -187,8 +189,8 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
       v-else-if="!localCoins.length"
       class="py-8 text-center text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
     >
-      Найдите монету по тикеру или названию
+      Найдите криптовалюту по тикеру или названию
     </p>
-    <p v-else-if="!listOnly" :class="[HINT, 'pt-3']">Остальные монеты ищутся по названию</p>
+    <p v-else-if="!listOnly" :class="cn(HINT, 'pt-3')">Остальные криптовалюты ищутся по названию</p>
   </UOverlay>
 </template>

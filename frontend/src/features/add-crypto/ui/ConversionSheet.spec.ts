@@ -6,7 +6,7 @@ import { server } from '@/test/mocks/server';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import type { AccountWithBalances } from '@/entities/account';
-import ExchangeSheet from './ExchangeSheet.vue';
+import ConversionSheet from './ConversionSheet.vue';
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
@@ -55,10 +55,10 @@ function serve() {
   return created;
 }
 
-describe('ExchangeSheet', () => {
-  it('«Всё» отдаёт весь остаток, «Получил» — по рынку, «Обменять» пишет и закрывает', async () => {
+describe('ConversionSheet', () => {
+  it('«Всё» отдаёт весь остаток, «Получил» — по рынку, «Конвертировать» пишет и закрывает', async () => {
     const created = serve();
-    wrapper = renderWithProviders(ExchangeSheet, {
+    wrapper = renderWithProviders(ConversionSheet, {
       props: { modelValue: true, account },
       provideAuth: { user: mockUser },
       attachTo: document.body,
@@ -67,10 +67,10 @@ describe('ExchangeSheet', () => {
 
     (await inSheet<HTMLButtonElement>('[data-testid="quick-share-1"]')).click();
     await vi.waitFor(() => expect(bodyText()).toContain('≈ $10,380 по сегодняшнему курсу'));
-    const received = await inSheet('[data-testid="exchange-received"]');
+    const received = await inSheet('[data-testid="conversion-received"]');
     expect(received.textContent?.replace(/\u00a0/g, ' ')).toContain('0.103797');
 
-    const submit = await inSheet<HTMLButtonElement>('[data-testid="exchange-submit"]');
+    const submit = await inSheet<HTMLButtonElement>('[data-testid="conversion-submit"]');
     await vi.waitFor(() => expect(submit.disabled).toBe(false));
     submit.click();
 

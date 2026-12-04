@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { UIcon } from '@/shared/ui/icon';
 import { UOverlay } from '@/shared/ui/overlay';
+import { cn } from '@/shared/lib/utils';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
@@ -15,6 +16,8 @@ import { importMoment } from '../model/addCryptoRules';
 const props = defineProps<{
   linked: ImportedTransaction | null;
   candidates: ImportedTransaction[];
+  /** Перевод уже записан: связку не меняем, повтор только закроет уведомление. */
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{ link: [item: ImportedTransaction]; unlink: [] }>();
@@ -48,25 +51,32 @@ function pick(item: ImportedTransaction) {
   <div
     v-if="linked || candidates.length"
     role="status"
-    class="mt-2 flex items-center gap-2 rounded-xl py-1.5 pl-2.5 pr-1.5 text-xs leading-snug text-text-primary-light dark:text-text-primary-dark"
-    :class="linked ? 'bg-success-light' : 'bg-primary-light'"
+    :class="
+      cn(
+        'mt-2 flex items-center gap-2 rounded-xl py-1.5 pl-2.5 pr-1.5 text-xs leading-snug text-text-primary-light dark:text-text-primary-dark',
+        linked ? 'bg-success-light' : 'bg-primary-light',
+      )
+    "
     data-testid="import-link"
     :data-linked="linked ? 'true' : 'false'"
   >
     <UIcon
       :name="linked ? 'check' : 'link'"
       size="xs"
-      :class="linked ? 'shrink-0 text-success' : 'shrink-0 text-primary'"
+      :class="cn('shrink-0', linked ? 'text-success' : 'text-primary')"
     />
     <span class="min-w-0 flex-1">{{ text }}</span>
     <button
       type="button"
-      class="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold transition-colors"
       :class="
-        linked
-          ? 'font-medium text-text-secondary-light dark:text-text-secondary-dark'
-          : 'text-primary'
+        cn(
+          'shrink-0 rounded-lg px-2 py-1 text-xs font-semibold transition-colors disabled:opacity-60',
+          linked
+            ? 'font-medium text-text-secondary-light dark:text-text-secondary-dark'
+            : 'text-primary',
+        )
       "
+      :disabled="disabled"
       data-testid="import-link-action"
       @click="onAction"
     >

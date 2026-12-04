@@ -1,14 +1,17 @@
 import type { AccountWithBalances } from '@/entities/account';
-import { formatCoinQuantityExact, quantityDecimals, rateLine } from '@/entities/crypto';
-import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
-import { MAX_AMOUNT, TOO_BIG, type AddCryptoCheck } from './addCryptoRules';
+import { formatCoinQuantityExact, quantityDecimals } from '@/entities/crypto';
+import {
+  TOO_BIG,
+  errorCheck,
+  idleCheck,
+  isTooBig,
+  rateCheck,
+  type AddCryptoCheck,
+  type CoinRef,
+} from './addCryptoRules';
+import { isHeldCrypto } from './places';
 
 type Balance = AccountWithBalances['balances'][number];
-
-interface CoinRef {
-  code: string;
-  symbol: string;
-}
 
 /** Быстрые доли остатка под полем «Отдал». */
 export const QUICK_SHARES = [
@@ -21,9 +24,9 @@ const COIN_SCALE = 1e8;
 /** Остаток и набранная сумма — обе до 8 знаков: разница меньше этого — шум двоичной дроби. */
 const EPSILON = 1e-9;
 
-/** Что можно отдать в обмен: монеты счёта с остатком. Фиат сюда не входит — это уже покупка. */
-export function exchangeableBalances(account: Pick<AccountWithBalances, 'balances'>): Balance[] {
-  return account.balances.filter((b) => !isFiatCurrencyCode(b.currency) && b.balance > 0);
+/** Что можно конвертировать: криптовалюта счёта с остатком. Фиат сюда не входит — это покупка. */
+export function convertibleBalances(account: Pick<AccountWithBalances, 'balances'>): Balance[] {
+  return account.balances.filter(isHeldCrypto);
 }
 
 /** Отдают обычно то, чего на счёте больше всего по стоимости; без курсов — первую монету. */
@@ -67,7 +70,7 @@ export function marketQuantity(
   return rounded > 0 ? rounded : roundTo(raw, 8);
 }
 
-export interface ExchangeCheckInput {
+export interface ConversionCheckInput {
   sent: number;
   gave: CoinRef | null;
   gaveUsdPrice: number | null;
@@ -79,38 +82,25 @@ export interface ExchangeCheckInput {
   placeName: string;
 }
 
-const idle = (main: string): AddCryptoCheck => ({
-  seam: { main, deviation: null, state: 'idle' },
-  canSubmit: false,
-});
-const error = (main: string): AddCryptoCheck => ({
-  seam: { main, deviation: null, state: 'error' },
-  canSubmit: false,
-});
-
-/** Обмен внутри места: проверки в порядке важности, первая сработавшая занимает разрез. */
-export function checkExchange(input: ExchangeCheckInput): AddCryptoCheck {
+/** Конвертация внутри места: проверки в порядке важности, первая сработавшая занимает разрез. */
+export function checkConversion(input: ConversionCheckInput): AddCryptoCheck {
   const { sent, received, gave, got, available } = input;
-  if (sent > MAX_AMOUNT || received > MAX_AMOUNT) return error(TOO_BIG);
-  if (gave && got && gave.code === got.code) return error('Та же монета с двух сторон');
+  if (isTooBig(sent, received)) return errorCheck(TOO_BIG);
+  if (gave && got && gave.code === got.code) {
+    return errorCheck('Та же криптовалюта с двух сторон');
+  }
   if (gave && sent - available > EPSILON) {
-    return error(
+    return errorCheck(
       available > 0
         ? `На «${input.placeName}» только ${formatCoinQuantityExact(available, gave.symbol)}`
         : `На «${input.placeName}» нет ${gave.symbol}`,
     );
   }
-  if (!(sent > 0 && received > 0)) return idle('Впишите, сколько отдали и получили');
-  if (!gave || !got) return idle('Выберите монету');
+  if (!(sent > 0 && received > 0)) return idleCheck('Впишите, сколько отдали и получили');
+  if (!gave || !got) return idleCheck('Выберите криптовалюту');
 
-  const line = rateLine(
+  return rateCheck(
     { currency: gave.code, amount: sent, usdPrice: input.gaveUsdPrice },
     { currency: got.code, amount: received, usdPrice: input.gotUsdPrice },
   );
-  return {
-    seam: line
-      ? { main: line.main, deviation: line.deviation, state: 'rate' }
-      : { main: '', deviation: null, state: 'idle' },
-    canSubmit: true,
-  };
 }

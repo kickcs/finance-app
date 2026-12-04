@@ -149,7 +149,7 @@ async function onShareLink() {
         <p
           :class="
             cn(
-              'mt-1 text-h3 font-bold tabular-nums leading-snug break-words',
+              'mt-1 font-bold tabular-nums leading-snug break-words',
               isPositive ? 'text-debt-given' : 'text-debt-received',
             )
           "

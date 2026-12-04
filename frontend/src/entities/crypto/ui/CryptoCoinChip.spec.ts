@@ -66,8 +66,8 @@ async function typeSearch(text: string) {
 describe('CryptoCoinChip', () => {
   it('без монеты приглашает выбрать', () => {
     const chip = mountChip().find('[data-testid="coin-chip"]');
-    expect(chip.text()).toContain('Монета');
-    expect(chip.attributes('aria-label')).toBe('Выбрать монету');
+    expect(chip.text()).toContain('Выбрать');
+    expect(chip.attributes('aria-label')).toBe('Выбрать криптовалюту');
   });
 
   it('показывает тикер выбранной монеты', () => {
@@ -135,12 +135,14 @@ describe('CryptoCoinChip', () => {
     expect(document.body.querySelector('[data-testid="coin-sheet-catalog-tether"]')).toBeNull();
   });
 
-  it('только переданные монеты: без поиска, с остатком справа', async () => {
-    const w = mountChip(usdt, { listOnly: true, details: { 'CG:TETHER': '10 379,7 USDT' } });
+  it('только переданные монеты: без поиска, с остатком справа и точным значением в title', async () => {
+    const details = { 'CG:TETHER': { text: '10 379,7 USDT', title: '10 379,71234567 USDT' } };
+    const w = mountChip(usdt, { listOnly: true, details });
     await w.find('[data-testid="coin-chip"]').trigger('click');
 
     const row = await inSheet('[data-testid="coin-sheet-suggestion-tether"]');
     expect(row.textContent).toContain('10 379,7 USDT');
+    expect(row.querySelector('[title="10 379,71234567 USDT"]')).not.toBeNull();
     expect(document.body.querySelector('[data-testid="coin-sheet-search"]')).toBeNull();
   });
 

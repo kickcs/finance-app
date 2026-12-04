@@ -8,7 +8,7 @@ import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
-import { useExchangeForm } from './useExchangeForm';
+import { useConversionForm } from './useConversionForm';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
@@ -73,7 +73,7 @@ afterEach(async () => {
 
 async function mountForm(balances: Record<string, number> = { 'CG:TETHER': 10_379.7 }) {
   const account = ref(binance(balances));
-  const mounted = mountComposable(() => useExchangeForm(() => 'test-user-1', account));
+  const mounted = mountComposable(() => useConversionForm(() => 'test-user-1', account));
   wrapper = mounted.wrapper;
   const form = mounted.result;
   await vi.waitFor(() => expect(form.gotSuggestions.value.length).toBeGreaterThan(0));
@@ -81,16 +81,27 @@ async function mountForm(balances: Record<string, number> = { 'CG:TETHER': 10_37
   return { form, account };
 }
 
-describe('useExchangeForm', () => {
+const nbsp = (text?: string) => text?.replace(/\u00a0/g, ' ');
+
+describe('useConversionForm', () => {
   it('отдают монету счёта, фиат не предлагается; «Получил» — другая монета', async () => {
     serve();
     const { form } = await mountForm({ UZS: 500_000, 'CG:TETHER': 10_379.7 });
 
     expect(form.gaveOptions.value.map((c) => c.code)).toEqual(['CG:TETHER']);
     expect(form.gaveCode.value).toBe('CG:TETHER');
-    expect(form.availableLine.value?.replace(/\u00a0/g, ' ')).toBe('есть 10 379,7 USDT');
+    expect(nbsp(form.availableLine.value?.text)).toBe('есть 10 379,7 USDT');
     expect(form.gotSuggestions.value.map((c) => c.code)).toEqual(['CG:BITCOIN', 'CG:ETHEREUM']);
     expect(form.gotCoin.value?.code).toBe('CG:BITCOIN');
+  });
+
+  it('остаток «есть …» компактный, а точный — в title, как и в списке выбора', async () => {
+    serve();
+    const { form } = await mountForm({ 'CG:TETHER': 10_379.71234 });
+
+    expect(nbsp(form.availableLine.value?.text)).toBe('есть 10 379,71 USDT');
+    expect(nbsp(form.availableLine.value?.title)).toBe('10 379,71234 USDT');
+    expect(nbsp(form.gaveDetails.value['CG:TETHER'].title)).toBe('10 379,71234 USDT');
   });
 
   it('по умолчанию отдают самую дорогую позицию, получают — другую монету счёта', async () => {
@@ -183,11 +194,11 @@ describe('useExchangeForm', () => {
     expect(date).toBeGreaterThanOrEqual(before - 1000);
     expect(date).toBeLessThanOrEqual(Date.now());
     expect(toastSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Обмен записан', variant: 'success' }),
+      expect.objectContaining({ title: 'Конвертация записана', variant: 'success' }),
     );
   });
 
-  it('второй тап, пока запись идёт, обмен не дублирует', async () => {
+  it('второй тап, пока запись идёт, конвертацию не дублирует', async () => {
     const created = serve({ delayCreate: true });
     const { form } = await mountForm();
     form.sent.value = 100;
@@ -210,7 +221,7 @@ describe('useExchangeForm', () => {
     expect(created).toHaveLength(2);
   });
 
-  it('после обмена остаток берётся из обновлённого счёта', async () => {
+  it('после конвертации остаток берётся из обновлённого счёта', async () => {
     serve();
     const { form, account } = await mountForm();
     form.applyShare(1);

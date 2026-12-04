@@ -3,9 +3,12 @@ import type { PlaceTarget } from '@/features/add-crypto/model/places';
 
 const P2P = /p2p/i;
 
+/** Цвет «Покупки криптовалюты» в выборе типа и в подсказке. */
+export const CRYPTO_PURCHASE_COLOR = '#26A17B';
+
 /**
- * Подсказать «Купил крипту»: P2P-списание чаще всего и есть покупка крипты у продавца на бирже.
- * Только для расхода — на поступлении крипту не купить.
+ * Подсказать «Купил криптовалюту»: P2P-списание чаще всего и есть покупка у продавца на бирже.
+ * Только для расхода — на поступлении её не купить.
  */
 export function suggestsCryptoPurchase(input: {
   importType: ImportedTransactionType;
@@ -23,5 +26,5 @@ export function placeNote(target: PlaceTarget | null): string | null {
   if (target.kind === 'new') {
     return `Счёт «${target.name}» появится сам, в портфеле его будет видно сразу.`;
   }
-  return `Монета ляжет на ваш счёт «${target.account.name}».`;
+  return `Криптовалюта ляжет на ваш счёт «${target.account.name}».`;
 }

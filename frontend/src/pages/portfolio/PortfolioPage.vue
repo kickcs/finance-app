@@ -70,7 +70,7 @@ async function handleRefresh() {
         <UButton
           variant="ghost"
           icon-only
-          aria-label="Добавить крипту"
+          aria-label="Добавить криптовалюту"
           data-testid="portfolio-add"
           @click="openAddCrypto()"
         >

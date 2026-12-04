@@ -1,18 +1,14 @@
-import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter, type Ref } from 'vue';
+import { computed, ref, shallowRef, type MaybeRefOrGetter, type Ref } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
-import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
-import { useExchangeRates } from '@/shared/api/composables/useExchangeRates';
-import { CATEGORY_IDS } from '@/shared/config/categoryIds';
-import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import {
   checkTransfer,
-  fiatUsdPrice,
   importMoment,
   usdEstimateLine,
 } from '@/features/add-crypto/model/addCryptoRules';
+import { cryptoTransferPayload } from '@/features/add-crypto/model/cryptoTransfer';
 import {
   defaultPlaceChoice,
   resolvePlaceTarget,
@@ -22,6 +18,7 @@ import {
   useCryptoRecordSubmit,
   type CryptoRecordResult,
 } from '@/features/add-crypto/model/useCryptoRecordSubmit';
+import { useUsdPrices } from '@/features/add-crypto/model/useUsdPrices';
 import { placeNote } from './cryptoPurchase';
 
 /** Откуда ушли деньги: счёт и валюта из формы страницы, общие с обычными типами. */
@@ -32,24 +29,28 @@ export interface CryptoPurchaseSource {
 
 type ConfirmImported = Parameters<typeof useCryptoRecordSubmit>[0]['confirmImported'];
 
+/** USDT по id каталога, а не по тикеру: тикер «USDT» носят и чужие токены (ADR 0004). */
+const DEFAULT_COIN_ID = 'tether';
+
 /**
- * «Покупка крипты» на подтверждении импорта: билет «ушло с карты → пришло на место». Записывается
- * переводом со счёта уведомления на счёт места в монете и закрывает само уведомление.
+ * «Покупка криптовалюты» на подтверждении импорта: перевод со счёта уведомления на счёт места,
+ * который заодно закрывает уведомление.
  */
 export function useImportCryptoPurchase(options: {
   userId: MaybeRefOrGetter<string | null>;
   baseCurrency: MaybeRefOrGetter<string>;
   accounts: Ref<AccountWithBalances[]>;
   source: () => CryptoPurchaseSource;
-  /** Справочник монет и курсы нужны только в этом режиме — до него их не запрашиваем. */
+  /** Справочник и курсы нужны только в этом режиме — до него их не запрашиваем. */
   active: MaybeRefOrGetter<boolean>;
   confirmImported: ConfirmImported;
 }) {
   const { accounts } = options;
-  const { currencies, byCode } = useCryptoCurrencies(options.userId, options.active);
-  const { rates } = useExchangeRates(() =>
-    toValue(options.active) ? toValue(options.baseCurrency) : '',
-  );
+  const { currencies, usdPriceOf } = useUsdPrices({
+    userId: options.userId,
+    baseCurrency: options.baseCurrency,
+    enabled: options.active,
+  });
   const recorder = useCryptoRecordSubmit({
     userId: options.userId,
     confirmImported: options.confirmImported,
@@ -59,7 +60,7 @@ export function useImportCryptoPurchase(options: {
   const sent = ref(0);
   const received = ref(0);
   const otherName = ref('');
-  // Пока не выбрано руками, место и монета — по умолчанию и следуют за пришедшими данными.
+  // Пока не выбрано руками, место и криптовалюта — по умолчанию и следуют за пришедшими данными.
   const pickedPlace = shallowRef<PlaceChoice | null>(null);
   const pickedCoin = shallowRef<CryptoCatalogCoin | null>(null);
 
@@ -69,7 +70,7 @@ export function useImportCryptoPurchase(options: {
   });
 
   const defaultCoin = computed(
-    () => currencies.value.find((c) => c.symbol.toUpperCase() === 'USDT') ?? null,
+    () => currencies.value.find((c) => c.id === DEFAULT_COIN_ID) ?? null,
   );
   const coin = computed<CryptoCatalogCoin | null>({
     get: () => pickedCoin.value ?? defaultCoin.value,
@@ -79,11 +80,6 @@ export function useImportCryptoPurchase(options: {
   const sourceAccount = computed(
     () => accounts.value.find((a) => a.id === options.source().accountId) ?? null,
   );
-
-  function usdPriceOf(currency: string): number | null {
-    if (!isFiatCurrencyCode(currency)) return byCode.value.get(currency)?.usd_rate ?? null;
-    return fiatUsdPrice(currency, toValue(options.baseCurrency), rates.value);
-  }
 
   const coinUsdPrice = computed(() => (coin.value ? usdPriceOf(coin.value.code) : null));
 
@@ -143,19 +139,19 @@ export function useImportCryptoPurchase(options: {
       accounts: accounts.value,
       link: { importId: item.id, accountId },
       record: (toAccountId) =>
-        transactionsApi.create({
-          user_id: meta.userId,
-          account_id: accountId,
-          category_id: CATEGORY_IDS.TRANSFER,
-          type: 'transfer',
-          amount,
-          currency,
-          description: meta.description.trim() || null,
-          date: importMoment(item),
-          to_account_id: toAccountId,
-          to_amount: quantity,
-          to_currency: coinCode,
-        }),
+        transactionsApi.create(
+          cryptoTransferPayload({
+            userId: meta.userId,
+            fromAccountId: accountId,
+            amount,
+            currency,
+            toAccountId,
+            toAmount: quantity,
+            toCurrency: coinCode,
+            date: importMoment(item),
+            description: meta.description.trim() || null,
+          }),
+        ),
     });
   }
 
@@ -171,6 +167,8 @@ export function useImportCryptoPurchase(options: {
     canSubmit,
     usdEstimate,
     note,
+    /** Перевод записан, уведомление нет: билет заморожен до подтверждения. */
+    isRecorded: recorder.isRecorded,
     reset,
     submit,
   };

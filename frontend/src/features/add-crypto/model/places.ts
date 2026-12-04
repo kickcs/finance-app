@@ -181,11 +181,16 @@ export function describePlace(
   };
 }
 
-export function hasCryptoBalance(account: AccountWithBalances): boolean {
-  return account.balances.some((b) => !isFiatCurrencyCode(b.currency) && b.balance > 0);
+/** Криптовалюта, которая на счёте есть: не фиат и остаток больше нуля. */
+export function isHeldCrypto(balance: { currency: string; balance: number }): boolean {
+  return !isFiatCurrencyCode(balance.currency) && balance.balance > 0;
 }
 
-/** Шторка без выбранного места: счёт, где крипта уже лежит, вероятнее всего нужный; иначе Binance. */
+export function hasCryptoBalance(account: Pick<AccountWithBalances, 'balances'>): boolean {
+  return account.balances.some(isHeldCrypto);
+}
+
+/** Без выбранного места: счёт, где криптовалюта уже лежит, иначе Binance. */
 export function defaultPlaceChoice(accounts: readonly AccountWithBalances[]): PlaceChoice {
   const withCrypto = accounts.find(hasCryptoBalance);
   return withCrypto
@@ -194,7 +199,7 @@ export function defaultPlaceChoice(accounts: readonly AccountWithBalances[]): Pl
 }
 
 /**
- * «У меня уже есть счёт для крипты»: счёт с криптой, иначе первый, с которого деньги не уходят.
+ * «У меня уже есть счёт для криптовалюты»: счёт с ней, иначе первый, с которого деньги не уходят.
  * `null` — счетов нет вовсе.
  */
 export function defaultExistingPlace(

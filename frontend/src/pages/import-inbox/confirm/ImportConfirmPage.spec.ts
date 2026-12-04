@@ -153,14 +153,14 @@ afterEach(async () => {
   await flushPromises();
 });
 
-describe('ImportConfirmPage: покупка крипты', () => {
-  it('переключение в «Покупку крипты» и обратно не портит обычную форму', async () => {
+describe('ImportConfirmPage: покупка криптовалюты', () => {
+  it('переключение в «Покупку криптовалюты» и обратно не портит обычную форму', async () => {
     const calls = serve({ inbox: [inboxItem('imp-1'), inboxItem('imp-2')] });
     const { router } = await renderPage();
     await vi.waitFor(() => expect(page().text()).toContain('Продукты'));
 
     await pickType('crypto');
-    expect(page().get('[data-testid="type-button"]').text()).toContain('Покупка крипты');
+    expect(page().get('[data-testid="type-button"]').text()).toContain('Покупка криптовалюты');
     expect(has('ticket')).toBe(true);
     expect(page().get('[data-testid="crypto-sent"]').text().replace(/\s/g, '')).toContain(
       '1200000',
@@ -192,7 +192,7 @@ describe('ImportConfirmPage: покупка крипты', () => {
     ]);
   });
 
-  it('подсказка «Купил крипту» у P2P-расхода открывает билет', async () => {
+  it('подсказка «Купил криптовалюту» у P2P-расхода открывает билет', async () => {
     serve({ inbox: [inboxItem('imp-1')] });
     await renderPage();
 
@@ -291,6 +291,15 @@ describe('ImportConfirmPage: покупка крипты', () => {
     expect(has('ticket')).toBe(true);
     // Перевод уже записан — сменить тип значило бы записать вторую операцию.
     expect(page().get('[data-testid="type-button"]').attributes('disabled')).toBeDefined();
+    // Правки билета повтор не заберёт — всё заморожено, остаётся только подтвердить.
+    for (const chip of ['source-chip', 'place-chip', 'coin-chip']) {
+      expect(page().get(`[data-testid="${chip}"]`).attributes('disabled')).toBeDefined();
+    }
+    expect(page().find('[data-testid="add-crypto-received"] input').exists()).toBe(false);
+    const comment = page()
+      .findAll('button')
+      .find((b) => b.text().includes('Комментарий'));
+    expect(comment?.attributes('disabled')).toBeDefined();
 
     await submit();
     await vi.waitFor(() => expect(router.currentRoute.value.params.id).toBe('imp-2'));
@@ -310,7 +319,7 @@ describe('ImportConfirmPage: покупка крипты', () => {
 
     await pickInSheet('place-chip', 'place-option-account-acc-2');
     expect(page().get('[data-testid="crypto-place-note"]').text()).toBe(
-      'Монета ляжет на ваш счёт «Мой кошелёк».',
+      'Криптовалюта ляжет на ваш счёт «Мой кошелёк».',
     );
     await pickInSheet('coin-chip', 'coin-sheet-suggestion-bitcoin');
     expect(page().get('[data-testid="coin-chip"]').text()).toBe('BTC');
@@ -332,5 +341,59 @@ describe('ImportConfirmPage: покупка крипты', () => {
     expect(calls.confirms).toEqual([
       { id: 'imp-1', body: { transactionId: 'tx-1', accountId: 'acc-1' } },
     ]);
+  });
+  it('сумма из уведомления: источник — только балансы в его валюте', async () => {
+    const multi = {
+      ...card,
+      balances: [balanceResponse('acc-1', 'UZS', 5_000_000), balanceResponse('acc-1', 'USD', 300)],
+    };
+    const usdCard = {
+      ...mockAccountResponse,
+      id: 'acc-3',
+      name: 'Visa',
+      balances: [balanceResponse('acc-3', 'USD', 100)],
+    };
+    const uzcard = {
+      ...mockAccountResponse,
+      id: 'acc-4',
+      name: 'Uzcard',
+      balances: [balanceResponse('acc-4', 'UZS', 900_000)],
+    };
+    const calls = serve({ inbox: [inboxItem('imp-1')], accounts: [multi, usdCard, uzcard] });
+    const { router } = await renderPage();
+    await pickType('crypto');
+
+    await page().get('[data-testid="source-chip"]').trigger('click');
+    await flushPromises();
+    const options = [...document.body.querySelectorAll('[data-testid^="source-option-"]')].map(
+      (el) => el.getAttribute('data-testid'),
+    );
+    expect(options).toEqual(['source-option-acc-1:UZS', 'source-option-acc-4:UZS']);
+
+    // Счёт сменить можно, валюта остаётся валютой уведомления.
+    document.body.querySelector<HTMLElement>('[data-testid="source-option-acc-4:UZS"]')!.click();
+    await flushPromises();
+    await vi.waitFor(() => expect(page().get('[data-testid="coin-chip"]').text()).toBe('USDT'));
+    typeInto('[data-testid="add-crypto-received"]', '98.5');
+    await flushPromises();
+    await submit();
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe(ROUTE_NAMES.IMPORT_INBOX));
+    expect(calls.transactions).toEqual([
+      expect.objectContaining({ accountId: 'acc-4', amount: 1_200_000, currency: 'UZS' }),
+    ]);
+  });
+
+  it('сумму вводят руками — источник выбирается из всех балансов', async () => {
+    const multi = {
+      ...card,
+      balances: [balanceResponse('acc-1', 'UZS', 5_000_000), balanceResponse('acc-1', 'USD', 300)],
+    };
+    serve({ inbox: [inboxItem('imp-1', { amount: null })], accounts: [multi] });
+    await renderPage();
+    await pickType('crypto');
+
+    await page().get('[data-testid="source-chip"]').trigger('click');
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="source-option-acc-1:USD"]')).not.toBeNull();
   });
 });

@@ -26,8 +26,8 @@ vi.mock('@/app/router', () => ({
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
-// Шторка обмена ленивая: первая трансформация её графа под нагрузкой дольше таймаута waitFor.
-beforeAll(() => import('@/features/add-crypto/ui/ExchangeSheet.vue'), 30_000);
+// Шторка конвертации ленивая: первая трансформация её графа под нагрузкой дольше таймаута waitFor.
+beforeAll(() => import('@/features/add-crypto/ui/ConversionSheet.vue'), 30_000);
 
 // ---------------------------------------------------------------------------
 
@@ -193,7 +193,7 @@ describe('AccountDetailPage', () => {
     });
   });
 
-  describe('обмен монет', () => {
+  describe('конвертация криптовалюты', () => {
     const balanceRow = (currency: string, balance: number) => ({
       id: `bal-${currency}`,
       accountId: 'acc-1',
@@ -208,31 +208,32 @@ describe('AccountDetailPage', () => {
       );
     }
 
-    it('есть монета с остатком — «Обмен» открывает шторку обмена', async () => {
+    it('есть криптовалюта с остатком — «Конвертация» открывает шторку', async () => {
       serveBalances(balanceRow('UZS', 50000), balanceRow('CG:TETHER', 120));
       const wrapper = await renderPage();
 
-      const action = wrapper.find('[data-testid="account-exchange"]');
-      expect(action.exists()).toBe(true);
+      const action = wrapper.find('[data-testid="account-conversion"]');
+      expect(action.text()).toContain('Конвертация');
+      expect(action.classes()).toContain('whitespace-nowrap');
       await action.trigger('click');
 
-      await vi.waitFor(() => expect(bodyText()).toContain('Обменять'));
-      expect(document.body.querySelector('[data-testid="exchange-sent"]')).not.toBeNull();
+      await vi.waitFor(() => expect(bodyText()).toContain('Конвертировать'));
+      expect(document.body.querySelector('[data-testid="conversion-sent"]')).not.toBeNull();
     });
 
-    it('монета есть, но остаток нулевой — обменивать нечего', async () => {
+    it('криптовалюта есть, но остаток нулевой — конвертировать нечего', async () => {
       serveBalances(balanceRow('UZS', 50000), balanceRow('CG:TETHER', 0));
       const wrapper = await renderPage();
 
       expect(wrapper.find('[data-testid="account-portfolio-link"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="account-exchange"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="account-conversion"]').exists()).toBe(false);
     });
 
-    it('у фиатного счёта обмена нет', async () => {
+    it('у фиатного счёта конвертации нет', async () => {
       const wrapper = await renderPage();
 
       expect(wrapper.find('[data-testid="account-detail"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="account-exchange"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="account-conversion"]').exists()).toBe(false);
     });
   });
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTicketRaisedClass } from '@/entities/crypto/ui/ticket/ticketBackdrop';
-import { QUICK_SHARES } from '../model/exchangeRules';
+import { QUICK_SHARES } from '../model/conversionRules';
 
 /** «25% / 50% / Всё» под суммой в билете. Отдельный компонент — ради фона от подложки билета. */
 defineProps<{ disabled?: boolean }>();

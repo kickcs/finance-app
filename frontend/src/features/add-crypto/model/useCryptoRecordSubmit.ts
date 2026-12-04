@@ -1,7 +1,8 @@
-import { toValue, type MaybeRefOrGetter } from 'vue';
+import { readonly, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import type { AccountWithBalances } from '@/entities/account';
-import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
+import type { Toast } from '@/shared/lib/composables/useToast';
+import { refreshAfterCryptoRecord } from './cryptoTransfer';
 import { discardPlaceAccount, ensurePlaceAccount, type PlaceAccount } from './ensurePlaceAccount';
 import type { PlaceChoice } from './places';
 
@@ -33,14 +34,48 @@ type ConfirmImported = (
   payload: { transactionId: string; accountId: string; toAccountId?: string },
 ) => Promise<unknown>;
 
+/** Тексты тостов экрана: `retry` — подпись кнопки, которой повторить. */
+export interface CryptoRecordTexts {
+  done: string;
+  recorded: string;
+  retry: string;
+  failed: string;
+}
+
+/** Тост по итогу записи; `linked` — уведомление закрылось вместе с ней. */
+export function cryptoRecordToast(
+  result: CryptoRecordResult,
+  texts: CryptoRecordTexts,
+  linked = false,
+): Omit<Toast, 'id'> {
+  if (result.status === 'done') {
+    const parts = [
+      result.place.created && `Счёт «${result.place.name}» создан`,
+      linked && 'уведомление закрыто',
+    ].filter(Boolean);
+    return {
+      title: texts.done,
+      description: parts.length ? parts.join(', ') : undefined,
+      variant: 'success',
+    };
+  }
+  if (result.status === 'unlinked') {
+    return {
+      title: texts.recorded,
+      description: `Но уведомление не закрылось. Нажмите «${texts.retry}» ещё раз`,
+      variant: 'warning',
+    };
+  }
+  return { title: 'Ошибка', description: texts.failed, variant: 'error' };
+}
+
 function placeKey(place: PlaceChoice, otherName = ''): string {
   return JSON.stringify([place, place.kind === 'other' ? otherName.trim().toLowerCase() : '']);
 }
 
 /**
- * Запись крипты на место: счёт места (найти или создать) → операция → закрыть уведомление.
- * Повтор после сбоя идёт с того шага, где оборвалось, — как в `ImportConfirmPage`: операция,
- * которая уже записана, второй раз не создаётся. Не прошла запись — новый счёт места убирается.
+ * Счёт места → операция → закрыть уведомление; повтор идёт с оборвавшегося шага и операцию
+ * не дублирует. Не прошла запись — новый счёт места убирается.
  */
 export function useCryptoRecordSubmit(options: {
   userId: MaybeRefOrGetter<string | null>;
@@ -50,21 +85,13 @@ export function useCryptoRecordSubmit(options: {
 
   let placeAccount: (PlaceAccount & { key: string }) | null = null;
   let recorded: { transactionId: string; place: PlaceAccount } | null = null;
+  /** Операция записана, уведомление нет: форма замораживается, повтор только закрывает его. */
+  const isRecorded = ref(false);
 
   function reset() {
     placeAccount = null;
     recorded = null;
-  }
-
-  async function invalidate(userId: string) {
-    try {
-      await Promise.all([
-        invalidateTransactionRelated(queryClient, userId),
-        invalidateAccountRelated(queryClient, userId),
-      ]);
-    } catch (e) {
-      console.error('Failed to refresh after crypto record:', e);
-    }
+    isRecorded.value = false;
   }
 
   async function recordOnce(
@@ -107,7 +134,7 @@ export function useCryptoRecordSubmit(options: {
       const result = await recordOnce(userId, request);
       if ('error' in result) return { status: 'failed', error: result.error };
       recorded = result;
-      await invalidate(userId);
+      await refreshAfterCryptoRecord(queryClient, userId);
     }
 
     if (request.link) {
@@ -118,6 +145,7 @@ export function useCryptoRecordSubmit(options: {
           toAccountId: request.link.toAccountId,
         });
       } catch (error) {
+        isRecorded.value = true;
         return { status: 'unlinked', error };
       }
     }
@@ -127,5 +155,5 @@ export function useCryptoRecordSubmit(options: {
     return { status: 'done', ...done };
   }
 
-  return { submit, reset };
+  return { submit, reset, isRecorded: readonly(isRecorded) };
 }

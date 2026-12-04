@@ -6,7 +6,8 @@ export type { Transaction };
 export interface TransactionGroup {
   date: string;
   transactions: Transaction[];
-  total: number;
+  /** `null` — итог не показывается: суммы в разных валютах не сложить. */
+  total: number | null;
 }
 
 export interface Hashtag {

@@ -46,7 +46,7 @@ describe('checkTransfer', () => {
       seam: { state: 'idle', main: 'Впишите, сколько ушло и пришло' },
       canSubmit: false,
     });
-    expect(transfer({ coin: null }).seam.main).toBe('Выберите монету');
+    expect(transfer({ coin: null }).seam.main).toBe('Выберите криптовалюту');
   });
 
   it('больше триллиона не записать', () => {
@@ -81,11 +81,11 @@ describe('checkTransfer', () => {
     });
   });
 
-  it('тот же счёт и та же монета — не перевод', () => {
+  it('тот же счёт и та же криптовалюта — не перевод', () => {
     expect(
       transfer({ sentCurrency: 'CG:TETHER', sent: 10, received: 10, sameAccount: true }),
-    ).toMatchObject({ seam: { state: 'error', main: 'Тот же счёт и та же монета' } });
-    // Обмен внутри счёта на другую монету — можно.
+    ).toMatchObject({ seam: { state: 'error', main: 'Тот же счёт и та же криптовалюта' } });
+    // Конвертация внутри счёта в другую криптовалюту — можно.
     expect(transfer({ sameAccount: true }).canSubmit).toBe(true);
   });
 });
@@ -117,7 +117,7 @@ describe('checkOpening', () => {
       false,
     );
     expect(checkOpening({ paidUsd: 0, received: 1, coin: null, coinUsdPrice: null })).toMatchObject(
-      { seam: { main: 'Выберите монету' }, canSubmit: false },
+      { seam: { main: 'Выберите криптовалюту' }, canSubmit: false },
     );
   });
 });

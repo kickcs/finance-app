@@ -4,10 +4,7 @@ import type { AccountWithBalances } from '@/entities/account';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
-import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
-import { useExchangeRates } from '@/shared/api/composables/useExchangeRates';
-import { CATEGORY_IDS } from '@/shared/config/categoryIds';
 import { calendarDateToIso, getTodayISO, toLocalISODate } from '@/shared/lib/date';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import { useToast } from '@/shared/lib/composables/useToast';
@@ -15,7 +12,6 @@ import {
   checkOpening,
   checkTransfer,
   defaultSourceCurrency,
-  fiatUsdPrice,
   findLinkCandidates,
   importMoment,
   spendableBalance,
@@ -27,7 +23,9 @@ import {
   resolvePlaceTarget,
   type PlaceChoice,
 } from './places';
-import { useCryptoRecordSubmit, type CryptoRecordResult } from './useCryptoRecordSubmit';
+import { cryptoTransferPayload } from './cryptoTransfer';
+import { cryptoRecordToast, useCryptoRecordSubmit } from './useCryptoRecordSubmit';
+import { useUsdPrices } from './useUsdPrices';
 
 export type AddCryptoMode = 'transfer' | 'opening';
 
@@ -35,9 +33,16 @@ export type AddCryptoMode = 'transfer' | 'opening';
 export interface AddCryptoPreset {
   /** Место выбрано заранее: тап по бирже в пустом портфеле. */
   place?: PlaceChoice | null;
-  /** «У меня уже есть счёт для крипты» — место по умолчанию из существующих счетов. */
+  /** «У меня уже есть счёт для криптовалюты» — место по умолчанию из существующих счетов. */
   existingAccount?: boolean;
 }
+
+const RECORD_TEXTS = {
+  done: 'Криптовалюта добавлена',
+  recorded: 'Перевод записан',
+  retry: 'Добавить',
+  failed: 'Не удалось добавить криптовалюту',
+};
 
 /** Сегодня — текущий момент, а не полдень: иначе операция встала бы в будущее. */
 function toTransactionDate(date: string): string {
@@ -57,9 +62,8 @@ function defaultSourceAccount(
 }
 
 /**
- * Форма «Добавить крипту». Перевод со счёта — обычный `transfer` на счёт места с монетой в
- * `to_currency`; «Уже было» — начальная позиция. Списание из подтверждения импорта можно связать
- * с переводом: тогда сумма и дата берутся из уведомления, и оно закрывается вместе с ним.
+ * «Добавить криптовалюту»: перевод на счёт места или начальная позиция («Уже было»). Связанное
+ * уведомление даёт сумму и дату и закрывается вместе с переводом.
  */
 export function useAddCryptoForm(
   userId: MaybeRefOrGetter<string | null>,
@@ -72,8 +76,7 @@ export function useAddCryptoForm(
   const { toast } = useToast();
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
   const { items: importItems, confirmImported } = useImportedTransactions(userId);
-  const { currencies, byCode } = useCryptoCurrencies(userId);
-  const { rates } = useExchangeRates(options.baseCurrency);
+  const { currencies, usdPriceOf } = useUsdPrices({ userId, baseCurrency: options.baseCurrency });
   const recorder = useCryptoRecordSubmit({ userId, confirmImported });
 
   const mode = ref<AddCryptoMode>('transfer');
@@ -131,11 +134,6 @@ export function useAddCryptoForm(
     },
     { immediate: true },
   );
-
-  function usdPriceOf(currency: string): number | null {
-    if (!isFiatCurrencyCode(currency)) return byCode.value.get(currency)?.usd_rate ?? null;
-    return fiatUsdPrice(currency, toValue(options.baseCurrency), rates.value);
-  }
 
   const coinUsdPrice = computed(() => (coin.value ? usdPriceOf(coin.value.code) : null));
 
@@ -250,43 +248,19 @@ export function useAddCryptoForm(
     return {
       link: linked ? { importId: linked.id, accountId: fromAccountId } : null,
       record: (toAccountId: string) =>
-        transactionsApi.create({
-          user_id: uid,
-          account_id: fromAccountId,
-          category_id: CATEGORY_IDS.TRANSFER,
-          type: 'transfer',
-          amount,
-          currency: fromCurrency,
-          description: null,
-          date: when,
-          to_account_id: toAccountId,
-          to_amount: quantity,
-          to_currency: coinCode,
-        }),
+        transactionsApi.create(
+          cryptoTransferPayload({
+            userId: uid,
+            fromAccountId,
+            amount,
+            currency: fromCurrency,
+            toAccountId,
+            toAmount: quantity,
+            toCurrency: coinCode,
+            date: when,
+          }),
+        ),
     };
-  }
-
-  function notify(result: CryptoRecordResult) {
-    if (result.status === 'done') {
-      const parts = [
-        result.place.created && `Счёт «${result.place.name}» создан`,
-        mode.value === 'transfer' && linkedImport.value && 'уведомление закрыто',
-      ].filter(Boolean);
-      toast({
-        title: 'Крипта добавлена',
-        description: parts.length ? parts.join(', ') : undefined,
-        variant: 'success',
-      });
-    } else if (result.status === 'unlinked') {
-      toast({
-        title: 'Перевод записан',
-        description: 'Но уведомление не закрылось. Нажмите «Добавить» ещё раз',
-        variant: 'warning',
-      });
-    } else {
-      console.error('Failed to add crypto:', result.error);
-      toast({ title: 'Ошибка', description: 'Не удалось добавить крипту', variant: 'error' });
-    }
   }
 
   async function submit(): Promise<boolean> {
@@ -299,7 +273,9 @@ export function useAddCryptoForm(
         accounts: accounts.value,
         ...recordRequest(),
       });
-      notify(result);
+      if (result.status === 'failed') console.error('Failed to add crypto:', result.error);
+      const linked = mode.value === 'transfer' && !!linkedImport.value;
+      toast(cryptoRecordToast(result, RECORD_TEXTS, linked));
       return result.status === 'done';
     } finally {
       isSubmitting.value = false;
@@ -320,6 +296,8 @@ export function useAddCryptoForm(
     date,
     linkedImport,
     isSubmitting,
+    /** Перевод записан, уведомление нет: править нечего, повтор только закрывает его. */
+    locked: recorder.isRecorded,
     // Производное
     accounts,
     currencies,

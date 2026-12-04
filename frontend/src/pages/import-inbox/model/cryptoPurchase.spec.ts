@@ -47,7 +47,9 @@ describe('placeNote', () => {
 
   it('существующий счёт: монета ляжет на него', () => {
     const account = { id: 'acc-9', name: 'Bybit' } as AccountWithBalances;
-    expect(placeNote({ kind: 'existing', account })).toBe('Монета ляжет на ваш счёт «Bybit».');
+    expect(placeNote({ kind: 'existing', account })).toBe(
+      'Криптовалюта ляжет на ваш счёт «Bybit».',
+    );
   });
 
   it('место не определено — строки нет', () => {

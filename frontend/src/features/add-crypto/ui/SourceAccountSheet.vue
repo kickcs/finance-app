@@ -3,7 +3,12 @@ import { computed } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UIcon } from '@/shared/ui/icon';
 import type { AccountWithBalances } from '@/entities/account';
-import { formatCurrency, isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import { formatCoinQuantityExact } from '@/entities/crypto';
+import {
+  formatCurrency,
+  getCurrencySymbol,
+  isFiatCurrencyCode,
+} from '@/shared/lib/format/currency';
 
 /**
  * Откуда ушли деньги: строка на каждый баланс счёта. У многовалютного счёта валюта — часть
@@ -14,6 +19,8 @@ const props = defineProps<{
   accounts: AccountWithBalances[];
   selectedAccountId: string | null;
   selectedCurrency: string | null;
+  /** Только балансы в этой валюте: сумма из уведомления, сменить можно лишь счёт. */
+  onlyCurrency?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -23,18 +30,26 @@ const emit = defineEmits<{
 
 const rows = computed(() =>
   props.accounts.flatMap((account) =>
-    account.balances.map((balance) => ({
-      key: `${account.id}:${balance.currency}`,
-      account,
-      balance,
-      multi: account.balances.length > 1,
-    })),
+    account.balances
+      .filter((balance) => !props.onlyCurrency || balance.currency === props.onlyCurrency)
+      .map((balance) => ({
+        key: `${account.id}:${balance.currency}`,
+        account,
+        balance,
+        multi: account.balances.length > 1,
+      })),
   ),
 );
 
 function amountOf(balance: number, currency: string) {
-  // Крипта компактно: 8 знаков в узкой колонке справа съели бы имя счёта.
+  // Криптовалюта компактно: 8 знаков в узкой колонке справа съели бы имя счёта.
   return formatCurrency(balance, currency, { compact: !isFiatCurrencyCode(currency) });
+}
+
+/** Точный остаток криптовалюты — во всплывающей подсказке к компактному. */
+function exactOf(balance: number, currency: string) {
+  if (isFiatCurrencyCode(currency)) return undefined;
+  return formatCoinQuantityExact(balance, getCurrencySymbol(currency));
 }
 
 function pick(accountId: string, currency: string) {
@@ -76,6 +91,7 @@ function pick(accountId: string, currency: string) {
       </span>
       <span
         class="shrink-0 text-xs tabular-nums text-text-tertiary-light dark:text-text-tertiary-dark"
+        :title="exactOf(row.balance.balance, row.balance.currency)"
       >
         {{ amountOf(row.balance.balance, row.balance.currency) }}
       </span>

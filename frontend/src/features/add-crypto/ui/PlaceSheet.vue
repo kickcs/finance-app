@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UIcon } from '@/shared/ui/icon';
+import { cn } from '@/shared/lib/utils';
 import type { AccountWithBalances } from '@/entities/account';
 import {
   CRYPTO_PLACES,
@@ -22,7 +23,7 @@ const props = withDefaults(
     accounts: AccountWithBalances[];
     title?: string;
   }>(),
-  { title: 'Где лежит крипта' },
+  { title: 'Где лежит криптовалюта' },
 );
 
 const emit = defineEmits<{
@@ -55,7 +56,7 @@ const HINT = 'px-2 pb-1 pt-3 text-xs text-text-tertiary-light dark:text-text-ter
     desktop="dialog"
     @update:model-value="emit('update:open', $event)"
   >
-    <p :class="[HINT, 'pt-0']">Биржи и кошельки</p>
+    <p :class="cn(HINT, 'pt-0')">Биржи и кошельки</p>
     <button
       v-for="place in CRYPTO_PLACES"
       :key="place.id"

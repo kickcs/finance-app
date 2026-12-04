@@ -40,7 +40,7 @@ const {
     <template #header-actions>
       <UButton variant="primary" size="sm" data-testid="portfolio-add" @click="openAddCrypto()">
         <UIcon name="add" size="sm" class="mr-1" />
-        Добавить крипту
+        Добавить криптовалюту
       </UButton>
     </template>
 

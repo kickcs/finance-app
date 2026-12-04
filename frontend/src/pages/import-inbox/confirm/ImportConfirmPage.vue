@@ -35,7 +35,7 @@ import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { navigateBackTo } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { formatDate, formatRelativeDate } from '@/shared/lib/format/date';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
@@ -49,15 +49,18 @@ import TransferTicket from '@/entities/crypto/ui/ticket/TransferTicket.vue';
 import TicketAmount from '@/entities/crypto/ui/ticket/TicketAmount.vue';
 import RateSeam from '@/entities/crypto/ui/ticket/RateSeam.vue';
 import { TICKET_LEG_LABEL } from '@/entities/crypto/ui/ticket/ticketBackdrop';
-// По пути к файлам: barrel фичи потянул бы в чанк страницы и шторку «Добавить крипту».
 import SourceAccountChip from '@/features/add-crypto/ui/SourceAccountChip.vue';
 import CryptoReceivedLeg from '@/features/add-crypto/ui/CryptoReceivedLeg.vue';
-import type { CryptoRecordResult } from '@/features/add-crypto/model/useCryptoRecordSubmit';
+import PlaceNameField from '@/features/add-crypto/ui/PlaceNameField.vue';
+import {
+  cryptoRecordToast,
+  type CryptoRecordResult,
+} from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import { useInboxSortOrder } from '../model/useInboxSortOrder';
 import { cleanMerchantName } from '../model/inboxGrouping';
 import { decideCategoryPrefill } from '../model/categoryPrefill';
 import { reviewRows, type ReviewType } from '../model/reviewRows';
-import { suggestsCryptoPurchase } from '../model/cryptoPurchase';
+import { CRYPTO_PURCHASE_COLOR, suggestsCryptoPurchase } from '../model/cryptoPurchase';
 import { useImportCryptoPurchase } from '../model/useImportCryptoPurchase';
 import {
   eligibleRepaymentGroupsForImport,
@@ -254,23 +257,21 @@ async function repayGroup(group: RepaymentGroup) {
   goTo(next);
 }
 
-// --- Покупка крипты ----------------------------------------------------------
+// --- Покупка криптовалюты ----------------------------------------------------
 // Режим страницы, а не тип формы: formData не трогается, и возврат к расходу ничего не теряет.
 const reviewMode = ref<'form' | 'crypto'>('form');
 const isCrypto = computed(() => reviewMode.value === 'crypto');
-/** Покупкой крипты бывает только списание. */
+/** Покупкой криптовалюты бывает только списание. */
 const canBuyCrypto = computed(() => item.value?.type === 'expense');
 const cryptoSubmitting = ref(false);
-/** Покупка записана, но импорт не подтвердился: повтор только подтвердит его. */
-const cryptoRecorded = ref(false);
 
 const purchase = reactive(
   useImportCryptoPurchase({
     userId,
     baseCurrency: userCurrency,
     accounts,
-    // Счёт и валюта списания общие с обычной формой: это одно и то же списание по карте.
-    source: () => ({ accountId: formData.value.accountId, currency: formData.value.currency }),
+    // Счёт списания общий с обычной формой: это одно и то же списание по карте.
+    source: () => ({ accountId: formData.value.accountId, currency: cryptoCurrency.value }),
     active: isCrypto,
     confirmImported,
   }),
@@ -278,7 +279,7 @@ const purchase = reactive(
 
 /** Операция по импорту уже записана — смена типа породила бы вторую. */
 const typeLocked = computed(
-  () => !!createdTransactionId.value || !!repaymentTransactionId.value || cryptoRecorded.value,
+  () => !!createdTransactionId.value || !!repaymentTransactionId.value || purchase.isRecorded,
 );
 
 // Вырезы билета закрашены фоном под ним; на десктопе билет лежит на карточке.
@@ -365,7 +366,7 @@ const debtDirection = computed(() =>
 const hasDebtAssign = computed(() => debtAssign.value.personName.trim().length > 0);
 
 const typeLabel = computed(() => {
-  if (isCrypto.value) return 'Покупка крипты';
+  if (isCrypto.value) return 'Покупка криптовалюты';
   if (reviewType.value === 'income') return 'Доход';
   if (reviewType.value === 'transfer') return 'Перевод';
   return 'Расход';
@@ -499,7 +500,6 @@ watch(
     const absAmount = Math.abs(current.amount ?? 0);
 
     reviewMode.value = 'form';
-    cryptoRecorded.value = false;
     purchase.reset({ sent: absAmount });
 
     setType(current.type === 'income' ? 'income' : 'expense');
@@ -546,6 +546,12 @@ watch(
 // --- Context card presentation ----------------------------------------------
 /** Банк прислал операцию без распознанной суммы — её вводит пользователь. */
 const needsManualAmount = computed(() => item.value?.amount === null);
+/** Сумма покупки из уведомления — и валюта его: сменить можно только счёт. */
+const cryptoCurrency = computed(() =>
+  needsManualAmount.value
+    ? formData.value.currency
+    : (item.value?.currency ?? formData.value.currency),
+);
 const relativeDate = computed(() =>
   item.value?.occurred_at ? formatRelativeDate(new Date(item.value.occurred_at)) : '',
 );
@@ -759,6 +765,13 @@ async function handleSubmit() {
   goTo(next);
 }
 
+const CRYPTO_PURCHASE_TEXTS = {
+  done: 'Покупка записана',
+  recorded: 'Покупка записана',
+  retry: 'Подтвердить',
+  failed: 'Не удалось записать покупку криптовалюты',
+};
+
 async function submitCryptoPurchase() {
   const current = item.value;
   if (cryptoSubmitting.value || !current || !userId.value) return;
@@ -782,30 +795,10 @@ async function submitCryptoPurchase() {
     cryptoSubmitting.value = false;
   }
 
-  if (result.status === 'done') {
-    cryptoRecorded.value = false;
-    toast({
-      title: 'Покупка записана',
-      description: result.place.created ? `Счёт «${result.place.name}» создан` : undefined,
-      variant: 'success',
-    });
-    goTo(next);
-    return;
-  }
-
-  leavingItem.value = null;
-  if (result.status === 'unlinked') {
-    // Перевод уже есть — повтор не создаст второй, только подтвердит импорт.
-    cryptoRecorded.value = true;
-    toast({
-      title: 'Покупка записана',
-      description: 'Но не удалось отметить импорт подтверждённым. Нажмите «Подтвердить» ещё раз.',
-      variant: 'warning',
-    });
-    return;
-  }
-  console.error('Failed to record crypto purchase:', result.error);
-  toast({ title: 'Ошибка', description: 'Не удалось записать покупку крипты', variant: 'error' });
+  if (result.status === 'failed') console.error('Failed to record crypto purchase:', result.error);
+  toast(cryptoRecordToast(result, CRYPTO_PURCHASE_TEXTS));
+  if (result.status === 'done') goTo(next);
+  else leavingItem.value = null;
 }
 
 // --- Dismiss -----------------------------------------------------------------
@@ -896,7 +889,7 @@ function toScanReceipt() {
         v-else-if="item"
         class="md:max-w-xl md:mx-auto md:bg-card-light md:dark:bg-card-dark md:rounded-3xl md:shadow-sm md:border md:border-border-light md:dark:border-border-dark md:p-6 md:mt-2 space-y-3"
       >
-        <!-- Хиро-зона: тип + дата, сумма, происхождение. У покупки крипты сумма в билете ниже. -->
+        <!-- Хиро-зона: тип + дата, сумма, происхождение. У покупки криптовалюты сумма в билете. -->
         <section
           :class="
             cn(
@@ -1016,7 +1009,7 @@ function toScanReceipt() {
           </UButton>
         </section>
 
-        <!-- Покупка крипты: билет «ушло с карты → пришло на место» вместо хиро-суммы и формы -->
+        <!-- Покупка криптовалюты: билет «ушло с карты → пришло на место» вместо хиро-суммы и формы -->
         <template v-if="rows.cryptoTicket">
           <TransferTicket :backdrop="isDesktop ? 'sheet' : 'page'" class="animate-fadeInUp">
             <template #top>
@@ -1025,17 +1018,19 @@ function toScanReceipt() {
                 <SourceAccountChip
                   :accounts="accounts"
                   :account-id="formData.accountId"
-                  :currency="formData.currency"
+                  :currency="cryptoCurrency"
+                  :only-currency="needsManualAmount ? null : cryptoCurrency"
+                  :disabled="purchase.isRecorded"
                   @select="selectCryptoSource"
                 />
               </div>
               <div data-testid="crypto-sent">
                 <TicketAmount
                   v-model:amount="purchase.sent"
-                  :currency="formData.currency"
-                  :unit="currencySymbol"
+                  :currency="cryptoCurrency"
+                  :unit="getCurrencySymbol(cryptoCurrency)"
                   label="Списано"
-                  :readonly="!needsManualAmount"
+                  :readonly="!needsManualAmount || purchase.isRecorded"
                   :autofocus="needsManualAmount"
                 />
               </div>
@@ -1061,6 +1056,7 @@ function toScanReceipt() {
                 :other-name="purchase.otherName"
                 :suggestions="purchase.suggestions"
                 :estimate="purchase.usdEstimate"
+                :disabled="purchase.isRecorded"
               />
             </template>
           </TransferTicket>
@@ -1120,28 +1116,13 @@ function toScanReceipt() {
             @click="categorySheetOpen = true"
           />
 
-          <label
+          <PlaceNameField
             v-if="rows.cryptoTicket && purchase.place?.kind === 'other'"
-            class="w-full flex items-center gap-3 px-3.5 py-3"
-          >
-            <UIcon
-              name="account_balance_wallet"
-              size="sm"
-              class="text-text-tertiary-light dark:text-text-tertiary-dark shrink-0"
-            />
-            <span class="text-sm text-text-secondary-light dark:text-text-secondary-dark shrink-0">
-              Название места
-            </span>
-            <input
-              v-model="purchase.otherName"
-              type="text"
-              autocomplete="off"
-              maxlength="40"
-              placeholder="Например, Ledger"
-              class="min-w-0 flex-1 bg-transparent text-right text-sm font-medium text-text-primary-light outline-none placeholder:text-text-tertiary-light dark:text-text-primary-dark dark:placeholder:text-text-tertiary-dark"
-              data-testid="crypto-place-name"
-            />
-          </label>
+            v-model="purchase.otherName"
+            icon="account_balance_wallet"
+            :disabled="purchase.isRecorded"
+            class="w-full gap-3 px-3.5 py-3 text-sm font-medium"
+          />
 
           <Popover v-if="rows.date" v-model:open="calendarOpen">
             <PopoverTrigger as-child>
@@ -1167,6 +1148,8 @@ function toScanReceipt() {
             label="Комментарий"
             :value="formData.description || null"
             placeholder="Добавить"
+            :disabled="purchase.isRecorded"
+            class="disabled:opacity-60"
             @click="commentSheetOpen = true"
           />
         </section>
@@ -1204,20 +1187,20 @@ function toScanReceipt() {
           />
         </div>
 
-        <!-- P2P-списание часто и есть покупка крипты у продавца на бирже -->
+        <!-- P2P-списание часто и есть покупка криптовалюты у продавца на бирже -->
         <section
           v-if="showCryptoHint"
           class="rounded-2xl border border-primary/20 bg-primary-light px-3.5 py-3 animate-fadeInUp"
           data-testid="crypto-hint"
         >
           <div class="flex items-start gap-2.5">
-            <IconBadge icon="candlestick_chart" color="#26A17B" size="sm" />
+            <IconBadge icon="candlestick_chart" :color="CRYPTO_PURCHASE_COLOR" size="sm" />
             <div class="flex-1 min-w-0 pt-0.5 space-y-2.5">
               <p class="text-sm text-text-primary-light dark:text-text-primary-dark">
-                Это P2P-перевод. Если на него купили крипту, запишите это как покупку.
+                Это P2P-перевод. Если на него купили криптовалюту, запишите это как покупку.
               </p>
               <UButton variant="primary" size="sm" @click="pickType('crypto')">
-                Купил крипту
+                Купил криптовалюту
               </UButton>
             </div>
           </div>

@@ -6,7 +6,6 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
-// По пути к файлам, а не через barrel фичи: он потянул бы ленивую шторку в чанк страницы.
 import PlaceGrid from '@/features/add-crypto/ui/PlaceGrid.vue';
 import type { PlaceChoice } from '@/features/add-crypto/model/places';
 
@@ -22,8 +21,9 @@ const pendingExpenses = computed(
 
 const inboxHint = computed(() => {
   const n = pendingExpenses.value;
-  if (n === 1) return 'Списание с карты ждёт подтверждения. Если это покупка крипты, отметьте там.';
-  return `${n} ${pluralize(n, 'списание', 'списания', 'списаний')} ждут подтверждения. Если среди них есть покупка крипты, отметьте там.`;
+  if (n === 1)
+    return 'Списание с карты ждёт подтверждения. Если это покупка криптовалюты, отметьте там.';
+  return `${n} ${pluralize(n, 'списание', 'списания', 'списаний')} ждут подтверждения. Если среди них есть покупка криптовалюты, отметьте там.`;
 });
 </script>
 
@@ -46,7 +46,7 @@ const inboxHint = computed(() => {
       data-testid="portfolio-empty-existing"
       @click="emit('existingAccount')"
     >
-      У меня уже есть счёт для крипты
+      У меня уже есть счёт для криптовалюты
     </button>
 
     <RouterLink

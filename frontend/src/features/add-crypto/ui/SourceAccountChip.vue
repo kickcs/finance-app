@@ -13,6 +13,8 @@ const props = defineProps<{
   accountId: string | null;
   currency: string | null;
   disabled?: boolean;
+  /** См. `SourceAccountSheet`: выбор только среди балансов в этой валюте. */
+  onlyCurrency?: string | null;
 }>();
 
 const emit = defineEmits<{ select: [accountId: string, currency: string] }>();
@@ -31,14 +33,17 @@ const label = computed(() => {
 </script>
 
 <template>
-  <!-- Статичные классы вне cn(): tailwind-merge счёл бы text-body-sm цветом и выбросил. -->
   <button
     type="button"
     :disabled="disabled"
     :aria-label="label ? `Счёт ${label}, сменить` : 'Выбрать счёт'"
     aria-haspopup="dialog"
-    class="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full py-1 pl-2.5 pr-2 text-body-sm font-semibold text-text-primary-light transition-opacity disabled:opacity-60 dark:text-text-primary-dark"
-    :class="cn(raised)"
+    :class="
+      cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full py-1 pl-2.5 pr-2 text-body-sm font-semibold text-text-primary-light transition-opacity disabled:opacity-60 dark:text-text-primary-dark',
+        raised,
+      )
+    "
     data-testid="source-chip"
     @click="open = true"
   >
@@ -49,8 +54,9 @@ const label = computed(() => {
       :style="{ backgroundColor: account.color }"
     />
     <span
-      class="min-w-0 truncate"
-      :class="!label && 'text-text-tertiary-light dark:text-text-tertiary-dark'"
+      :class="
+        cn('min-w-0 truncate', !label && 'text-text-tertiary-light dark:text-text-tertiary-dark')
+      "
     >
       {{ label ?? 'Счёт' }}
     </span>
@@ -66,6 +72,7 @@ const label = computed(() => {
     :accounts="accounts"
     :selected-account-id="accountId"
     :selected-currency="currency"
+    :only-currency="onlyCurrency"
     @select="(id: string, cur: string) => emit('select', id, cur)"
   />
 </template>

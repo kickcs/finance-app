@@ -2,7 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { UInput, UButton, UIcon, ToggleRow } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
-import { sanitizeCurrencyInput, formatCurrency } from '@/shared/lib/format/currency';
+import { sanitizeCurrencyInput, formatCurrency, isPastedInput } from '@/shared/lib/format/currency';
 import { formatCompactDate } from '@/shared/lib/format/date';
 import { PersonPicker, usePeople } from '@/entities/person';
 import { useDebts, DueDateField, DebtDirectionPill } from '@/entities/debt';
@@ -125,8 +125,10 @@ const rawFeeValue = ref('');
 const isFeeInputFocused = ref(false);
 const totalDebited = computed(() => formData.value.amount + formData.value.fee);
 
-function handleFeeInput(raw: string) {
-  const sanitized = sanitizeCurrencyInput(raw);
+function handleFeeInput(event: Event) {
+  const sanitized = sanitizeCurrencyInput((event.target as HTMLInputElement).value, undefined, {
+    pasted: isPastedInput(event),
+  });
   rawFeeValue.value = sanitized;
   const num = parseFloat(sanitized);
   updateField('fee', Number.isNaN(num) ? 0 : num);
@@ -288,7 +290,7 @@ function withSymbol(value: number) {
             aria-label="Комиссия за перевод"
             data-testid="debt-fee-input"
             class="min-w-0 flex-1 bg-transparent text-right text-sm tabular-nums text-text-primary-light outline-none dark:text-text-primary-dark"
-            @input="handleFeeInput(($event.target as HTMLInputElement).value)"
+            @input="handleFeeInput"
             @focus="isFeeInputFocused = true"
             @blur="handleFeeBlur"
           />

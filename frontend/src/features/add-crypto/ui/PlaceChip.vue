@@ -34,15 +34,19 @@ const view = computed(() =>
 </script>
 
 <template>
-  <!-- Статичные классы вне cn(): tailwind-merge счёл бы text-body-sm цветом и выбросил. -->
   <button
     v-bind="$attrs"
     type="button"
     :disabled="disabled || !view"
     :aria-label="view ? `Место ${view.name}, сменить` : 'Выбрать место'"
     aria-haspopup="dialog"
-    class="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full py-1 pr-2 text-body-sm font-semibold text-text-primary-light transition-opacity disabled:opacity-60 dark:text-text-primary-dark"
-    :class="cn(view?.monogram ? 'pl-1' : 'pl-2.5', raised)"
+    :class="
+      cn(
+        'inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full py-1 pr-2 text-body-sm font-semibold text-text-primary-light transition-opacity disabled:opacity-60 dark:text-text-primary-dark',
+        view?.monogram ? 'pl-1' : 'pl-2.5',
+        raised,
+      )
+    "
     data-testid="place-chip"
     @click="open = true"
   >
@@ -61,11 +65,13 @@ const view = computed(() =>
       />
       <span class="min-w-0 truncate">{{ view.name }}</span>
       <span
-        class="shrink-0 rounded-full px-1.5 text-caption font-semibold leading-4"
         :class="
-          view.isNew
-            ? 'bg-primary-light text-primary'
-            : 'bg-neutral-light text-text-secondary-light dark:text-text-secondary-dark'
+          cn(
+            'shrink-0 rounded-full px-1.5 text-caption font-semibold leading-4',
+            view.isNew
+              ? 'bg-primary-light text-primary'
+              : 'bg-neutral-light text-text-secondary-light dark:text-text-secondary-dark',
+          )
         "
         data-testid="place-chip-badge"
       >

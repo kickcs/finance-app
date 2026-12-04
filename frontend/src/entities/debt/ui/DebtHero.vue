@@ -48,7 +48,7 @@ function money(amount: number): string {
       <span
         :class="
           cn(
-            'text-caption-sm font-semibold uppercase tracking-wider',
+            'font-semibold uppercase tracking-wider',
             isGiven ? 'text-debt-given' : 'text-debt-received',
           )
         "

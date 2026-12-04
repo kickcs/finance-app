@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { cn } from '@/shared/lib/utils';
 import { CRYPTO_PLACES, OTHER_PLACE, PLACE_KIND_LABEL, type PlaceChoice } from '../model/places';
 import PlaceMonogram from './PlaceMonogram.vue';
 
-/** Сетка бирж и кошельков: тап — шторка «Добавить крипту» с этим местом. */
+/** Сетка бирж и кошельков: тап — шторка «Добавить криптовалюту» с этим местом. */
 const emit = defineEmits<{ select: [place: PlaceChoice] }>();
 
 const TILE =
@@ -15,7 +16,7 @@ const TILE =
       v-for="place in CRYPTO_PLACES"
       :key="place.id"
       type="button"
-      :class="[TILE, 'bg-card-light shadow-sm dark:bg-card-dark']"
+      :class="cn(TILE, 'bg-card-light shadow-sm dark:bg-card-dark')"
       :data-testid="`place-tile-${place.id}`"
       @click="emit('select', { kind: 'catalog', placeId: place.id })"
     >
@@ -37,10 +38,12 @@ const TILE =
 
     <button
       type="button"
-      :class="[
-        TILE,
-        'border-[1.5px] border-dashed border-text-tertiary-light/40 dark:border-text-tertiary-dark/40',
-      ]"
+      :class="
+        cn(
+          TILE,
+          'border-[1.5px] border-dashed border-text-tertiary-light/40 dark:border-text-tertiary-dark/40',
+        )
+      "
       data-testid="place-tile-other"
       @click="emit('select', { kind: 'other' })"
     >

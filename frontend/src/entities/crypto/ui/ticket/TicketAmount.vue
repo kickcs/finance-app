@@ -3,6 +3,7 @@ import { computed, onMounted, ref, useId, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
 import { cn } from '@/shared/lib/utils';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
+import { QUANTITY_DECIMALS } from '../../model/amounts';
 import { AMOUNT_FONT_MAX, AMOUNT_FONT_MIN, fitFontSize } from './ticketFit';
 
 /**
@@ -12,7 +13,9 @@ import { AMOUNT_FONT_MAX, AMOUNT_FONT_MIN, fitFontSize } from './ticketFit';
 const props = defineProps<{
   amount: number;
   /** Валюта суммы: от неё зависит, сколько знаков после точки принимает поле. */
-  currency: string;
+  currency?: string | null;
+  /** Количество криптовалюты: 8 знаков, даже пока она не выбрана. */
+  crypto?: boolean;
   /** Подпись для скринридера: «Списано», «Количество». */
   label: string;
   /** Единица сразу за числом: «UZS», «$». */
@@ -25,7 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:amount': [value: number] }>();
 
 defineSlots<{
-  /** Справа, прижато к краю: чип монеты. */
+  /** Справа, прижато к краю: чип криптовалюты. */
   suffix?(): unknown;
 }>();
 
@@ -34,6 +37,7 @@ const inputId = useId();
 const { inputRef, rawValue, displayAmount, isFocused, onInput } = useAmountInput({
   amount: () => props.amount,
   currency: () => props.currency,
+  decimals: () => (props.crypto ? QUANTITY_DECIMALS : undefined),
   autofocus: () => props.autofocus && !props.readonly,
   onChange: (value) => emit('update:amount', value),
 });
@@ -52,9 +56,8 @@ const overflows = ref(false);
 /** Пиксели запаса: `offsetWidth` округляет, а дробная ширина не должна переносить строку. */
 const SAFETY_PX = 2;
 
-// Ширину числа меряет невидимая копия на максимальном кегле с теми же классами — шрифт, трекинг
-// и табличные цифры совпадают сами. `offsetWidth`, а не `getBoundingClientRect`: тот видит scale
-// анимаций перехода.
+// Ширину числа меряет невидимая копия на максимальном кегле с теми же классами. `offsetWidth`,
+// а не `getBoundingClientRect`: тот видит scale анимаций перехода.
 function fit() {
   const row = rowRef.value;
   const mirror = mirrorRef.value;

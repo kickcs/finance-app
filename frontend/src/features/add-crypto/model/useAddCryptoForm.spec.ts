@@ -240,7 +240,7 @@ describe('useAddCryptoForm', () => {
     ]);
     expect(toastSpy).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Крипта добавлена',
+        title: 'Криптовалюта добавлена',
         description: 'Счёт «Binance» создан, уведомление закрыто',
         variant: 'success',
       }),
@@ -290,15 +290,23 @@ describe('useAddCryptoForm', () => {
     fillTransfer(form);
     await vi.waitFor(() => expect(form.linkCandidates.value).toHaveLength(1));
     form.link(form.linkCandidates.value[0]);
+    expect(form.locked.value).toBe(false);
 
     await expect(form.submit()).resolves.toBe(false);
     expect(toastSpy).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'Перевод записан', variant: 'warning' }),
+      expect.objectContaining({
+        title: 'Перевод записан',
+        description: 'Но уведомление не закрылось. Нажмите «Добавить» ещё раз',
+        variant: 'warning',
+      }),
     );
     // Откат оптимистичного удаления вернул уведомление, связь цела.
     expect(form.linkedImport.value?.id).toBe('imp-1');
+    // Перевод уже записан: правки повтор бы не забрал, поэтому форма заморожена.
+    expect(form.locked.value).toBe(true);
 
     await expect(form.submit()).resolves.toBe(true);
+    expect(form.locked.value).toBe(false);
     expect(calls.createdAccounts).toHaveLength(1);
     expect(calls.transfers).toHaveLength(1);
     expect(calls.confirms.map((c) => c.body.transactionId)).toEqual(['tx-1', 'tx-1']);
@@ -320,7 +328,7 @@ describe('useAddCryptoForm', () => {
     expect(calls.createdAccounts[0]).toMatchObject({ name: 'Ledger', color: OTHER_PLACE_COLOR });
   });
 
-  it('тот же счёт и та же монета не сохраняются', async () => {
+  it('тот же счёт и та же криптовалюта не сохраняются', async () => {
     const wallet = accountResponse('acc-w', 'Кошелёк', [balanceResponse('acc-w', 'CG:TETHER', 50)]);
     serve({ accounts: [wallet] });
     const form = await mountForm();
@@ -330,7 +338,10 @@ describe('useAddCryptoForm', () => {
     form.coin.value = usdt;
     form.received.value = 10;
 
-    expect(form.seam.value).toMatchObject({ state: 'error', main: 'Тот же счёт и та же монета' });
+    expect(form.seam.value).toMatchObject({
+      state: 'error',
+      main: 'Тот же счёт и та же криптовалюта',
+    });
     expect(form.canSubmit.value).toBe(false);
   });
 

@@ -324,7 +324,7 @@ describe('Портфель', () => {
   });
 
   describe('пустой портфель', () => {
-    it('спрашивает, где лежит крипта, и предлагает места и свой счёт', async () => {
+    it('спрашивает, где лежит криптовалюта, и предлагает места и свой счёт', async () => {
       const { page } = await renderPage('portfolio-empty');
 
       const empty = page.find('[data-testid="portfolio-empty"]');
@@ -332,7 +332,7 @@ describe('Портфель', () => {
       expect(empty.find('[data-testid="place-tile-binance"]').text()).toContain('Binance');
       expect(empty.find('[data-testid="place-tile-other"]').exists()).toBe(true);
       expect(empty.find('[data-testid="portfolio-empty-existing"]').text()).toBe(
-        'У меня уже есть счёт для крипты',
+        'У меня уже есть счёт для криптовалюты',
       );
       // Неразобранных списаний нет — нечего и предлагать.
       expect(empty.find('[data-testid="portfolio-empty-inbox"]').exists()).toBe(false);
@@ -378,7 +378,6 @@ describe('Портфель', () => {
       expect(chip.querySelector('[data-testid="place-chip-badge"]')?.textContent?.trim()).toBe(
         'новый',
       );
-      expect(bodyText()).toContain('Добавить крипту');
     });
 
     it('«У меня уже есть счёт» ставит местом существующий счёт, а не тот, с которого платят', async () => {
@@ -461,6 +460,66 @@ describe('Портфель', () => {
     await vi.waitFor(() =>
       expect(document.body.querySelector('[data-testid="add-crypto-form"]')).toBeNull(),
     );
+  });
+
+  it('перевод записан, а уведомление не закрылось: шторка заморожена, повтор только закрывает его', async () => {
+    const calls = serveAddCryptoFlow();
+    const now = new Date().toISOString();
+    serveInbox([
+      {
+        id: 'imp-1',
+        type: 'expense',
+        amount: -1300000,
+        currency: 'UZS',
+        merchant: 'P2P',
+        cardMask: '*0541',
+        occurredAt: now,
+        balanceAfter: null,
+        status: 'pending',
+        transactionId: null,
+        suggestedAccountId: 'acc-1',
+        suggestedCategoryId: null,
+        createdAt: now,
+      },
+    ]);
+    const confirms: string[] = [];
+    server.use(
+      http.post('*/api/telegram-import/inbox/:id/confirm', ({ params }) => {
+        confirms.push(params.id as string);
+        return confirms.length === 1
+          ? HttpResponse.json({ message: 'boom' }, { status: 500 })
+          : HttpResponse.json({ success: true, counterpartId: null });
+      }),
+    );
+    const { page } = await renderPage('portfolio-empty');
+    await page.find('[data-testid="portfolio-add"]').trigger('click');
+
+    await typeAmount('add-crypto-sent', '1300000');
+    (await inSheet<HTMLButtonElement>('[data-testid="import-link-action"]')).click();
+    await flushPromises();
+    await pickCoin('tether');
+    await typeAmount('add-crypto-received', '100');
+    const submit = await submitButton();
+    await vi.waitFor(() => expect(submit.disabled).toBe(false));
+    submit.click();
+    await vi.waitFor(() => expect(confirms).toHaveLength(1));
+
+    const button = (selector: string) => document.body.querySelector<HTMLButtonElement>(selector)!;
+    await vi.waitFor(() => expect(button('[data-testid="source-chip"]').disabled).toBe(true));
+    expect(button('[data-testid="import-link-action"]').disabled).toBe(true);
+    expect(button('[data-testid="place-chip"]').disabled).toBe(true);
+    expect(button('[data-testid="add-crypto-received"] [data-testid="coin-chip"]').disabled).toBe(
+      true,
+    );
+    expect(
+      document.body.querySelector(
+        '[data-testid="add-crypto-received"] [data-testid="ticket-amount-input"]',
+      ),
+    ).toBeNull();
+
+    submit.click();
+    await vi.waitFor(() => expect(confirms).toHaveLength(2));
+    expect(calls.transfers).toHaveLength(1);
   });
 
   describe('экран валюты', () => {

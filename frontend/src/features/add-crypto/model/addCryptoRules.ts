@@ -1,6 +1,13 @@
 import type { AccountWithBalances } from '@/entities/account';
 import { isCreditCard } from '@/entities/account/model/creditCard';
-import { formatCoinQuantity, rateLine, type RateDeviation } from '@/entities/crypto';
+import {
+  formatCoinQuantity,
+  formatUsdEstimate,
+  rateLine,
+  type RateDeviation,
+  type RateSide,
+  type SeamView,
+} from '@/entities/crypto';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import {
   formatCurrency,
@@ -8,7 +15,6 @@ import {
   isFiatCurrencyCode,
   roundAmount,
 } from '@/shared/lib/format/currency';
-import { getCachedNumberFormat } from '@/shared/lib/format/intlCache';
 import { toLocalISODate } from '@/shared/lib/date';
 
 /** Предел DTO бэкенда: больше суммы он не примет. */
@@ -16,34 +22,40 @@ export const MAX_AMOUNT = 1e12;
 /** Уведомление банка приходит не день в день с переводом, но и не через неделю. */
 export const LINK_WINDOW_DAYS = 3;
 
-/** Содержимое разреза билета: целиком передаётся в `RateSeam`. */
-export interface SeamView {
-  main: string;
-  deviation: RateDeviation | null;
-  state: 'rate' | 'idle' | 'error';
-}
-
+/** Итог проверки билета: что показать в разрезе и можно ли записать. */
 export interface AddCryptoCheck {
   seam: SeamView;
   canSubmit: boolean;
 }
 
-interface CoinRef {
+export interface CoinRef {
   code: string;
   symbol: string;
 }
 
-const idle = (main: string): AddCryptoCheck => ({
+/** Подсказка в разрезе: записать ещё нечего. */
+export const idleCheck = (main: string): AddCryptoCheck => ({
   seam: { main, deviation: null, state: 'idle' },
   canSubmit: false,
 });
-const error = (main: string): AddCryptoCheck => ({
+
+export const errorCheck = (main: string): AddCryptoCheck => ({
   seam: { main, deviation: null, state: 'error' },
   canSubmit: false,
 });
+
 export const TOO_BIG = 'Больше 1 трлн не записать';
 
-const isTooBig = (...amounts: number[]) => amounts.some((amount) => amount > MAX_AMOUNT);
+export const isTooBig = (...amounts: number[]) => amounts.some((amount) => amount > MAX_AMOUNT);
+
+/** Курс в разрезе; без цен курса нет, но записать всё равно можно. */
+export function rateCheck(gave: RateSide, got: RateSide): AddCryptoCheck {
+  const line = rateLine(gave, got);
+  return {
+    seam: line ? { ...line, state: 'rate' } : { main: '', deviation: null, state: 'idle' },
+    canSubmit: true,
+  };
+}
 
 /**
  * Сколько можно списать: у кредитки — лимит плюс баланс (минус на ней — уже долг банку). `null` —
@@ -93,15 +105,15 @@ export interface TransferCheckInput {
 /** Перевод со счёта: проверки в порядке важности, первая сработавшая занимает разрез. */
 export function checkTransfer(input: TransferCheckInput): AddCryptoCheck {
   const { sent, received, coin } = input;
-  if (isTooBig(sent, received)) return error(TOO_BIG);
-  if (!(sent > 0 && received > 0)) return idle('Впишите, сколько ушло и пришло');
-  if (!coin) return idle('Выберите монету');
+  if (isTooBig(sent, received)) return errorCheck(TOO_BIG);
+  if (!(sent > 0 && received > 0)) return idleCheck('Впишите, сколько ушло и пришло');
+  if (!coin) return idleCheck('Выберите криптовалюту');
 
   const sameCurrency = input.sentCurrency === coin.code;
-  if (input.sameAccount && sameCurrency) return error('Тот же счёт и та же монета');
+  if (input.sameAccount && sameCurrency) return errorCheck('Тот же счёт и та же криптовалюта');
 
   if (!input.linked && input.spendable !== null && sent > input.spendable) {
-    return error(
+    return errorCheck(
       input.spendable > 0
         ? `На «${input.sourceName}» только ${formatCurrency(input.spendable, input.sentCurrency)}`
         : `На «${input.sourceName}» нет ${getCurrencyLabel(input.sentCurrency)}`,
@@ -111,7 +123,7 @@ export function checkTransfer(input: TransferCheckInput): AddCryptoCheck {
   // Та же монета с двух сторон: разница — комиссия сети, а курса нет.
   if (sameCurrency) {
     const fee = roundAmount(sent - received, coin.code);
-    if (fee < 0) return error('Пришло больше, чем ушло');
+    if (fee < 0) return errorCheck('Пришло больше, чем ушло');
     return {
       seam: {
         main:
@@ -125,16 +137,10 @@ export function checkTransfer(input: TransferCheckInput): AddCryptoCheck {
     };
   }
 
-  const line = rateLine(
+  return rateCheck(
     { currency: input.sentCurrency, amount: sent, usdPrice: input.sentUsdPrice },
     { currency: coin.code, amount: received, usdPrice: input.coinUsdPrice },
   );
-  return {
-    seam: line
-      ? { main: line.main, deviation: line.deviation, state: 'rate' }
-      : { main: '', deviation: null, state: 'idle' },
-    canSubmit: true,
-  };
 }
 
 const AVERAGE_PRICE: RateDeviation = {
@@ -151,8 +157,8 @@ export function checkOpening(input: {
   coinUsdPrice: number | null;
 }): AddCryptoCheck {
   const { paidUsd, received, coin } = input;
-  if (isTooBig(paidUsd, received)) return error(TOO_BIG);
-  if (received > 0 && !coin) return idle('Выберите монету');
+  if (isTooBig(paidUsd, received)) return errorCheck(TOO_BIG);
+  if (received > 0 && !coin) return idleCheck('Выберите криптовалюту');
   const canSubmit = received > 0 && !!coin;
   if (canSubmit && paidUsd > 0) {
     const line = rateLine(
@@ -162,7 +168,7 @@ export function checkOpening(input: {
     if (line)
       return { seam: { main: line.main, deviation: AVERAGE_PRICE, state: 'rate' }, canSubmit };
   }
-  return { ...idle('Без суммы оценим по сегодняшнему курсу'), canSubmit };
+  return { ...idleCheck('Без суммы оценим по сегодняшнему курсу'), canSubmit };
 }
 
 /** Когда произошло списание: у уведомления без разобранной даты — когда оно пришло. */
@@ -198,22 +204,6 @@ export function findLinkCandidates(
           LINK_WINDOW_DAYS,
     )
     .sort((a, b) => Date.parse(importMoment(b)) - Date.parse(importMoment(a)));
-}
-
-const USD_WHOLE = { style: 'currency', currency: 'USD', maximumFractionDigits: 0 } as const;
-const USD_CENTS = { style: 'currency', currency: 'USD', minimumFractionDigits: 2 } as const;
-const USD_COMPACT = {
-  style: 'currency',
-  currency: 'USD',
-  notation: 'compact',
-  maximumSignificantDigits: 3,
-} as const;
-
-/** Оценка в USD (ADR 0003): от тысячи без центов, от миллиона компактно. */
-export function formatUsdEstimate(value: number): string {
-  if (value > 0 && value < 0.01) return 'меньше $0.01';
-  const options = value >= 1e6 ? USD_COMPACT : value >= 1000 ? USD_WHOLE : USD_CENTS;
-  return getCachedNumberFormat('en-US', options).format(value);
 }
 
 /** Строка под количеством: «≈ $10,373 по сегодняшнему курсу». `null` — оценить нечем. */

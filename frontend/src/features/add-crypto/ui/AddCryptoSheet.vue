@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UButton } from '@/shared/ui/button';
 import { UTabs } from '@/shared/ui/tabs';
 import { DatePickerField } from '@/shared/ui/date-picker';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
+import { cn } from '@/shared/lib/utils';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import { formatCompactDate } from '@/shared/lib/format/date';
 import type { CryptoCatalogCoin, CryptoCurrency } from '@/entities/crypto';
@@ -17,19 +18,20 @@ import type { PlaceChoice } from '../model/places';
 import CryptoReceivedLeg from './CryptoReceivedLeg.vue';
 import SourceAccountChip from './SourceAccountChip.vue';
 import ImportLinkPlate from './ImportLinkPlate.vue';
+import PlaceNameField from './PlaceNameField.vue';
 
 /**
- * «Добавить крипту»: билет «ушло → пришло» на место хранения. Перевод со счёта или «Уже было» —
- * начальная позиция. Место можно передать заранее: тап по бирже в пустом портфеле.
+ * «Добавить криптовалюту»: билет «ушло → пришло» на место хранения. Перевод со счёта или «Уже
+ * было» — начальная позиция. Место можно передать заранее: тап по бирже в пустом портфеле.
  */
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
     /** Место, с которым открыть шторку. */
     place?: PlaceChoice | null;
-    /** «У меня уже есть счёт для крипты»: местом встаёт один из существующих счетов. */
+    /** «У меня уже есть счёт для криптовалюты»: местом встаёт один из существующих счетов. */
     existingAccount?: boolean;
-    /** Монеты, которые выбирают без поиска: позиции портфеля. */
+    /** Выбираются без поиска: позиции портфеля. */
     suggestedCurrencies?: CryptoCurrency[];
   }>(),
   { place: null, existingAccount: false, suggestedCurrencies: () => [] },
@@ -64,6 +66,7 @@ const {
   linkedImport,
   linkedDate,
   isSubmitting,
+  locked,
   accounts,
   currencies,
   linkCandidates,
@@ -93,8 +96,6 @@ const coinSuggestions = computed<CryptoCatalogCoin[]>(() => {
 const overlayRef = ref<{ contentEl?: HTMLElement | null } | null>(null);
 const datePortalTarget = computed<HTMLElement | null>(() => overlayRef.value?.contentEl ?? null);
 
-const nameInputId = useId();
-
 watch(
   open,
   (isOpen) => {
@@ -115,7 +116,7 @@ const ROW_LABEL =
 </script>
 
 <template>
-  <UOverlay ref="overlayRef" v-model="open" title="Добавить крипту" fill>
+  <UOverlay ref="overlayRef" v-model="open" title="Криптовалюта" fill>
     <template #action>
       <UButton
         type="button"
@@ -134,6 +135,7 @@ const ROW_LABEL =
       <UTabs
         :model-value="mode"
         :items="MODES"
+        :disabled="locked"
         data-testid="add-crypto-mode"
         @update:model-value="mode = $event as AddCryptoMode"
       />
@@ -146,6 +148,7 @@ const ROW_LABEL =
               :accounts="accounts"
               :account-id="sourceAccountId"
               :currency="sourceCurrency"
+              :disabled="locked"
               @select="form.selectSource"
             />
           </div>
@@ -162,7 +165,7 @@ const ROW_LABEL =
               :currency="sourceCurrency"
               :unit="getCurrencySymbol(sourceCurrency)"
               label="Списано"
-              :readonly="!!linkedImport"
+              :readonly="!!linkedImport || locked"
             />
           </div>
           <div v-else data-testid="add-crypto-paid">
@@ -178,6 +181,7 @@ const ROW_LABEL =
             v-if="isTransfer"
             :linked="linkedImport"
             :candidates="linkCandidates"
+            :disabled="locked"
             @link="form.link"
             @unlink="form.unlink"
           />
@@ -197,23 +201,17 @@ const ROW_LABEL =
             :other-name="otherName"
             :suggestions="coinSuggestions"
             :estimate="usdEstimate"
+            :disabled="locked"
           />
         </template>
       </TransferTicket>
 
-      <div v-if="selectedPlace?.kind === 'other'" :class="ROW">
-        <label :for="nameInputId" :class="ROW_LABEL">Название места</label>
-        <input
-          :id="nameInputId"
-          v-model="otherName"
-          type="text"
-          autocomplete="off"
-          maxlength="40"
-          placeholder="Например, Ledger"
-          class="min-w-0 flex-1 bg-transparent text-right text-body-sm font-semibold text-text-primary-light outline-none placeholder:font-medium placeholder:text-text-tertiary-light dark:text-text-primary-dark dark:placeholder:text-text-tertiary-dark"
-          data-testid="add-crypto-place-name"
-        />
-      </div>
+      <PlaceNameField
+        v-if="selectedPlace?.kind === 'other'"
+        v-model="otherName"
+        :disabled="locked"
+        :class="cn(ROW, 'text-body-sm font-semibold')"
+      />
 
       <div :class="ROW">
         <span :class="ROW_LABEL">{{ isTransfer ? 'Дата' : 'Дата покупки' }}</span>

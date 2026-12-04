@@ -5,9 +5,13 @@ import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { UButton, UIcon, UCard, EmptyState, USpinner } from '@/shared/ui';
 import { formatCurrency, getCurrencyLabel } from '@/shared/lib/format/currency';
 import { CurrencyAmount } from '@/shared/ui/amount';
-import { useAccounts, getAccountTypeLabel } from '@/entities/account';
+import {
+  useAccounts,
+  getAccountTypeLabel,
+  accountDayTotal,
+  dayTotalCurrency,
+} from '@/entities/account';
 import CreditCardSummary from './CreditCardSummary.vue';
-import { DEBT_CATEGORY_IDS } from '@/entities/category';
 import {
   TransactionItem,
   TransactionGroupSkeleton,
@@ -35,6 +39,7 @@ const { accounts, isLoading: isLoadingAccounts } = useAccounts(() => props.userI
 const account = computed(() => {
   return accounts.value.find((a) => a.id === props.accountId) ?? null;
 });
+const dayCurrency = computed(() => dayTotalCurrency(account.value?.balances, currency.value));
 
 // Account transactions with infinite scroll
 const {
@@ -63,19 +68,7 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
     if (timeA !== timeB) return timeB - timeA;
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   },
-  computeTotal: (txs) => {
-    const currentAccountId = props.accountId;
-    return txs.reduce((sum, tx) => {
-      if (DEBT_CATEGORY_IDS.has(tx.category_id)) return sum;
-      if (tx.type === 'transfer') {
-        if (tx.to_account_id === currentAccountId) {
-          return sum + (tx.to_amount ?? 0);
-        }
-        return sum - tx.amount;
-      }
-      return sum + (tx.type === 'income' ? tx.amount : -tx.amount);
-    }, 0);
-  },
+  computeTotal: (txs) => accountDayTotal(txs, props.accountId, dayCurrency.value),
 });
 </script>
 
@@ -230,6 +223,7 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
                 {{ group.date }}
               </span>
               <span
+                v-if="group.total !== null"
                 class="text-xs font-medium"
                 :class="
                   group.total >= 0
@@ -237,7 +231,7 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
                     : 'text-text-secondary-light dark:text-text-secondary-dark'
                 "
               >
-                {{ group.total >= 0 ? '+' : '' }}{{ formatCurrency(group.total, currency) }}
+                {{ group.total >= 0 ? '+' : '' }}{{ formatCurrency(group.total, dayCurrency) }}
               </span>
             </div>
 

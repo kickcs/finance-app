@@ -9,10 +9,10 @@ import TransferTicket from '@/entities/crypto/ui/ticket/TransferTicket.vue';
 import TicketAmount from '@/entities/crypto/ui/ticket/TicketAmount.vue';
 import RateSeam from '@/entities/crypto/ui/ticket/RateSeam.vue';
 import { TICKET_LEG_LABEL } from '@/entities/crypto/ui/ticket/ticketBackdrop';
-import { useExchangeForm } from '../model/useExchangeForm';
+import { useConversionForm } from '../model/useConversionForm';
 import QuickShareButtons from './QuickShareButtons.vue';
 
-/** Обмен монет внутри места: билет «отдал → получил» на одном счёте. */
+/** Конвертация внутри места: билет «отдал → получил» на одном счёте. */
 const props = defineProps<{
   modelValue: boolean;
   account: AccountWithBalances;
@@ -26,7 +26,7 @@ const open = computed({
 });
 
 const { userId } = useCurrentUser();
-const form = useExchangeForm(userId, () => props.account);
+const form = useConversionForm(userId, () => props.account);
 const {
   sent,
   received,
@@ -43,9 +43,6 @@ const {
   usdEstimate,
 } = form;
 
-/** Поле количества до выбора монеты всё равно принимает 8 знаков, как у любой монеты. */
-const ANY_COIN = 'CG:';
-
 watch(
   open,
   (isOpen) => {
@@ -61,7 +58,7 @@ async function handleSubmit() {
 </script>
 
 <template>
-  <UOverlay v-model="open" title="Обмен" fill>
+  <UOverlay v-model="open" title="Конвертация" fill>
     <template #action>
       <UButton
         type="button"
@@ -69,10 +66,10 @@ async function handleSubmit() {
         size="sm"
         :loading="isSubmitting"
         :disabled="!canSubmit"
-        data-testid="exchange-submit"
+        data-testid="conversion-submit"
         @click="handleSubmit"
       >
-        Обменять
+        Конвертировать
       </UButton>
     </template>
 
@@ -82,13 +79,14 @@ async function handleSubmit() {
           Отдал
           <span
             class="ml-auto whitespace-nowrap tabular-nums text-text-tertiary-light dark:text-text-tertiary-dark"
-            data-testid="exchange-available"
+            :title="availableLine?.title"
+            data-testid="conversion-available"
           >
-            {{ availableLine }}
+            {{ availableLine?.text }}
           </span>
         </div>
-        <div data-testid="exchange-sent">
-          <TicketAmount v-model:amount="sent" :currency="gaveCode ?? ANY_COIN" label="Отдал">
+        <div data-testid="conversion-sent">
+          <TicketAmount v-model:amount="sent" :currency="gaveCode" crypto label="Отдал">
             <template #suffix>
               <CryptoCoinChip
                 :model-value="gaveCoin"
@@ -110,12 +108,8 @@ async function handleSubmit() {
 
       <template #bottom>
         <div :class="TICKET_LEG_LABEL">Получил</div>
-        <div data-testid="exchange-received">
-          <TicketAmount
-            v-model:amount="received"
-            :currency="gotCoin?.code ?? ANY_COIN"
-            label="Получил"
-          >
+        <div data-testid="conversion-received">
+          <TicketAmount v-model:amount="received" :currency="gotCoin?.code" crypto label="Получил">
             <template #suffix>
               <CryptoCoinChip
                 :model-value="gotCoin"
@@ -129,7 +123,7 @@ async function handleSubmit() {
         </div>
         <p
           class="mt-0.5 min-h-4 text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
-          data-testid="exchange-estimate"
+          data-testid="conversion-estimate"
         >
           {{ usdEstimate }}
         </p>

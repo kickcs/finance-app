@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
 import { cn } from '@/shared/lib/utils';
-import type { RateDeviation } from '../../model/amounts';
+import type { SeamView } from '../../model/amounts';
 import { useTicketRaisedClass } from './ticketBackdrop';
 import { pickSeamFit, type SeamFit } from './ticketFit';
 
@@ -10,14 +10,7 @@ import { pickSeamFit, type SeamFit } from './ticketFit';
  * Содержимое разреза билета: курс пилюлей и отклонение от рынка отдельной плашкой. В состояниях
  * `idle` (подсказка) и `error` — одна пилюля с текстом, плашки нет.
  */
-const props = withDefaults(
-  defineProps<{
-    main: string;
-    deviation?: RateDeviation | null;
-    state?: 'rate' | 'idle' | 'error';
-  }>(),
-  { deviation: null, state: 'rate' },
-);
+const props = defineProps<SeamView>();
 
 const raised = useTicketRaisedClass();
 

@@ -274,7 +274,7 @@ function debtMeta(debt: SharedDebts['debts'][number]): string {
                   <p
                     :class="
                       cn(
-                        'ml-auto shrink-0 text-body font-bold tabular-nums',
+                        'ml-auto shrink-0 font-bold tabular-nums',
                         debt.direction === 'given' ? 'text-debt-given' : 'text-debt-received',
                       )
                     "

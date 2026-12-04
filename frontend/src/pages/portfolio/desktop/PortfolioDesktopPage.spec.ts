@@ -63,7 +63,7 @@ describe('десктопный Портфель', () => {
     expect(w.find('[data-testid="portfolio-closed-solana"]').exists()).toBe(true);
   });
 
-  it('кнопка в шапке открывает шторку «Добавить крипту»', async () => {
+  it('кнопка в шапке открывает шторку «Добавить криптовалюту»', async () => {
     const w = await renderPage(portfolioFixture, 'portfolio-summary');
 
     await w.find('[data-testid="portfolio-add"]').trigger('click');

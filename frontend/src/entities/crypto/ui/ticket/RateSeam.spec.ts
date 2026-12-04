@@ -12,7 +12,7 @@ const warning: RateDeviation = {
 };
 
 function mountSeam(props: Record<string, unknown>) {
-  return mount(RateSeam, { props: { main: MAIN, ...props } });
+  return mount(RateSeam, { props: { main: MAIN, deviation: null, state: 'rate', ...props } });
 }
 
 type Wrapper = ReturnType<typeof mountSeam>;
