@@ -1,6 +1,7 @@
 // Шторку страницы грузят лениво, по пути к .vue: этот barrel тянет все компоненты сразу.
 export { default as AddCryptoSheet } from './ui/AddCryptoSheet.vue';
 export { default as PlaceChip } from './ui/PlaceChip.vue';
+export { default as CryptoReceivedLeg } from './ui/CryptoReceivedLeg.vue';
 export { default as PlaceSheet } from './ui/PlaceSheet.vue';
 export { default as PlaceGrid } from './ui/PlaceGrid.vue';
 export { default as PlaceMonogram } from './ui/PlaceMonogram.vue';

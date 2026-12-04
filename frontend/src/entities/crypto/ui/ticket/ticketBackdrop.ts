@@ -17,6 +17,10 @@ export const TICKET_SURFACE: Readonly<Record<TicketBackdrop, { body: string; hol
   },
 };
 
+/** Подпись ноги билета с чипом счёта или места: «Ушло с …», «Пришло на …». */
+export const TICKET_LEG_LABEL =
+  'flex min-h-7 items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark';
+
 /** Пилюли и чипы внутри билета должны отличаться от его фона, а фон зависит от подложки. */
 const RAISED: Readonly<Record<TicketBackdrop, string>> = {
   page: 'bg-surface-light dark:bg-surface-dark',

@@ -8,13 +8,13 @@ import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import { formatCompactDate } from '@/shared/lib/format/date';
 import type { CryptoCatalogCoin, CryptoCurrency } from '@/entities/crypto';
-import CryptoCoinChip from '@/entities/crypto/ui/CryptoCoinChip.vue';
 import TransferTicket from '@/entities/crypto/ui/ticket/TransferTicket.vue';
 import TicketAmount from '@/entities/crypto/ui/ticket/TicketAmount.vue';
 import RateSeam from '@/entities/crypto/ui/ticket/RateSeam.vue';
+import { TICKET_LEG_LABEL } from '@/entities/crypto/ui/ticket/ticketBackdrop';
 import { useAddCryptoForm, type AddCryptoMode } from '../model/useAddCryptoForm';
 import type { PlaceChoice } from '../model/places';
-import PlaceChip from './PlaceChip.vue';
+import CryptoReceivedLeg from './CryptoReceivedLeg.vue';
 import SourceAccountChip from './SourceAccountChip.vue';
 import ImportLinkPlate from './ImportLinkPlate.vue';
 
@@ -89,9 +89,6 @@ const coinSuggestions = computed<CryptoCatalogCoin[]>(() => {
   });
 });
 
-/** Поле количества до выбора монеты всё равно принимает 8 знаков, как у любой монеты. */
-const ANY_COIN = 'CG:';
-
 // Календарь портируется внутрь шторки: из портала на body тап читается как клик снаружи.
 const overlayRef = ref<{ contentEl?: HTMLElement | null } | null>(null);
 const datePortalTarget = computed<HTMLElement | null>(() => overlayRef.value?.contentEl ?? null);
@@ -111,8 +108,6 @@ async function handleSubmit() {
   if (await form.submit()) open.value = false;
 }
 
-const LEG_LABEL =
-  'flex min-h-7 items-center gap-1.5 text-xs text-text-secondary-light dark:text-text-secondary-dark';
 const ROW =
   'flex min-h-11 items-center justify-between gap-2 rounded-2xl bg-background-light px-3.5 dark:bg-background-dark';
 const ROW_LABEL =
@@ -145,7 +140,7 @@ const ROW_LABEL =
 
       <TransferTicket backdrop="sheet">
         <template #top>
-          <div v-if="isTransfer" :class="LEG_LABEL">
+          <div v-if="isTransfer" :class="TICKET_LEG_LABEL">
             Ушло с
             <SourceAccountChip
               :accounts="accounts"
@@ -154,7 +149,7 @@ const ROW_LABEL =
               @select="form.selectSource"
             />
           </div>
-          <div v-else :class="LEG_LABEL">
+          <div v-else :class="TICKET_LEG_LABEL">
             Заплатил когда-то
             <span class="ml-auto text-text-tertiary-light dark:text-text-tertiary-dark">
               необязательно
@@ -193,27 +188,16 @@ const ROW_LABEL =
         </template>
 
         <template #bottom>
-          <div :class="LEG_LABEL">
-            {{ isTransfer ? 'Пришло на' : 'Лежит на' }}
-            <PlaceChip v-model="selectedPlace" :accounts="accounts" :other-name="otherName" />
-          </div>
-          <div data-testid="add-crypto-received">
-            <TicketAmount
-              v-model:amount="received"
-              :currency="coin?.code ?? ANY_COIN"
-              label="Количество"
-            >
-              <template #suffix>
-                <CryptoCoinChip v-model="coin" :suggestions="coinSuggestions" />
-              </template>
-            </TicketAmount>
-          </div>
-          <p
-            class="mt-0.5 min-h-4 text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
-            data-testid="add-crypto-estimate"
-          >
-            {{ usdEstimate }}
-          </p>
+          <CryptoReceivedLeg
+            v-model:place="selectedPlace"
+            v-model:coin="coin"
+            v-model:received="received"
+            :label="isTransfer ? 'Пришло на' : 'Лежит на'"
+            :accounts="accounts"
+            :other-name="otherName"
+            :suggestions="coinSuggestions"
+            :estimate="usdEstimate"
+          />
         </template>
       </TransferTicket>
 

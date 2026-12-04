@@ -8,6 +8,8 @@ describe('reviewRows', () => {
       category: true,
       transferPanel: false,
       split: true,
+      date: true,
+      cryptoTicket: false,
     });
   });
 
@@ -17,6 +19,8 @@ describe('reviewRows', () => {
       category: true,
       transferPanel: false,
       split: false,
+      date: true,
+      cryptoTicket: false,
     });
   });
 
@@ -26,6 +30,8 @@ describe('reviewRows', () => {
       category: false,
       transferPanel: true,
       split: false,
+      date: true,
+      cryptoTicket: false,
     });
   });
 
@@ -35,6 +41,8 @@ describe('reviewRows', () => {
       category: false,
       transferPanel: false,
       split: false,
+      date: true,
+      cryptoTicket: false,
     });
   });
 
@@ -44,6 +52,19 @@ describe('reviewRows', () => {
       category: false,
       transferPanel: false,
       split: false,
+      date: true,
+      cryptoTicket: false,
+    });
+  });
+
+  it('crypto → только билет: без счёта, категории, даты и split', () => {
+    expect(reviewRows('crypto')).toEqual({
+      account: false,
+      category: false,
+      transferPanel: false,
+      split: false,
+      date: false,
+      cryptoTicket: true,
     });
   });
 });

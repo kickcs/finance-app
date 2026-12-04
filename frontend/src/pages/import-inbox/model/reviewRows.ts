@@ -1,5 +1,11 @@
 import type { TransactionFormData } from '@/features/add-transaction';
 
+/**
+ * Тип операции на экране подтверждения. «Покупка крипты» — не тип транзакции, а режим страницы:
+ * записывается она обычным переводом на счёт места.
+ */
+export type ReviewType = 'expense' | 'income' | 'transfer' | 'crypto';
+
 export interface ReviewRowsVisibility {
   /** Строка «Счёт» (расход/доход; у перевода счета внутри TransferPanel). */
   account: boolean;
@@ -9,6 +15,10 @@ export interface ReviewRowsVisibility {
   transferPanel: boolean;
   /** Чип «Разделить» — только для расхода и только если операция не помечена как долг. */
   split: boolean;
+  /** Строка «Дата»: у покупки крипты дата — момент списания из уведомления. */
+  date: boolean;
+  /** Билет «ушло → пришло» вместо хиро-суммы и формы. */
+  cryptoTicket: boolean;
 }
 
 /**
@@ -18,14 +28,17 @@ export interface ReviewRowsVisibility {
  * недоступно (сумма целиком уходит в долг).
  */
 export function reviewRows(
-  type: TransactionFormData['type'],
+  type: TransactionFormData['type'] | 'crypto',
   debtAssigned = false,
 ): ReviewRowsVisibility {
+  const crypto = type === 'crypto';
   const transfer = type === 'transfer';
   return {
-    account: !transfer,
-    category: !transfer && !debtAssigned,
+    account: !transfer && !crypto,
+    category: !transfer && !crypto && !debtAssigned,
     transferPanel: transfer,
     split: type === 'expense' && !debtAssigned,
+    date: !crypto,
+    cryptoTicket: crypto,
   };
 }
