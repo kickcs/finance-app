@@ -1,0 +1,177 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue';
+import { UOverlay } from '@/shared/ui/overlay';
+import { UInput } from '@/shared/ui/input';
+import { UIcon } from '@/shared/ui/icon';
+import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
+import { useCryptoCatalogSearch } from '../api/useCryptoCatalogSearch';
+import { useAddCryptoCurrency } from '../api/useCryptoCurrencies';
+import type { CryptoCatalogCoin } from '../model/types';
+import CryptoIcon from './CryptoIcon.vue';
+
+/**
+ * Выбор монеты для `CryptoCoinChip`: сначала переданные монеты, поиском — весь каталог. Монета из
+ * каталога сначала встаёт в справочник, иначе у неё не будет курса.
+ */
+const props = defineProps<{
+  open: boolean;
+  selectedCode: string | null;
+  suggestions: CryptoCatalogCoin[];
+  title?: string;
+}>();
+
+const emit = defineEmits<{
+  'update:open': [value: boolean];
+  select: [coin: CryptoCatalogCoin];
+}>();
+
+/** Каталог ищется с двух символов — так же, как `useCryptoCatalogSearch`. */
+const MIN_CATALOG_QUERY = 2;
+
+const query = ref('');
+const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
+const isDesktop = useIsDesktop();
+
+const { results, isSearching, error } = useCryptoCatalogSearch(query);
+const { mutateAsync: addCurrency, isPending: isAdding } = useAddCryptoCurrency();
+const addFailed = ref(false);
+
+const normalized = computed(() => query.value.trim().toLowerCase());
+const searchesCatalog = computed(() => normalized.value.length >= MIN_CATALOG_QUERY);
+
+const localCoins = computed(() => {
+  const q = normalized.value;
+  if (!q) return props.suggestions;
+  return props.suggestions.filter(
+    (coin) => coin.symbol.toLowerCase().includes(q) || coin.name.toLowerCase().includes(q),
+  );
+});
+
+const catalogCoins = computed(() => {
+  if (!searchesCatalog.value) return [];
+  const known = new Set(props.suggestions.map((coin) => coin.code));
+  return results.value.filter((coin) => !known.has(coin.code));
+});
+
+// Автофокус только на компьютере: на телефоне клавиатура съела бы полшторки, а монету чаще
+// выбирают из списка пальцем.
+watch(
+  () => props.open,
+  async (open) => {
+    if (!open) return;
+    query.value = '';
+    addFailed.value = false;
+    await nextTick();
+    if (props.open && isDesktop.value) searchInputRef.value?.focus();
+  },
+  { immediate: true },
+);
+
+function select(coin: CryptoCatalogCoin) {
+  emit('select', coin);
+  emit('update:open', false);
+}
+
+async function pickFromCatalog(coin: CryptoCatalogCoin) {
+  if (isAdding.value) return;
+  addFailed.value = false;
+  try {
+    select(await addCurrency(coin.id));
+  } catch {
+    addFailed.value = true;
+  }
+}
+
+const ROW =
+  'flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left transition-colors hover:bg-surface-light disabled:opacity-60 dark:hover:bg-surface-dark';
+const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark';
+</script>
+
+<template>
+  <UOverlay
+    :model-value="open"
+    :title="title ?? 'Монета'"
+    desktop="dialog"
+    fill
+    @update:model-value="emit('update:open', $event)"
+  >
+    <!-- Поиск не уезжает при прокрутке списка -->
+    <div class="sticky -top-4 z-10 -mx-5 -mt-4 bg-card-light px-5 pb-3 pt-4 dark:bg-card-dark">
+      <UInput
+        ref="searchInputRef"
+        v-model="query"
+        variant="search"
+        placeholder="Тикер или название: BTC, Ethereum…"
+        data-testid="coin-sheet-search"
+      />
+    </div>
+
+    <button
+      v-for="coin in localCoins"
+      :key="coin.code"
+      type="button"
+      :class="ROW"
+      :data-testid="`coin-sheet-suggestion-${coin.id}`"
+      @click="select(coin)"
+    >
+      <CryptoIcon :src="coin.icon_url" :symbol="coin.symbol" :size="28" />
+      <span class="text-sm font-semibold text-text-primary-light dark:text-text-primary-dark">
+        {{ coin.symbol }}
+      </span>
+      <span
+        class="min-w-0 flex-1 truncate text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+      >
+        {{ coin.name }}
+      </span>
+      <UIcon
+        v-if="coin.code === selectedCode"
+        name="check"
+        size="sm"
+        class="shrink-0 text-primary"
+      />
+    </button>
+
+    <template v-if="searchesCatalog">
+      <p v-if="localCoins.length && catalogCoins.length" :class="[HINT, 'pb-1 pt-3']">Каталог</p>
+      <button
+        v-for="coin in catalogCoins"
+        :key="coin.code"
+        type="button"
+        :class="ROW"
+        :disabled="isAdding"
+        :data-testid="`coin-sheet-catalog-${coin.id}`"
+        @click="pickFromCatalog(coin)"
+      >
+        <CryptoIcon :src="coin.icon_url" :symbol="coin.symbol" :size="28" />
+        <span class="text-sm font-semibold text-text-primary-light dark:text-text-primary-dark">
+          {{ coin.symbol }}
+        </span>
+        <span
+          class="min-w-0 flex-1 truncate text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+        >
+          {{ coin.name }}
+        </span>
+      </button>
+
+      <p v-if="error || addFailed" class="px-2 pt-2 text-xs text-danger">
+        {{ addFailed ? 'Не удалось выбрать монету' : 'Каталог монет сейчас недоступен' }}
+      </p>
+      <p v-else-if="isSearching && !catalogCoins.length" :class="[HINT, 'pt-2']">
+        Ищем в каталоге…
+      </p>
+      <p
+        v-else-if="!localCoins.length && !catalogCoins.length"
+        class="py-8 text-center text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+      >
+        В каталоге ничего не нашлось
+      </p>
+    </template>
+    <p
+      v-else-if="!localCoins.length"
+      class="py-8 text-center text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
+    >
+      Найдите монету по тикеру или названию
+    </p>
+    <p v-else :class="[HINT, 'pt-3']">Остальные монеты ищутся по названию</p>
+  </UOverlay>
+</template>

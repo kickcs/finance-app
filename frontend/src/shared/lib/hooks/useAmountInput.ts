@@ -56,10 +56,18 @@ export function useAmountInput(options: {
   });
 
   function onInput(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const { inputType } = event as InputEvent;
     const sanitized = sanitizeCurrencyInput(
-      (event.target as HTMLInputElement).value,
+      input.value,
       inputDecimalsFor(toValue(options.currency)),
+      {
+        pasted: inputType === 'insertFromPaste' || inputType === 'insertFromDrop',
+      },
     );
+    // Отброшенный символ (14-я цифра, буква) иначе остался бы в скрытом поле: если санитайз не
+    // изменил rawValue, Vue value не перепишет, и стирать пришлось бы невидимое.
+    if (input.value !== sanitized) input.value = sanitized;
     rawValue.value = sanitized;
     options.onChange(parseFloat(sanitized) || 0);
   }

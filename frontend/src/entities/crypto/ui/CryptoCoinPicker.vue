@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { UInput } from '@/shared/ui/input';
-import { useCryptoCatalogSearch } from '@/entities/crypto/api/useCryptoCatalogSearch';
-import { useAddCryptoCurrency } from '@/entities/crypto/api/useCryptoCurrencies';
-import CryptoIcon from '@/entities/crypto/ui/CryptoIcon.vue';
-import type { CryptoCatalogCoin } from '@/entities/crypto/model/types';
+import { useCryptoCatalogSearch } from '../api/useCryptoCatalogSearch';
+import { useAddCryptoCurrency } from '../api/useCryptoCurrencies';
+import type { CryptoCatalogCoin } from '../model/types';
+import CryptoIcon from './CryptoIcon.vue';
 
 defineProps<{
   modelValue: CryptoCatalogCoin | null;

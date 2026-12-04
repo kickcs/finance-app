@@ -7,9 +7,9 @@ import { DatePickerField } from '@/shared/ui/date-picker';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useAccounts } from '@/entities/account/api';
 import AccountSelector from '@/entities/account/ui/AccountSelector.vue';
+import CryptoCoinPicker from '@/entities/crypto/ui/CryptoCoinPicker.vue';
 import { formatUsdPrice, type CryptoCurrency } from '@/entities/crypto';
 import { useOpeningPositionForm } from '../model/useOpeningPositionForm';
-import CryptoCoinPicker from './CryptoCoinPicker.vue';
 
 const props = withDefaults(
   defineProps<{ modelValue: boolean; suggestedCurrencies?: CryptoCurrency[] }>(),
