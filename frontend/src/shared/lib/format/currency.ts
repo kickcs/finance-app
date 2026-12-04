@@ -96,6 +96,15 @@ export function registerCurrencySymbols(entries: Iterable<readonly [string, stri
   for (const [code, symbol] of entries) registeredSymbols.set(code, symbol);
 }
 
+/** Стейблкоины держатся как доллары: восемь знаков у «200,00000000 USDT» — только шум. */
+const stablecoins = shallowReactive(new Set<string>());
+
+export function registerStablecoins(codes: Iterable<string>): void {
+  for (const code of codes) stablecoins.add(code);
+}
+
+const STABLECOIN_DECIMALS = 2;
+
 /**
  * Get currency symbol
  */
@@ -123,12 +132,20 @@ export function formatQuantityParts(amount: number, currencyCode: string): Quant
   if (isFiatCurrencyCode(currencyCode)) {
     return { value: formatCurrency(amount, currencyCode), trailingZeros: '', symbol: '' };
   }
+  const symbol = getCurrencySymbol(currencyCode);
+  if (stablecoins.has(currencyCode)) {
+    const value = getCachedNumberFormat(NON_FIAT_LOCALE, {
+      minimumFractionDigits: STABLECOIN_DECIMALS,
+      maximumFractionDigits: NON_FIAT_DECIMALS,
+    }).format(amount);
+    return { value, trailingZeros: '', symbol };
+  }
   const formatted = getCachedNumberFormat(NON_FIAT_LOCALE, {
     minimumFractionDigits: NON_FIAT_DECIMALS,
     maximumFractionDigits: NON_FIAT_DECIMALS,
   }).format(amount);
   const [, value = formatted, trailingZeros = ''] = TRAILING_ZEROS.exec(formatted) ?? [];
-  return { value, trailingZeros, symbol: getCurrencySymbol(currencyCode) };
+  return { value, trailingZeros, symbol };
 }
 
 /** Проценты не привязаны к валюте, а интерфейс русскоязычный. */

@@ -44,6 +44,8 @@ const props = withDefaults(
     /** Режим выбора: свайпы выключены, в строках отметки */
     selectMode?: boolean;
     selectedIds?: ReadonlySet<string>;
+    /** `height` — потолок: короткий список не оставляет под собой пустой скроллер. */
+    fitContent?: boolean;
   }>(),
   {
     currency: 'UZS',
@@ -288,7 +290,12 @@ defineExpose({ scrollToTop });
 </script>
 
 <template>
-  <div ref="parentRef" class="overflow-auto" :style="{ height }" @contextmenu="onContextMenu">
+  <div
+    ref="parentRef"
+    class="overflow-auto"
+    :style="fitContent ? { maxHeight: height } : { height }"
+    @contextmenu="onContextMenu"
+  >
     <!-- Липкая линейка дня внутри скроллера: вытолкнутую её обрезает край списка, а не
          рисует поверх чипов. before: на 1 px за край — стык вровень на дробных
          координатах iOS оставлял щель со строками. aria-hidden: дата уже есть в дереве. -->

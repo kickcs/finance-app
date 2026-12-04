@@ -1,3 +1,4 @@
+import { useLazyOverlay } from '@/shared/lib/hooks/useLazyOverlay';
 import { computed, ref } from 'vue';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import {
@@ -61,7 +62,10 @@ export function usePortfolioPage() {
     showAddCrypto.value = true;
   }
 
+  const exchange = useLazyOverlay();
+
   return {
+    exchange,
     portfolio,
     isLoading,
     error,

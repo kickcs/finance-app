@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { useLazyOverlay } from '@/shared/lib/hooks/useLazyOverlay';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import {
   assignSegmentColors,
@@ -62,7 +63,13 @@ export function usePortfolioCurrencyPage() {
     return accounts.value.find((a) => a.id === id)?.name ?? 'Счёт';
   }
 
+  // Обмен с экрана монеты начинается с неё самой.
+  const canExchange = computed(() => isOpen.value && (position.value?.quantity ?? 0) > 0);
+  const exchange = useLazyOverlay();
+
   return {
+    canExchange,
+    exchange,
     portfolio,
     position,
     isOpen,

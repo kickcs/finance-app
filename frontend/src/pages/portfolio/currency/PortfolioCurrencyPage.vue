@@ -19,6 +19,9 @@ const EditTransactionModal = defineAsyncComponent(
 const DeleteTransactionModal = defineAsyncComponent(
   () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
 );
+const ConversionSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
+);
 
 const {
   position,
@@ -37,6 +40,8 @@ const {
   editFlow,
   accounts,
   accountName,
+  canExchange,
+  exchange,
 } = usePortfolioCurrencyPage();
 const { currency } = useUserCurrency();
 const {
@@ -119,6 +124,16 @@ async function handleRefresh() {
 
           <template v-else-if="position && display">
             <CurrencySummaryCard :position="position" :display="display" :is-open="isOpen" />
+            <UButton
+              v-if="canExchange"
+              variant="secondary"
+              class="w-full"
+              data-testid="currency-exchange"
+              @click="exchange.open"
+            >
+              <UIcon name="currency_exchange" size="sm" class="mr-1.5" />
+              Обменять {{ position.symbol }}
+            </UButton>
             <PriceRuler
               v-if="ruler"
               :ruler="ruler"
@@ -166,6 +181,11 @@ async function handleRefresh() {
       :currency="currency"
       :is-deleting="isDeleting"
       @confirm="handleDeleteTransaction"
+    />
+    <ConversionSheet
+      v-if="exchange.requested.value && position"
+      v-model="exchange.show.value"
+      :initial-gave="position.code"
     />
   </div>
 </template>

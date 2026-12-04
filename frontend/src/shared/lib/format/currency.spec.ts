@@ -11,6 +11,7 @@ import {
   formatMasked,
   formatQuantityParts,
   registerCurrencySymbols,
+  registerStablecoins,
   sanitizeCurrencyInput,
   CURRENCIES,
 } from './currency';
@@ -102,6 +103,18 @@ describe('formatQuantityParts', () => {
       trailingZeros: '00000000',
       symbol: 'BTC',
     });
+  });
+
+  it('стейблкоин — как доллары: два знака, без приглушённого хвоста', () => {
+    registerCurrencySymbols([['CG:TETHER', 'USDT']]);
+    registerStablecoins(['CG:TETHER']);
+
+    expect(formatQuantityParts(200, 'CG:TETHER')).toEqual({
+      value: '200,00',
+      trailingZeros: '',
+      symbol: 'USDT',
+    });
+    expect(formatQuantityParts(12.345678, 'CG:TETHER').value).toBe('12,345678');
   });
 
   it('фиат выглядит как обычная сумма, без хвоста', () => {
