@@ -33,9 +33,12 @@ afterEach(async () => {
   await flushPromises();
 });
 
-function mountChip(modelValue: CryptoCatalogCoin | null = null) {
+function mountChip(
+  modelValue: CryptoCatalogCoin | null = null,
+  props: Record<string, unknown> = {},
+) {
   wrapper = renderWithProviders(CryptoCoinChip, {
-    props: { modelValue, suggestions: [usdt] },
+    props: { modelValue, suggestions: [usdt], ...props },
     attachTo: document.body,
   });
   return wrapper;
@@ -129,6 +132,36 @@ describe('CryptoCoinChip', () => {
     expect(
       document.body.querySelector('[data-testid="coin-sheet-suggestion-tether"]'),
     ).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="coin-sheet-catalog-tether"]')).toBeNull();
+  });
+
+  it('только переданные монеты: без поиска, с остатком справа', async () => {
+    const w = mountChip(usdt, { listOnly: true, details: { 'CG:TETHER': '10 379,7 USDT' } });
+    await w.find('[data-testid="coin-chip"]').trigger('click');
+
+    const row = await inSheet('[data-testid="coin-sheet-suggestion-tether"]');
+    expect(row.textContent).toContain('10 379,7 USDT');
+    expect(document.body.querySelector('[data-testid="coin-sheet-search"]')).toBeNull();
+  });
+
+  it('исключённую монету не предлагает ни в подсказках, ни в каталоге', async () => {
+    let searched = false;
+    server.use(
+      http.get('*/api/crypto/catalog/search', () => {
+        searched = true;
+        return HttpResponse.json([
+          { ...bitcoinResponse, id: 'tether', code: 'CG:TETHER', symbol: 'USDT', name: 'Tether' },
+          bitcoinResponse,
+        ]);
+      }),
+    );
+    const w = mountChip(null, { exclude: 'CG:TETHER' });
+    await w.find('[data-testid="coin-chip"]').trigger('click');
+    await typeSearch('te');
+
+    await vi.waitFor(() => expect(searched).toBe(true));
+    await inSheet('[data-testid="coin-sheet-catalog-bitcoin"]');
+    expect(document.body.querySelector('[data-testid="coin-sheet-suggestion-tether"]')).toBeNull();
     expect(document.body.querySelector('[data-testid="coin-sheet-catalog-tether"]')).toBeNull();
   });
 });

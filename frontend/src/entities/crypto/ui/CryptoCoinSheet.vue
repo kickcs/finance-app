@@ -18,6 +18,12 @@ const props = defineProps<{
   selectedCode: string | null;
   suggestions: CryptoCatalogCoin[];
   title?: string;
+  /** Только переданные монеты, без поиска по каталогу: отдать можно лишь то, что есть. */
+  listOnly?: boolean;
+  /** Подпись справа у монеты по её ключу: остаток на счёте. */
+  details?: Readonly<Record<string, string>>;
+  /** Монета, которую выбрать нельзя и в каталоге: она уже на другой стороне обмена. */
+  exclude?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -41,8 +47,9 @@ const searchesCatalog = computed(() => normalized.value.length >= MIN_CATALOG_QU
 
 const localCoins = computed(() => {
   const q = normalized.value;
-  if (!q) return props.suggestions;
-  return props.suggestions.filter(
+  const coins = props.suggestions.filter((coin) => coin.code !== props.exclude);
+  if (!q) return coins;
+  return coins.filter(
     (coin) => coin.symbol.toLowerCase().includes(q) || coin.name.toLowerCase().includes(q),
   );
 });
@@ -50,6 +57,7 @@ const localCoins = computed(() => {
 const catalogCoins = computed(() => {
   if (!searchesCatalog.value) return [];
   const known = new Set(props.suggestions.map((coin) => coin.code));
+  if (props.exclude) known.add(props.exclude);
   return results.value.filter((coin) => !known.has(coin.code));
 });
 
@@ -62,7 +70,7 @@ watch(
     query.value = '';
     addFailed.value = false;
     await nextTick();
-    if (props.open && isDesktop.value) searchInputRef.value?.focus();
+    if (props.open && isDesktop.value && !props.listOnly) searchInputRef.value?.focus();
   },
   { immediate: true },
 );
@@ -92,11 +100,14 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
     :model-value="open"
     :title="title ?? 'Монета'"
     desktop="dialog"
-    fill
+    :fill="!listOnly"
     @update:model-value="emit('update:open', $event)"
   >
     <!-- Поиск не уезжает при прокрутке списка -->
-    <div class="sticky -top-4 z-10 -mx-5 -mt-4 bg-card-light px-5 pb-3 pt-4 dark:bg-card-dark">
+    <div
+      v-if="!listOnly"
+      class="sticky -top-4 z-10 -mx-5 -mt-4 bg-card-light px-5 pb-3 pt-4 dark:bg-card-dark"
+    >
       <UInput
         ref="searchInputRef"
         v-model="query"
@@ -122,6 +133,12 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
         class="min-w-0 flex-1 truncate text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
       >
         {{ coin.name }}
+      </span>
+      <span
+        v-if="details?.[coin.code]"
+        class="shrink-0 text-xs tabular-nums text-text-tertiary-light dark:text-text-tertiary-dark"
+      >
+        {{ details[coin.code] }}
       </span>
       <UIcon
         v-if="coin.code === selectedCode"
@@ -172,6 +189,6 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
     >
       Найдите монету по тикеру или названию
     </p>
-    <p v-else :class="[HINT, 'pt-3']">Остальные монеты ищутся по названию</p>
+    <p v-else-if="!listOnly" :class="[HINT, 'pt-3']">Остальные монеты ищутся по названию</p>
   </UOverlay>
 </template>

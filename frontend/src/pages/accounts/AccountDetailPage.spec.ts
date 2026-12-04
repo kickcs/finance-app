@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
-import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import { renderWithProviders, mockUser, createTestRouter, bodyText } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import AccountDetailPage from './AccountDetailPage.vue';
@@ -25,6 +25,9 @@ vi.mock('@/app/router', () => ({
 }));
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
+
+// Шторка обмена ленивая: первая трансформация её графа под нагрузкой дольше таймаута waitFor.
+beforeAll(() => import('@/features/add-crypto/ui/ExchangeSheet.vue'), 30_000);
 
 // ---------------------------------------------------------------------------
 
@@ -187,6 +190,49 @@ describe('AccountDetailPage', () => {
 
       expect(wrapper.find('[data-testid="account-detail"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="account-portfolio-link"]').exists()).toBe(false);
+    });
+  });
+
+  describe('обмен монет', () => {
+    const balanceRow = (currency: string, balance: number) => ({
+      id: `bal-${currency}`,
+      accountId: 'acc-1',
+      currency,
+      balance,
+      createdAt: '2025-01-01T00:00:00.000Z',
+    });
+
+    function serveBalances(...balances: ReturnType<typeof balanceRow>[]) {
+      server.use(
+        http.get('*/api/accounts', () => HttpResponse.json([{ ...mockAccountResponse, balances }])),
+      );
+    }
+
+    it('есть монета с остатком — «Обмен» открывает шторку обмена', async () => {
+      serveBalances(balanceRow('UZS', 50000), balanceRow('CG:TETHER', 120));
+      const wrapper = await renderPage();
+
+      const action = wrapper.find('[data-testid="account-exchange"]');
+      expect(action.exists()).toBe(true);
+      await action.trigger('click');
+
+      await vi.waitFor(() => expect(bodyText()).toContain('Обменять'));
+      expect(document.body.querySelector('[data-testid="exchange-sent"]')).not.toBeNull();
+    });
+
+    it('монета есть, но остаток нулевой — обменивать нечего', async () => {
+      serveBalances(balanceRow('UZS', 50000), balanceRow('CG:TETHER', 0));
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="account-portfolio-link"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="account-exchange"]').exists()).toBe(false);
+    });
+
+    it('у фиатного счёта обмена нет', async () => {
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="account-detail"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="account-exchange"]').exists()).toBe(false);
     });
   });
 

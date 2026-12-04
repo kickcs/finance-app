@@ -41,7 +41,7 @@ const error = (main: string): AddCryptoCheck => ({
   seam: { main, deviation: null, state: 'error' },
   canSubmit: false,
 });
-const TOO_BIG = 'Больше 1 трлн не записать';
+export const TOO_BIG = 'Больше 1 трлн не записать';
 
 const isTooBig = (...amounts: number[]) => amounts.some((amount) => amount > MAX_AMOUNT);
 

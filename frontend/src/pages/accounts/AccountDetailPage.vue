@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, defineAsyncComponent } from 'vue';
 import { RouterLink, useRouter, useRoute } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
@@ -35,6 +35,11 @@ import { goBackOr } from '@/app/router';
 import { useProfile } from '@/shared/api';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 
+// Обмен нужен редко — чанк шторки грузится при первом открытии.
+const ExchangeSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ExchangeSheet.vue'),
+);
+
 const router = useRouter();
 const route = useRoute();
 const { userId } = useCurrentUser();
@@ -56,6 +61,18 @@ const account = computed<AccountWithBalances | null>(() => {
 const hasCryptoBalance = computed(
   () => !!account.value?.balances.some((b) => !isFiatCurrencyCode(b.currency)),
 );
+// Обменять можно только то, что есть: монета с остатком.
+const canExchange = computed(
+  () => !!account.value?.balances.some((b) => !isFiatCurrencyCode(b.currency) && b.balance > 0),
+);
+
+const showExchange = ref(false);
+// Шторка монтируется при первом открытии и дальше живёт, чтобы закрываться с анимацией.
+const exchangeRequested = ref(false);
+function openExchange() {
+  exchangeRequested.value = true;
+  showExchange.value = true;
+}
 
 // Account transactions with infinite scroll
 const {
@@ -312,31 +329,42 @@ async function handleAdjustBalance(data: {
             </div>
           </div>
 
-          <RouterLink
-            v-if="hasCryptoBalance"
-            :to="{ name: ROUTE_NAMES.PORTFOLIO }"
-            data-testid="account-portfolio-link"
-            class="mt-4 flex items-center gap-3 rounded-xl bg-surface-light px-3 py-2.5 transition-opacity hover:opacity-80 dark:bg-surface-dark"
-          >
-            <UIcon name="candlestick_chart" size="sm" class="shrink-0 text-primary" />
-            <span class="min-w-0 flex-1">
-              <span
-                class="block text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
-              >
-                Портфель
+          <div v-if="hasCryptoBalance" class="mt-4 flex gap-2">
+            <RouterLink
+              :to="{ name: ROUTE_NAMES.PORTFOLIO }"
+              data-testid="account-portfolio-link"
+              class="flex min-w-0 flex-1 items-center gap-3 rounded-xl bg-surface-light px-3 py-2.5 transition-opacity hover:opacity-80 dark:bg-surface-dark"
+            >
+              <UIcon name="candlestick_chart" size="sm" class="shrink-0 text-primary" />
+              <span class="min-w-0 flex-1">
+                <span
+                  class="block text-sm font-medium text-text-primary-light dark:text-text-primary-dark"
+                >
+                  Портфель
+                </span>
+                <span
+                  class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
+                >
+                  Прибыль и средняя цена по всем счетам
+                </span>
               </span>
-              <span
-                class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
-              >
-                Прибыль и средняя цена по всем счетам
-              </span>
-            </span>
-            <UIcon
-              name="chevron_right"
-              size="sm"
-              class="shrink-0 text-text-tertiary-light dark:text-text-tertiary-dark"
-            />
-          </RouterLink>
+              <UIcon
+                name="chevron_right"
+                size="sm"
+                class="shrink-0 text-text-tertiary-light dark:text-text-tertiary-dark"
+              />
+            </RouterLink>
+            <button
+              v-if="canExchange"
+              type="button"
+              class="flex shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl bg-surface-light px-3 text-xs font-medium text-text-primary-light transition-opacity hover:opacity-80 dark:bg-surface-dark dark:text-text-primary-dark"
+              data-testid="account-exchange"
+              @click="openExchange"
+            >
+              <UIcon name="swap_horiz" size="sm" class="text-primary" />
+              Обмен
+            </button>
+          </div>
 
           <!-- Inline Actions -->
           <div class="flex gap-2 mt-4">
@@ -555,6 +583,8 @@ async function handleAdjustBalance(data: {
       :is-deleting="isDeletingTransaction"
       @confirm="handleDeleteTransaction"
     />
+
+    <ExchangeSheet v-if="exchangeRequested && account" v-model="showExchange" :account="account" />
 
     <!-- Adjust Balance Modal -->
     <AdjustBalanceModal

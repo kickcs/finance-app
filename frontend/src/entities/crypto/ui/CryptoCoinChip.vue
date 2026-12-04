@@ -14,6 +14,10 @@ const props = defineProps<{
   suggestions: CryptoCatalogCoin[];
   sheetTitle?: string;
   disabled?: boolean;
+  /** См. `CryptoCoinSheet`: без поиска по каталогу, подписи справа, запрещённая монета. */
+  listOnly?: boolean;
+  details?: Readonly<Record<string, string>>;
+  exclude?: string | null;
 }>();
 
 const emit = defineEmits<{ 'update:modelValue': [coin: CryptoCatalogCoin] }>();
@@ -60,6 +64,9 @@ const ariaLabel = computed(() =>
     :selected-code="modelValue?.code ?? null"
     :suggestions="suggestions"
     :title="sheetTitle"
+    :list-only="listOnly"
+    :details="details"
+    :exclude="exclude"
     @select="emit('update:modelValue', $event)"
   />
 </template>
