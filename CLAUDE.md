@@ -25,7 +25,7 @@ Larger work goes `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/imple
 ## Changelog
 
 Update `frontend/src/features/changelog/model/changelogData.ts` for every user-visible change:
-- **Always bump patch version** (e.g. `1.0.15` → `1.0.16`). Only bump minor/major when the user explicitly requests it
+- **Always bump patch version** (e.g. `1.0.15` → `1.0.16`) in `model/version.ts` — it is split out so the first-paint bundle doesn't carry every entry. Only bump minor/major when the user explicitly requests it
 - Add the entry at the **top** of the `CHANGELOG_ENTRIES` array
 - Descriptions **на русском**, простым языком для пользователей
 - Types: `feature`, `fix`, `improvement`

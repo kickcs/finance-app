@@ -1,4 +1,5 @@
-export const CURRENT_VERSION = '1.0.100';
+// Версия живёт отдельно: стартовому бандлу нужна она, а не все записи.
+export { CURRENT_VERSION } from './version';
 
 export type ChangelogItemType = 'feature' | 'fix' | 'improvement';
 
@@ -27,6 +28,25 @@ export const CHANGELOG_TYPE_CONFIG: Record<
 };
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
+  {
+    version: '1.0.101',
+    date: '2026-12-04',
+    title: 'Крипта без лишних счетов',
+    items: [
+      {
+        type: 'feature',
+        text: 'Добавить крипту стало проще: выберите биржу или кошелёк — счёт для неё создастся сам. Покупку можно записать прямо из подтверждения списания с карты.',
+      },
+      {
+        type: 'feature',
+        text: 'На странице счёта с криптой появился «Обмен»: например, USDT на BTC внутри Binance.',
+      },
+      {
+        type: 'improvement',
+        text: 'Длинные суммы и количества монет читаются лучше, а вставленные из уведомлений числа понимаются правильно.',
+      },
+    ],
+  },
   {
     version: '1.0.100',
     date: '2026-11-29',
