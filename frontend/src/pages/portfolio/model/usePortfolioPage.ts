@@ -9,6 +9,13 @@ import {
   type PortfolioPosition,
 } from '@/entities/crypto';
 import type { DonutSegment } from '@/widgets/analytics/donut-chart';
+import type { PlaceChoice } from '@/features/add-crypto/model/places';
+
+/** С чем открыть шторку «Добавить крипту». */
+export interface AddCryptoRequest {
+  place: PlaceChoice | null;
+  existingAccount: boolean;
+}
 
 /** Логика «Портфеля», общая для мобильной и десктопной страниц. */
 export function usePortfolioPage() {
@@ -50,12 +57,17 @@ export function usePortfolioPage() {
   // Пока ряд грузится, карточку не показываем: иначе мигнуло бы «появится через 7 дней».
   const showValueChart = computed(() => !isHistoryLoading.value && openPositions.value.length > 0);
 
-  const showOpeningPosition = ref(false);
+  const showAddCrypto = ref(false);
   // Форма монтируется при первом открытии и дальше живёт, чтобы шторка закрывалась с анимацией.
   const sheetRequested = ref(false);
-  function openOpeningPosition() {
+  const addCryptoRequest = ref<AddCryptoRequest>({ place: null, existingAccount: false });
+  function openAddCrypto(request: Partial<AddCryptoRequest> = {}) {
+    addCryptoRequest.value = {
+      place: request.place ?? null,
+      existingAccount: !!request.existingAccount,
+    };
     sheetRequested.value = true;
-    showOpeningPosition.value = true;
+    showAddCrypto.value = true;
   }
 
   return {
@@ -72,8 +84,9 @@ export function usePortfolioPage() {
     isEmpty,
     historyPoints,
     showValueChart,
-    showOpeningPosition,
+    showAddCrypto,
     sheetRequested,
-    openOpeningPosition,
+    addCryptoRequest,
+    openAddCrypto,
   };
 }

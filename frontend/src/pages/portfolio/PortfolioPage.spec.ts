@@ -1,13 +1,15 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { RouterView } from 'vue-router';
-import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import { renderWithProviders, mockUser, createTestRouter, bodyText } from '@/test/test-utils';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { server } from '@/test/mocks/server';
 import { emptyPortfolioResponse } from '@/test/mocks/handlers/crypto';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
+import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/handlers/accounts';
 import { portfolioFixture, positionFixture } from '@/test/fixtures/portfolio';
+import { balanceResponse, cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import PortfolioPage from './PortfolioPage.vue';
 import PortfolioCurrencyPage from './currency/PortfolioCurrencyPage.vue';
 
@@ -19,7 +21,20 @@ vi.mock('@/app/router', () => ({
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
+// Шторка ленивая: первая трансформация её графа под нагрузкой дольше таймаута waitFor.
+beforeAll(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'), 30_000);
+
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
+
+function serveInbox(items: JsonBodyType[]) {
+  server.use(
+    http.get('*/api/telegram-import/inbox', () =>
+      HttpResponse.json({ items, count: items.length }),
+    ),
+  );
+}
+
+beforeEach(() => serveInbox([]));
 
 afterEach(async () => {
   wrapper?.unmount();
@@ -38,12 +53,13 @@ async function renderPage(readyTestId = 'portfolio-summary') {
   const router = createTestRouter([
     { path: '/', component: stub },
     { path: '/portfolio/:id', name: ROUTE_NAMES.PORTFOLIO_CURRENCY, component: stub },
+    { path: '/import', name: ROUTE_NAMES.IMPORT_INBOX, component: stub },
   ]);
   wrapper = renderWithProviders(PortfolioPage, { router, provideAuth: { user: mockUser } });
   await vi.waitFor(() =>
     expect(wrapper!.find(`[data-testid="${readyTestId}"]`).exists()).toBe(true),
   );
-  return wrapper;
+  return { page: wrapper, router };
 }
 
 /** Содержимое шторки уезжает в портал на body — ищем по документу. */
@@ -64,52 +80,72 @@ function typeInto(field: Element, value: string) {
   input.dispatchEvent(new Event('input'));
 }
 
-const bitcoinCoin = {
-  id: 'bitcoin',
-  code: 'CG:BITCOIN',
-  symbol: 'BTC',
-  name: 'Bitcoin',
-  iconUrl: '/crypto/icons/bitcoin',
-};
+/** Справочник монет пользователя: обе монеты выбираются из подсказок, без поиска. */
+const currenciesHandler = http.get('*/api/crypto/currencies', () =>
+  HttpResponse.json([
+    cryptoCurrencyResponse('CG:BITCOIN', 'BTC', 100000),
+    cryptoCurrencyResponse('CG:TETHER', 'USDT', 1),
+  ]),
+);
 
-/** Сервер, на котором начальная позиция действительно попадает в портфель. */
-function serveOpeningPositionFlow() {
-  const requests: Record<string, unknown>[] = [];
+/**
+ * Сервер, на котором записанная крипта действительно попадает в портфель: счёт места
+ * создаётся, начальная позиция или перевод на него видны в позициях.
+ */
+function serveAddCryptoFlow() {
+  const calls = {
+    accounts: [] as Record<string, unknown>[],
+    openings: [] as Record<string, unknown>[],
+    transfers: [] as Record<string, unknown>[],
+  };
   let portfolio: JsonBodyType = emptyPortfolioResponse;
+  const holdIn = (accountId: string, accountName: string, amount: number, usdCost: number) => {
+    portfolio = {
+      ...emptyPortfolioResponse,
+      totalUsdValue: amount * 100000,
+      totalValue: amount * 100000 * 12800,
+      positions: [
+        positionFixture({
+          quantity: amount,
+          accounts: [{ accountId, accountName, quantity: amount }],
+          averageUsdPrice: usdCost / amount,
+          usdValue: amount * 100000,
+          usdCost,
+          unrealizedUsdProfit: amount * 100000 - usdCost,
+          unrealizedProfitPercent: ((amount * 100000 - usdCost) / usdCost) * 100,
+          share: 1,
+        }),
+      ],
+    };
+  };
   server.use(
-    http.get('*/api/crypto/portfolio', () => HttpResponse.json(portfolio)),
-    http.get('*/api/crypto/catalog/search', () => HttpResponse.json([bitcoinCoin])),
-    http.post('*/api/crypto/currencies', () =>
-      HttpResponse.json({
-        ...bitcoinCoin,
-        isStablecoin: false,
-        usdRate: 100000,
-        usdChange24h: 1,
-        rateUpdatedAt: '2026-11-29T09:05:00.000Z',
-      }),
+    http.get('*/api/accounts', () =>
+      HttpResponse.json([
+        { ...mockAccountResponse, balances: [balanceResponse('acc-1', 'UZS', 5_000_000)] },
+      ]),
     ),
+    currenciesHandler,
+    http.get('*/api/crypto/portfolio', () => HttpResponse.json(portfolio)),
+    http.post('*/api/accounts', async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      calls.accounts.push(body);
+      return HttpResponse.json({
+        ...mockAccountResponse,
+        id: 'acc-place',
+        name: body.name,
+        balances: [],
+      });
+    }),
     http.post('*/api/transactions/opening-position', async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
-      requests.push(body);
+      calls.openings.push(body);
       const amount = body.amount as number;
-      const usdValue = (body.usdValue as number | undefined) ?? amount * 100000;
-      portfolio = {
-        ...emptyPortfolioResponse,
-        totalUsdValue: amount * 100000,
-        totalValue: amount * 100000 * 12800,
-        positions: [
-          positionFixture({
-            quantity: amount,
-            accounts: [{ accountId: 'acc-1', accountName: 'Основной', quantity: amount }],
-            averageUsdPrice: usdValue / amount,
-            usdValue: amount * 100000,
-            usdCost: usdValue,
-            unrealizedUsdProfit: amount * 100000 - usdValue,
-            unrealizedProfitPercent: ((amount * 100000 - usdValue) / usdValue) * 100,
-            share: 1,
-          }),
-        ],
-      };
+      holdIn(
+        body.accountId as string,
+        'Binance',
+        amount,
+        (body.usdValue as number | undefined) ?? amount * 100000,
+      );
       return HttpResponse.json({
         ...mockTransactionResponse,
         type: 'adjustment',
@@ -118,19 +154,42 @@ function serveOpeningPositionFlow() {
         currency: body.currency,
       });
     }),
+    http.post('*/api/transactions', async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      calls.transfers.push(body);
+      return HttpResponse.json({ ...mockTransactionResponse, id: 'tx-buy', type: 'transfer' });
+    }),
   );
-  return requests;
+  return calls;
 }
 
-/** Заполняет форму начальной позиции: криптовалюта поиском по каталогу и количество. */
-async function fillOpeningPosition(quantity: string, paidUsd?: string) {
-  typeInto(await inSheet('[data-testid="opening-position-search"]'), 'bitc');
-  (await inSheet<HTMLButtonElement>('[data-testid="pick-crypto-bitcoin"]')).click();
-  await inSheet('[data-testid="opening-position-coin"]');
-  typeInto(await inSheet('[data-testid="opening-position-amount"]'), quantity);
-  if (paidUsd) typeInto(await inSheet('[data-testid="opening-position-usd"]'), paidUsd);
+/** Поле суммы «билета» внутри блока шторки. */
+async function typeAmount(block: string, value: string) {
+  typeInto(await inSheet(`[data-testid="${block}"] [data-testid="ticket-amount-input"]`), value);
   await flushPromises();
 }
+
+async function pickCoin(id: string) {
+  (
+    await inSheet<HTMLButtonElement>(
+      '[data-testid="add-crypto-received"] [data-testid="coin-chip"]',
+    )
+  ).click();
+  (await inSheet<HTMLButtonElement>(`[data-testid="coin-sheet-suggestion-${id}"]`)).click();
+  await flushPromises();
+}
+
+/** Вкладки reka переключаются по mousedown, а не по click. */
+async function switchMode(label: string) {
+  await inSheet('[data-testid="add-crypto-form"] [role="tab"]');
+  const tab = [
+    ...document.body.querySelectorAll('[data-testid="add-crypto-form"] [role="tab"]'),
+  ].find((t) => t.textContent?.includes(label))!;
+  tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+  await vi.waitFor(() => expect(tab.getAttribute('data-state')).toBe('active'));
+}
+
+const submitButton = () => inSheet<HTMLButtonElement>('[data-testid="add-crypto-submit"]');
 
 /** Текст без неразрывных пробелов: разряды сумм иначе не сверить литералом. */
 const textOf = (el: { text(): string }) => el.text().replace(/\u00a0/g, ' ');
@@ -138,7 +197,7 @@ const textOf = (el: { text(): string }) => el.text().replace(/\u00a0/g, ' ');
 describe('Портфель', () => {
   it('строит строки валют из ответа API', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const btc = page.find('[data-testid="portfolio-row-bitcoin"]');
     expect(textOf(btc)).toContain('BTC');
@@ -159,7 +218,7 @@ describe('Портфель', () => {
 
   it('у стейблкоина вместо прибыли подпись, что он считается долларом', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const usdt = page.find('[data-testid="portfolio-row-tether"]');
     expect(usdt.text()).toContain('Считается долларом');
@@ -168,7 +227,7 @@ describe('Портфель', () => {
 
   it('у валюты без курса нет ни стоимости, ни прибыли', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const pepe = page.find('[data-testid="portfolio-row-pepe"]');
     expect(pepe.text()).toContain('Нет курса');
@@ -177,7 +236,7 @@ describe('Портфель', () => {
 
   it('кольцо долей строится из стоимости позиций в фирменных цветах', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const strokes = page
       .findAll('[data-testid="portfolio-ring"] path')
@@ -202,7 +261,7 @@ describe('Портфель', () => {
         }),
       ],
     });
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const strokes = page
       .findAll('[data-testid="portfolio-ring"] path')
@@ -215,7 +274,7 @@ describe('Портфель', () => {
 
   it('в центре кольца итог в основной валюте, под ним в USD', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const center = textOf(page.find('[data-testid="portfolio-ring-center"]'));
     expect(center).toMatch(/31,49 млн/);
@@ -224,7 +283,7 @@ describe('Портфель', () => {
 
   it('общая нереализованная прибыль в USD и процентах без стейблкоинов', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const summary = textOf(page.find('[data-testid="portfolio-profit"]'));
     expect(summary).toContain('+$46.00');
@@ -234,7 +293,7 @@ describe('Портфель', () => {
 
   it('неполный итог помечен и называет валюты без курса', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const note = textOf(page.find('[data-testid="portfolio-rate-note"]'));
     expect(note).toContain('Итог неполный');
@@ -247,7 +306,7 @@ describe('Портфель', () => {
       isIncomplete: false,
       positions: portfolioFixture.positions.filter((p) => p.id !== 'pepe'),
     });
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     const note = textOf(page.find('[data-testid="portfolio-rate-note"]'));
     expect(note).not.toContain('Итог неполный');
@@ -256,7 +315,7 @@ describe('Портфель', () => {
 
   it('полностью проданная валюта видна отдельно с реализованной прибылью', async () => {
     servePortfolio(portfolioFixture);
-    const page = await renderPage();
+    const { page } = await renderPage();
 
     expect(page.find('[data-testid="portfolio-row-solana"]').exists()).toBe(false);
     const closed = page.find('[data-testid="portfolio-closed-solana"]');
@@ -264,35 +323,107 @@ describe('Портфель', () => {
     expect(textOf(closed)).toContain('+$50.00');
   });
 
-  it('пустой портфель ведёт к форме начальной позиции', async () => {
-    const page = await renderPage('portfolio-empty');
+  describe('пустой портфель', () => {
+    it('спрашивает, где лежит крипта, и предлагает места и свой счёт', async () => {
+      const { page } = await renderPage('portfolio-empty');
 
-    const action = page
-      .find('[data-testid="portfolio-empty"]')
-      .findAll('button')
-      .find((b) => b.text().includes('Добавить позицию'))!;
-    await action.trigger('click');
+      const empty = page.find('[data-testid="portfolio-empty"]');
+      expect(empty.text()).toContain('Где лежит ваша криптовалюта?');
+      expect(empty.find('[data-testid="place-tile-binance"]').text()).toContain('Binance');
+      expect(empty.find('[data-testid="place-tile-other"]').exists()).toBe(true);
+      expect(empty.find('[data-testid="portfolio-empty-existing"]').text()).toBe(
+        'У меня уже есть счёт для крипты',
+      );
+      // Неразобранных списаний нет — нечего и предлагать.
+      expect(empty.find('[data-testid="portfolio-empty-inbox"]').exists()).toBe(false);
+    });
 
-    await inSheet('[data-testid="opening-position-form"]');
-    expect(document.body.textContent).toContain('Начальная позиция');
+    it('карточка «Покупали с карты?» считает списания в подтверждении и ведёт туда', async () => {
+      const item = (id: string, type: string) => ({
+        id,
+        type,
+        amount: -100000,
+        currency: 'UZS',
+        merchant: null,
+        cardMask: '*0541',
+        occurredAt: '2026-12-03T10:00:00.000Z',
+        balanceAfter: null,
+        status: 'pending',
+        transactionId: null,
+        suggestedAccountId: 'acc-1',
+        suggestedCategoryId: null,
+        createdAt: '2026-12-03T10:00:00.000Z',
+      });
+      serveInbox([item('imp-1', 'expense'), item('imp-2', 'expense'), item('imp-3', 'income')]);
+      const { page, router } = await renderPage('portfolio-empty');
+
+      await vi.waitFor(() =>
+        expect(page.find('[data-testid="portfolio-empty-inbox"]').exists()).toBe(true),
+      );
+      const card = page.find('[data-testid="portfolio-empty-inbox"]');
+      expect(card.find('[data-testid="portfolio-empty-inbox-count"]').text()).toBe('2');
+      expect(card.text()).toContain('Покупали с карты?');
+
+      await card.trigger('click');
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe(ROUTE_NAMES.IMPORT_INBOX));
+    });
+
+    it('тап по бирже открывает шторку с ней местом, счёт для неё помечен новым', async () => {
+      const { page } = await renderPage('portfolio-empty');
+
+      await page.find('[data-testid="place-tile-bybit"]').trigger('click');
+
+      const chip = await inSheet('[data-testid="place-chip"]');
+      expect(chip.textContent).toContain('Bybit');
+      expect(chip.querySelector('[data-testid="place-chip-badge"]')?.textContent?.trim()).toBe(
+        'новый',
+      );
+      expect(bodyText()).toContain('Добавить крипту');
+    });
+
+    it('«У меня уже есть счёт» ставит местом существующий счёт, а не тот, с которого платят', async () => {
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
+        ),
+      );
+      const { page } = await renderPage('portfolio-empty');
+
+      await page.find('[data-testid="portfolio-empty-existing"]').trigger('click');
+
+      await vi.waitFor(() =>
+        expect(document.body.querySelector('[data-testid="place-chip"]')?.textContent).toContain(
+          'Накопления',
+        ),
+      );
+      expect(
+        document.body.querySelector('[data-testid="place-chip-badge"]')?.textContent?.trim(),
+      ).toBe('ваш');
+    });
   });
 
-  it('форма отправляет начальную позицию, и она сразу видна в портфеле со средней ценой', async () => {
-    const requests = serveOpeningPositionFlow();
-    const page = await renderPage('portfolio-empty');
-    await page.find('[data-testid="portfolio-add"]').trigger('click');
+  it('«Уже было»: счёт биржи появляется сам, позиция сразу видна со средней ценой', async () => {
+    const calls = serveAddCryptoFlow();
+    const { page } = await renderPage('portfolio-empty');
+    await page.find('[data-testid="place-tile-binance"]').trigger('click');
 
-    await fillOpeningPosition('0.5', '30000');
-    (await inSheet<HTMLButtonElement>('[data-testid="opening-position-submit"]')).click();
+    await switchMode('Уже было');
+    await pickCoin('bitcoin');
+    await typeAmount('add-crypto-received', '0.5');
+    await typeAmount('add-crypto-paid', '30000');
+    (await submitButton()).click();
 
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0]).toMatchObject({
-      accountId: 'acc-1',
+    await vi.waitFor(() => expect(calls.openings).toHaveLength(1));
+    expect(calls.accounts).toEqual([
+      expect.objectContaining({ name: 'Binance', color: '#F0B90B', balances: [] }),
+    ]);
+    expect(calls.openings[0]).toMatchObject({
+      accountId: 'acc-place',
       currency: 'CG:BITCOIN',
       amount: 0.5,
       usdValue: 30000,
     });
-    expect(new Date(requests[0].date as string).toString()).not.toBe('Invalid Date');
+    expect(new Date(calls.openings[0].date as string).toString()).not.toBe('Invalid Date');
 
     await vi.waitFor(() =>
       expect(page.find('[data-testid="portfolio-row-bitcoin"]').exists()).toBe(true),
@@ -302,30 +433,34 @@ describe('Портфель', () => {
     );
   });
 
-  it('без уплаченной суммы позиция уходит без стоимости — сервер оценит её по курсу', async () => {
-    const requests = serveOpeningPositionFlow();
-    const page = await renderPage('portfolio-empty');
+  it('«+» в шапке: перевод со счёта на биржу записывается переводом', async () => {
+    const calls = serveAddCryptoFlow();
+    const { page } = await renderPage('portfolio-empty');
     await page.find('[data-testid="portfolio-add"]').trigger('click');
 
-    await fillOpeningPosition('0.25');
-    (await inSheet<HTMLButtonElement>('[data-testid="opening-position-submit"]')).click();
-
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
-    expect(requests[0]).not.toHaveProperty('usdValue');
-    expect(requests[0]).toMatchObject({ currency: 'CG:BITCOIN', amount: 0.25 });
-  });
-
-  it('без количества форму не отправить', async () => {
-    serveOpeningPositionFlow();
-    const page = await renderPage('portfolio-empty');
-    await page.find('[data-testid="portfolio-add"]').trigger('click');
-
-    typeInto(await inSheet('[data-testid="opening-position-search"]'), 'bitc');
-    (await inSheet<HTMLButtonElement>('[data-testid="pick-crypto-bitcoin"]')).click();
-    await inSheet('[data-testid="opening-position-coin"]');
-
-    const submit = await inSheet<HTMLButtonElement>('[data-testid="opening-position-submit"]');
+    const submit = await submitButton();
     expect(submit.disabled).toBe(true);
+
+    await typeAmount('add-crypto-sent', '1300000');
+    await pickCoin('tether');
+    await typeAmount('add-crypto-received', '100');
+    await vi.waitFor(() => expect(submit.disabled).toBe(false));
+    expect(bodyText()).toContain('≈ $100.00 по сегодняшнему курсу');
+    submit.click();
+
+    await vi.waitFor(() => expect(calls.transfers).toHaveLength(1));
+    expect(calls.transfers[0]).toMatchObject({
+      accountId: 'acc-1',
+      type: 'transfer',
+      amount: 1300000,
+      currency: 'UZS',
+      toAccountId: 'acc-place',
+      toAmount: 100,
+      toCurrency: 'CG:TETHER',
+    });
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[data-testid="add-crypto-form"]')).toBeNull(),
+    );
   });
 
   describe('экран валюты', () => {
@@ -412,7 +547,7 @@ describe('Портфель', () => {
     it('пока снимков меньше семи — обещание, через сколько дней появится график', async () => {
       servePortfolio(portfolioFixture);
       serveHistory(points(3));
-      const page = await renderPage();
+      const { page } = await renderPage();
 
       await vi.waitFor(() =>
         expect(page.find('[data-testid="portfolio-chart-placeholder"]').exists()).toBe(true),
@@ -426,7 +561,7 @@ describe('Портфель', () => {
     it('с семью снимками под списком — график стоимости', async () => {
       servePortfolio(portfolioFixture);
       serveHistory(points(7));
-      const page = await renderPage();
+      const { page } = await renderPage();
 
       await vi.waitFor(() =>
         expect(page.find('[data-testid="portfolio-value-chart"]').exists()).toBe(true),
@@ -439,7 +574,7 @@ describe('Портфель', () => {
     it('пустой портфель графика не обещает', async () => {
       servePortfolio(emptyPortfolioResponse);
       serveHistory([]);
-      const page = await renderPage('portfolio-empty');
+      const { page } = await renderPage('portfolio-empty');
       await flushPromises();
 
       expect(page.find('[data-testid="portfolio-chart-placeholder"]').exists()).toBe(false);

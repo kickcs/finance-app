@@ -7,10 +7,11 @@ import PortfolioSummaryCard from '../ui/PortfolioSummaryCard.vue';
 import ClosedPositionRow from '../ui/ClosedPositionRow.vue';
 import PortfolioValueChart from '../ui/PortfolioValueChart.vue';
 import PositionTableRow from './PositionTableRow.vue';
+import PortfolioEmptyState from '../ui/PortfolioEmptyState.vue';
 import { TABLE_GRID } from './tableGrid';
 
-const OpeningPositionSheet = defineAsyncComponent(
-  () => import('@/features/add-opening-position/ui/OpeningPositionSheet.vue'),
+const AddCryptoSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
 );
 
 const {
@@ -27,18 +28,19 @@ const {
   isEmpty,
   historyPoints,
   showValueChart,
-  showOpeningPosition,
+  showAddCrypto,
   sheetRequested,
-  openOpeningPosition,
+  addCryptoRequest,
+  openAddCrypto,
 } = usePortfolioPage();
 </script>
 
 <template>
   <DesktopPage title="Портфель">
     <template #header-actions>
-      <UButton variant="primary" size="sm" data-testid="portfolio-add" @click="openOpeningPosition">
+      <UButton variant="primary" size="sm" data-testid="portfolio-add" @click="openAddCrypto()">
         <UIcon name="add" size="sm" class="mr-1" />
-        Начальная позиция
+        Добавить крипту
       </UButton>
     </template>
 
@@ -60,14 +62,12 @@ const {
       />
     </UCard>
 
-    <UCard v-else-if="isEmpty" class="py-6" data-testid="portfolio-empty">
-      <EmptyState
-        icon="pie_chart"
-        title="В портфеле пока пусто"
-        description="Добавьте криптовалюту, купленную до начала учёта, — начальной позицией"
-        :action="{ label: 'Добавить позицию', onClick: openOpeningPosition }"
-      />
-    </UCard>
+    <PortfolioEmptyState
+      v-else-if="isEmpty"
+      class="mx-auto w-full max-w-xl py-6"
+      @place="openAddCrypto({ place: $event })"
+      @existing-account="openAddCrypto({ existingAccount: true })"
+    />
 
     <DesktopColumns v-else-if="portfolio">
       <template #main>
@@ -132,9 +132,11 @@ const {
       </template>
     </DesktopColumns>
 
-    <OpeningPositionSheet
+    <AddCryptoSheet
       v-if="sheetRequested"
-      v-model="showOpeningPosition"
+      v-model="showAddCrypto"
+      :place="addCryptoRequest.place"
+      :existing-account="addCryptoRequest.existingAccount"
       :suggested-currencies="openPositions"
     />
   </DesktopPage>
