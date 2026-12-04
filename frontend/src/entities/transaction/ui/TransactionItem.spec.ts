@@ -30,6 +30,46 @@ const transfer = (description: string | null): Transaction => ({
 });
 
 describe('TransactionItem', () => {
+  it('перевод на тот же счёт в другой валюте подписан как обмен, а не «Счёт → Счёт»', () => {
+    const w = mount(TransactionItem, {
+      props: {
+        transaction: {
+          ...transfer(null),
+          currency: 'USD',
+          to_account_id: 'acc-1',
+          to_currency: 'EUR',
+          to_amount: 46,
+        },
+        accountName: 'Кошелёк',
+        toAccountName: 'Кошелёк',
+      },
+    });
+
+    expect(w.text()).toContain('Обмен');
+    expect(w.text()).toContain('USD → EUR · Кошелёк');
+    expect(w.text()).not.toContain('Кошелёк → Кошелёк');
+  });
+
+  it('обмен со страницы счёта показывает обе стороны без знака «+»', () => {
+    const w = mount(TransactionItem, {
+      props: {
+        transaction: {
+          ...transfer(null),
+          currency: 'USD',
+          amount: 50,
+          to_account_id: 'acc-1',
+          to_currency: 'EUR',
+          to_amount: 46,
+        },
+        viewingAccountId: 'acc-1',
+      },
+    });
+
+    expect(w.text()).not.toContain('+');
+    expect(w.text()).toContain('→');
+    expect(w.text()).toContain('$50 → 46');
+  });
+
   it('у перевода рядом со счетами виден комментарий с тегами', () => {
     const w = mount(TransactionItem, {
       props: {

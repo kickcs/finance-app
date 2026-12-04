@@ -2,7 +2,12 @@
 import { computed, inject } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { UCheckMark } from '@/shared/ui/check-mark';
-import { formatCurrency, COMPACT_FORMAT, COMPACT_BARE_FORMAT } from '@/shared/lib/format/currency';
+import {
+  formatCurrency,
+  getCurrencyLabel,
+  COMPACT_FORMAT,
+  COMPACT_BARE_FORMAT,
+} from '@/shared/lib/format/currency';
 import { formatRelativeDate } from '@/shared/lib/format/date';
 import { getCategoryById as getCategoryByIdStatic } from '@/entities/category';
 import type { Category } from '@/entities/category';
@@ -10,6 +15,7 @@ import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { cn } from '@/shared/lib/utils';
 import { TRANSFER_COLOR } from '@/shared/config/colors';
 import { getAmountLines } from '../lib/amountLines';
+import { isExchange as isExchangeTx } from '../lib/exchange';
 import { paymentTotal } from '../lib/paymentGroup';
 import { bulkLockHint } from '../lib/bulkLock';
 import type { Transaction } from '../model/types';
@@ -39,6 +45,12 @@ const category = computed(() => getCategoryById(props.transaction.category_id));
 
 const isTransfer = computed(() => props.transaction.type === 'transfer');
 const isAdjustment = computed(() => props.transaction.type === 'adjustment');
+const isExchange = computed(() => isExchangeTx(props.transaction));
+const title = computed(() => {
+  if (isExchange.value) return 'Обмен';
+  if (isTransfer.value) return 'Перевод';
+  return category.value?.name || 'Транзакция';
+});
 const isInformational = computed(() => !!props.transaction.is_informational);
 
 const isIncomingTransfer = computed(
@@ -50,6 +62,10 @@ const isIncomingTransfer = computed(
 
 const transferLabel = computed(() => {
   if (!isTransfer.value) return '';
+  if (isExchange.value) {
+    const to = getCurrencyLabel(props.transaction.to_currency!);
+    return `${getCurrencyLabel(props.transaction.currency || DEFAULT_CURRENCY)} → ${to} · ${props.accountName || 'Счёт'}`;
+  }
   const from = props.accountName || 'Счёт';
   const to = props.toAccountName || 'Счёт';
 
@@ -81,7 +97,7 @@ const formattedAmount = computed(() => {
     return formatCurrency(props.transaction.amount, curr, compact);
   }
   if (isTransfer.value) {
-    if (props.viewingAccountId) {
+    if (props.viewingAccountId && !isExchange.value) {
       if (isIncomingTransfer.value) {
         const amount = props.transaction.to_amount ?? props.transaction.amount;
         const curr =
@@ -154,7 +170,7 @@ const isLocked = computed(() => !!props.selectMode && !!props.transaction.bulk_l
 const isChecked = computed(() => !!props.selected && !isLocked.value);
 
 const ariaLabel = computed(() => {
-  const name = isTransfer.value ? 'Перевод' : category.value?.name || 'Транзакция';
+  const name = title.value;
   const part =
     formattedPaymentTotal.value && !props.hidden ? `, часть из ${formattedPaymentTotal.value}` : '';
   const locked = isLocked.value ? `, ${bulkLockHint(props.transaction)}` : '';
@@ -213,7 +229,13 @@ const formattedBalanceAfter = computed(() =>
       }"
     >
       <UIcon
-        :name="isTransfer ? 'swap_horiz' : category?.icon || 'receipt_long'"
+        :name="
+          isExchange
+            ? 'currency_exchange'
+            : isTransfer
+              ? 'swap_horiz'
+              : category?.icon || 'receipt_long'
+        "
         size="sm"
         :style="{
           color: isTransfer ? TRANSFER_COLOR : category?.color || '#64748b',
@@ -227,7 +249,7 @@ const formattedBalanceAfter = computed(() =>
         class="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate flex items-center gap-1"
       >
         <span class="truncate">
-          {{ isTransfer ? 'Перевод' : category?.name || 'Транзакция' }}
+          {{ title }}
         </span>
         <span
           v-if="isInformational"
@@ -253,15 +275,17 @@ const formattedBalanceAfter = computed(() =>
               ? transaction.is_debt_related
                 ? 'text-danger'
                 : 'text-success'
-              : isTransfer
-                ? viewingAccountId
-                  ? isIncomingTransfer
+              : isExchange
+                ? 'text-text-primary-light dark:text-text-primary-dark'
+                : isTransfer
+                  ? viewingAccountId
+                    ? isIncomingTransfer
+                      ? 'text-success'
+                      : 'text-danger'
+                    : 'text-primary'
+                  : transaction.type === 'income'
                     ? 'text-success'
-                    : 'text-danger'
-                  : 'text-primary'
-                : transaction.type === 'income'
-                  ? 'text-success'
-                  : 'text-text-primary-light dark:text-text-primary-dark',
+                    : 'text-text-primary-light dark:text-text-primary-dark',
         ]"
       >
         {{ formattedAmount }}

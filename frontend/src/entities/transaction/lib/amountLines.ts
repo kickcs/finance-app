@@ -1,4 +1,5 @@
 import type { Transaction } from '../model/types';
+import { isExchange } from './exchange';
 
 export interface AmountLinesOptions {
   /** Счёт, из карточки которого смотрим: перевод тогда рисуется односторонним */
@@ -29,9 +30,10 @@ export interface AmountLines {
  * месте, а не зеркалиться руками в двух файлах.
  */
 export function getAmountLines(tx: Transaction, options: AmountLinesOptions = {}): AmountLines {
+  // Обмен внутри счёта показывает обе стороны и со страницы самого счёта.
   const conversion =
     tx.type === 'transfer' &&
-    !options.viewingAccountId &&
+    (!options.viewingAccountId || isExchange(tx)) &&
     !!tx.to_currency &&
     tx.to_currency !== tx.currency;
 

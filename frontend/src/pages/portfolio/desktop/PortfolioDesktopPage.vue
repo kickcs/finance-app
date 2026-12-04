@@ -13,6 +13,9 @@ import { TABLE_GRID } from './tableGrid';
 const AddCryptoSheet = defineAsyncComponent(
   () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
 );
+const ConversionSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
+);
 
 const {
   portfolio,
@@ -32,12 +35,23 @@ const {
   sheetRequested,
   addCryptoRequest,
   openAddCrypto,
+  exchange,
 } = usePortfolioPage();
 </script>
 
 <template>
   <DesktopPage title="Портфель">
     <template #header-actions>
+      <UButton
+        v-if="openPositions.length"
+        variant="secondary"
+        size="sm"
+        data-testid="portfolio-exchange"
+        @click="exchange.open"
+      >
+        <UIcon name="currency_exchange" size="sm" class="mr-1" />
+        Обменять
+      </UButton>
       <UButton variant="primary" size="sm" data-testid="portfolio-add" @click="openAddCrypto()">
         <UIcon name="add" size="sm" class="mr-1" />
         Добавить криптовалюту
@@ -139,5 +153,6 @@ const {
       :existing-account="addCryptoRequest.existingAccount"
       :suggested-currencies="openPositions"
     />
+    <ConversionSheet v-if="exchange.requested.value" v-model="exchange.show.value" />
   </DesktopPage>
 </template>

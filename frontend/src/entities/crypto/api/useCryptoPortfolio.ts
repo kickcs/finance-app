@@ -1,6 +1,6 @@
 import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
-import { registerCurrencySymbols } from '@/shared/lib/format/currency';
+import { registerCurrencySymbols, registerStablecoins } from '@/shared/lib/format/currency';
 import { cryptoApi } from './cryptoApi';
 import { cryptoQueryKeys } from './queryKeys';
 import { RATES_REFRESH_MS } from './useCryptoCurrencies';
@@ -24,7 +24,9 @@ export function useCryptoPortfolio(userId: MaybeRefOrGetter<string | null>) {
   watch(
     portfolio,
     (value) => {
-      if (value) registerCurrencySymbols(value.positions.map((p) => [p.code, p.symbol] as const));
+      if (!value) return;
+      registerCurrencySymbols(value.positions.map((p) => [p.code, p.symbol] as const));
+      registerStablecoins(value.positions.filter((p) => p.is_stablecoin).map((p) => p.code));
     },
     { immediate: true },
   );

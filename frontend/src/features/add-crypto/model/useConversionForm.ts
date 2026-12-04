@@ -20,6 +20,14 @@ import {
   quickAmount,
 } from './conversionRules';
 import { cryptoTransferPayload, refreshAfterCryptoRecord } from './cryptoTransfer';
+import { availablePairs, type ExchangePair } from './exchangePairs';
+
+export interface ConversionFormOptions {
+  /** С какой валюты начать, если она есть в месте: экран монеты открывает обмен с неё. */
+  initialGave?: MaybeRefOrGetter<string | null | undefined>;
+  /** Последние пары, свежая первой: подставляют «отдал» и «получил» по умолчанию. */
+  recentPairs?: MaybeRefOrGetter<readonly ExchangePair[]>;
+}
 
 /** Криптовалюта, которой нет в справочнике: тикер — из зарегистрированных символов, иконка — буквой. */
 function bareCoin(code: string): CryptoCatalogCoin {
@@ -34,6 +42,7 @@ function bareCoin(code: string): CryptoCatalogCoin {
 export function useConversionForm(
   userId: MaybeRefOrGetter<string | null>,
   account: MaybeRefOrGetter<AccountWithBalances | null>,
+  options: ConversionFormOptions = {},
 ) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -55,10 +64,17 @@ export function useConversionForm(
   const priceOf = (code: string) => byCode.value.get(code)?.usd_rate ?? null;
   const coinOf = (code: string): CryptoCatalogCoin => byCode.value.get(code) ?? bareCoin(code);
 
+  const heldCodes = computed(() => held.value.map((b) => b.currency));
+  const pairs = computed(() => availablePairs(toValue(options.recentPairs) ?? [], heldCodes.value));
+
   const gaveCode = computed(() => {
+    const isHeld = (code: string | null | undefined): code is string =>
+      !!code && heldCodes.value.includes(code);
     const picked = pickedGave.value;
-    if (picked && held.value.some((b) => b.currency === picked)) return picked;
-    return defaultGaveCurrency(held.value, priceOf);
+    if (isHeld(picked)) return picked;
+    const initial = toValue(options.initialGave);
+    if (isHeld(initial)) return initial;
+    return pairs.value[0]?.gave ?? defaultGaveCurrency(held.value, priceOf);
   });
   const gaveCoin = computed(() => (gaveCode.value ? coinOf(gaveCode.value) : null));
   const gaveUsdPrice = computed(() => (gaveCode.value ? priceOf(gaveCode.value) : null));
@@ -101,7 +117,12 @@ export function useConversionForm(
     }
     return result;
   });
-  const gotCoin = computed(() => pickedGot.value ?? gotSuggestions.value[0] ?? null);
+  // Без выбора руками — то, на что эту валюту меняли последний раз.
+  const gotCoin = computed(() => {
+    if (pickedGot.value) return pickedGot.value;
+    const lastGot = pairs.value.find((p) => p.gave === gaveCode.value)?.got;
+    return lastGot ? coinOf(lastGot) : (gotSuggestions.value[0] ?? null);
+  });
   const gotUsdPrice = computed(() => (gotCoin.value ? priceOf(gotCoin.value.code) : null));
 
   const autoReceived = computed(() =>
@@ -129,6 +150,12 @@ export function useConversionForm(
   function selectGot(coin: CryptoCatalogCoin) {
     pickedGot.value = coin;
     receivedTouched.value = false;
+  }
+
+  /** Повтор пары: обе валюты сразу, сумма начинается заново. */
+  function applyPair(pair: ExchangePair) {
+    selectGave(coinOf(pair.gave));
+    selectGot(coinOf(pair.got));
   }
 
   function applyShare(fraction: number) {
@@ -185,14 +212,14 @@ export function useConversionForm(
       );
       await refreshAfterCryptoRecord(queryClient, uid);
       toast({
-        title: 'Конвертация записана',
+        title: 'Обмен записан',
         description: `${formatCoinQuantity(amount, gave.symbol, gaveUsdPrice.value, { compact: true })} → ${formatCoinQuantity(quantity, got.symbol, gotUsdPrice.value, { compact: true })}`,
         variant: 'success',
       });
       return true;
     } catch (error) {
       console.error('Failed to record conversion:', error);
-      toast({ title: 'Ошибка', description: 'Не удалось записать конвертацию', variant: 'error' });
+      toast({ title: 'Ошибка', description: 'Не удалось записать обмен', variant: 'error' });
       return false;
     } finally {
       isSubmitting.value = false;
@@ -213,12 +240,14 @@ export function useConversionForm(
     availableLine,
     gotCoin,
     gotSuggestions,
+    pairs,
     seam,
     canSubmit,
     usdEstimate,
     // Действия
     selectGave,
     selectGot,
+    applyPair,
     applyShare,
     reset,
     submit,

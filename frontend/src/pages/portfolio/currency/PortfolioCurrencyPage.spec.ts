@@ -59,6 +59,20 @@ describe('экран валюты', () => {
     expect(textOf(w, '[data-testid="currency-summary"]')).toContain('Продано полностью');
     expect(w.find('[data-testid="price-ruler"]').exists()).toBe(false);
     expect(w.find('[data-testid="holdings"]').exists()).toBe(false);
+    // Менять нечего.
+    expect(w.find('[data-testid="currency-exchange"]').exists()).toBe(false);
+  });
+
+  it('у монеты с остатком есть «Обменять» — шторка открывается с этой монеты', async () => {
+    const w = await openCurrency('tether');
+
+    const button = w.find('[data-testid="currency-exchange"]');
+    expect(button.text()).toBe('Обменять USDT');
+    await button.trigger('click');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Обменять'));
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[data-testid="conversion-submit"]')).not.toBeNull(),
+    );
   });
 
   it('история — только операции этой валюты', async () => {

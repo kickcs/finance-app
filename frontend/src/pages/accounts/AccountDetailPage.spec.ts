@@ -208,16 +208,16 @@ describe('AccountDetailPage', () => {
       );
     }
 
-    it('есть криптовалюта с остатком — «Конвертация» открывает шторку', async () => {
+    it('есть криптовалюта с остатком — «Обмен» открывает шторку', async () => {
       serveBalances(balanceRow('UZS', 50000), balanceRow('CG:TETHER', 120));
       const wrapper = await renderPage();
 
       const action = wrapper.find('[data-testid="account-conversion"]');
-      expect(action.text()).toContain('Конвертация');
+      expect(action.text()).toContain('Обмен');
       expect(action.classes()).toContain('whitespace-nowrap');
       await action.trigger('click');
 
-      await vi.waitFor(() => expect(bodyText()).toContain('Конвертировать'));
+      await vi.waitFor(() => expect(bodyText()).toContain('Обменять'));
       expect(document.body.querySelector('[data-testid="conversion-sent"]')).not.toBeNull();
     });
 

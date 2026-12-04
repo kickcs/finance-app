@@ -14,6 +14,9 @@ import CurrencyOperations from '../ui/CurrencyOperations.vue';
 const EditTransactionModal = defineAsyncComponent(
   () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
 );
+const ConversionSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
+);
 const DeleteTransactionModal = defineAsyncComponent(
   () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
 );
@@ -35,6 +38,8 @@ const {
   editFlow,
   accounts,
   accountName,
+  canExchange,
+  exchange,
 } = usePortfolioCurrencyPage();
 const { currency } = useUserCurrency();
 const {
@@ -60,6 +65,16 @@ const toPortfolio = () => goBackOr({ name: ROUTE_NAMES.PORTFOLIO });
       <UButton variant="ghost" size="sm" @click="toPortfolio">
         <UIcon name="arrow_back" size="sm" class="mr-1" />
         Портфель
+      </UButton>
+      <UButton
+        v-if="canExchange && position"
+        variant="secondary"
+        size="sm"
+        data-testid="currency-exchange"
+        @click="exchange.open"
+      >
+        <UIcon name="currency_exchange" size="sm" class="mr-1" />
+        Обменять {{ position.symbol }}
       </UButton>
     </template>
 
@@ -142,6 +157,11 @@ const toPortfolio = () => goBackOr({ name: ROUTE_NAMES.PORTFOLIO });
       :currency="currency"
       :is-deleting="isDeleting"
       @confirm="handleDeleteTransaction"
+    />
+    <ConversionSheet
+      v-if="exchange.requested.value && position"
+      v-model="exchange.show.value"
+      :initial-gave="position.code"
     />
   </DesktopPage>
 </template>

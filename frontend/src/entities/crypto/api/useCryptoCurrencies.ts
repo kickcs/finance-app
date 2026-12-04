@@ -1,6 +1,6 @@
 import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { registerCurrencySymbols } from '@/shared/lib/format/currency';
+import { registerCurrencySymbols, registerStablecoins } from '@/shared/lib/format/currency';
 import { cryptoApi } from './cryptoApi';
 import { cryptoQueryKeys } from './queryKeys';
 import type { CryptoCurrency } from '../model/types';
@@ -10,6 +10,7 @@ export const RATES_REFRESH_MS = 5 * 60 * 1000;
 
 function registerSymbols(currencies: CryptoCurrency[]): void {
   registerCurrencySymbols(currencies.map((c) => [c.code, c.symbol] as const));
+  registerStablecoins(currencies.filter((c) => c.is_stablecoin).map((c) => c.code));
 }
 
 /**

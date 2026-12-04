@@ -8,7 +8,7 @@ import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
-import { useConversionForm } from './useConversionForm';
+import { useConversionForm, type ConversionFormOptions } from './useConversionForm';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
@@ -71,9 +71,12 @@ afterEach(async () => {
   await flushPromises();
 });
 
-async function mountForm(balances: Record<string, number> = { 'CG:TETHER': 10_379.7 }) {
+async function mountForm(
+  balances: Record<string, number> = { 'CG:TETHER': 10_379.7 },
+  options: ConversionFormOptions = {},
+) {
   const account = ref(binance(balances));
-  const mounted = mountComposable(() => useConversionForm(() => 'test-user-1', account));
+  const mounted = mountComposable(() => useConversionForm(() => 'test-user-1', account, options));
   wrapper = mounted.wrapper;
   const form = mounted.result;
   await vi.waitFor(() => expect(form.gotSuggestions.value.length).toBeGreaterThan(0));
@@ -110,6 +113,42 @@ describe('useConversionForm', () => {
 
     expect(form.gaveCode.value).toBe('CG:ETHEREUM');
     expect(form.gotSuggestions.value[0].code).toBe('CG:TETHER');
+  });
+
+  it('последняя пара задаёт «Отдал» и «Получил», если валюта есть в месте', async () => {
+    serve();
+    const { form } = await mountForm(
+      { 'CG:TETHER': 50, 'CG:BITCOIN': 1 },
+      {
+        recentPairs: [
+          { gave: 'CG:SOLANA', got: 'CG:BITCOIN' },
+          { gave: 'CG:TETHER', got: 'CG:ETHEREUM' },
+        ],
+      },
+    );
+
+    // Солану в месте не держат — её пара не предлагается.
+    expect(form.pairs.value).toEqual([{ gave: 'CG:TETHER', got: 'CG:ETHEREUM' }]);
+    expect(form.gaveCode.value).toBe('CG:TETHER');
+    expect(form.gotCoin.value?.code).toBe('CG:ETHEREUM');
+  });
+
+  it('стартовая валюта главнее последней пары; повтор пары ставит обе валюты', async () => {
+    serve();
+    const { form } = await mountForm(
+      { 'CG:TETHER': 50, 'CG:BITCOIN': 1 },
+      {
+        initialGave: 'CG:BITCOIN',
+        recentPairs: [{ gave: 'CG:TETHER', got: 'CG:ETHEREUM' }],
+      },
+    );
+
+    expect(form.gaveCode.value).toBe('CG:BITCOIN');
+    form.sent.value = 0.5;
+    form.applyPair({ gave: 'CG:TETHER', got: 'CG:ETHEREUM' });
+    expect(form.gaveCode.value).toBe('CG:TETHER');
+    expect(form.gotCoin.value?.code).toBe('CG:ETHEREUM');
+    expect(form.sent.value).toBe(0);
   });
 
   it('«Получил» подставляется по рынку, пока его не правили руками', async () => {
@@ -194,7 +233,7 @@ describe('useConversionForm', () => {
     expect(date).toBeGreaterThanOrEqual(before - 1000);
     expect(date).toBeLessThanOrEqual(Date.now());
     expect(toastSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Конвертация записана', variant: 'success' }),
+      expect.objectContaining({ title: 'Обмен записан', variant: 'success' }),
     );
   });
 

@@ -16,6 +16,9 @@ import PortfolioEmptyState from './ui/PortfolioEmptyState.vue';
 const AddCryptoSheet = defineAsyncComponent(
   () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
 );
+const ConversionSheet = defineAsyncComponent(
+  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
+);
 
 const {
   portfolio,
@@ -35,6 +38,7 @@ const {
   sheetRequested,
   addCryptoRequest,
   openAddCrypto,
+  exchange,
 } = usePortfolioPage();
 
 const scrollRef = ref<HTMLElement | null>(null);
@@ -67,6 +71,16 @@ async function handleRefresh() {
         </UButton>
       </template>
       <template #actions>
+        <UButton
+          v-if="openPositions.length"
+          variant="ghost"
+          icon-only
+          aria-label="Обменять криптовалюту"
+          data-testid="portfolio-exchange"
+          @click="exchange.open"
+        >
+          <UIcon name="currency_exchange" size="md" />
+        </UButton>
         <UButton
           variant="ghost"
           icon-only
@@ -165,5 +179,6 @@ async function handleRefresh() {
       :existing-account="addCryptoRequest.existingAccount"
       :suggested-currencies="openPositions"
     />
+    <ConversionSheet v-if="exchange.requested.value" v-model="exchange.show.value" />
   </div>
 </template>

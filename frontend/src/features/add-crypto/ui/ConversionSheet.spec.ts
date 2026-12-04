@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { renderWithProviders, mockUser, bodyText } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
+import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import type { AccountWithBalances } from '@/entities/account';
 import ConversionSheet from './ConversionSheet.vue';
@@ -23,6 +24,7 @@ const account = {
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
 afterEach(async () => {
+  localStorage.clear();
   wrapper?.unmount();
   wrapper = null;
   document.body.innerHTML = '';
@@ -38,9 +40,25 @@ async function inSheet<T extends Element = HTMLElement>(selector: string): Promi
   return found!;
 }
 
-function serve() {
+function accountResponse(id: string, name: string, balances: Record<string, number>) {
+  return {
+    ...mockAccountResponse,
+    id,
+    name,
+    balances: Object.entries(balances).map(([currency, balance]) => ({
+      id: `${id}-${currency}`,
+      accountId: id,
+      currency,
+      balance,
+      createdAt: '',
+    })),
+  };
+}
+
+function serve(accounts: unknown[] = []) {
   const created: Body[] = [];
   server.use(
+    http.get('*/api/accounts', () => HttpResponse.json(accounts)),
     http.get('*/api/crypto/currencies', () =>
       HttpResponse.json([
         cryptoCurrencyResponse('CG:TETHER', 'USDT', 1),
@@ -56,7 +74,7 @@ function serve() {
 }
 
 describe('ConversionSheet', () => {
-  it('«Всё» отдаёт весь остаток, «Получил» — по рынку, «Конвертировать» пишет и закрывает', async () => {
+  it('«Всё» отдаёт весь остаток, «Получил» — по рынку, «Обменять» пишет и закрывает', async () => {
     const created = serve();
     wrapper = renderWithProviders(ConversionSheet, {
       props: { modelValue: true, account },
@@ -85,5 +103,51 @@ describe('ConversionSheet', () => {
         toCurrency: 'CG:BITCOIN',
       }),
     ]);
+    // Пара запомнилась для следующего раза.
+    expect(JSON.parse(localStorage.getItem('ouro:exchange-pairs') ?? '[]')).toEqual([
+      { gave: 'CG:TETHER', got: 'CG:BITCOIN' },
+    ]);
+  });
+
+  it('без счёта место выбирается там, где больше стартовой монеты, и меняется чипом', async () => {
+    const created = serve([
+      accountResponse('acc-tg', 'Кошелёк Telegram', { 'CG:TETHER': 20 }),
+      accountResponse('acc-bn', 'Binance', { 'CG:TETHER': 300, 'CG:BITCOIN': 1 }),
+    ]);
+    localStorage.setItem(
+      'ouro:exchange-pairs',
+      JSON.stringify([{ gave: 'CG:TETHER', got: 'CG:BITCOIN' }]),
+    );
+    wrapper = renderWithProviders(ConversionSheet, {
+      props: { modelValue: true, initialGave: 'CG:TETHER' },
+      provideAuth: { user: mockUser },
+      attachTo: document.body,
+    });
+
+    const places = await inSheet('[data-testid="conversion-places"]');
+    await vi.waitFor(() =>
+      expect(places.querySelector('[aria-checked="true"]')?.textContent).toContain('Binance'),
+    );
+    expect((await inSheet('[data-testid="conversion-pairs"]')).textContent).toContain('USDT');
+    await vi.waitFor(() => expect(bodyText()).toContain('есть 300 USDT'));
+
+    const telegram = [...places.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Telegram'),
+    )!;
+    telegram.click();
+    await vi.waitFor(() => expect(bodyText()).toContain('есть 20 USDT'));
+
+    (await inSheet<HTMLButtonElement>('[data-testid="quick-share-1"]')).click();
+    const submit = await inSheet<HTMLButtonElement>('[data-testid="conversion-submit"]');
+    await vi.waitFor(() => expect(submit.disabled).toBe(false));
+    submit.click();
+    await vi.waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toEqual(
+      expect.objectContaining({
+        accountId: 'acc-tg',
+        toAccountId: 'acc-tg',
+        toCurrency: 'CG:BITCOIN',
+      }),
+    );
   });
 });

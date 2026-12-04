@@ -9,6 +9,7 @@ import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { TRANSFER_COLOR } from '@/shared/config/colors';
 import type { PaymentPartView, Transaction } from '../model/types';
 import { paymentTotal } from '../lib/paymentGroup';
+import { isExchange } from '../lib/exchange';
 import PaymentPartsSummary from './PaymentPartsSummary.vue';
 
 const props = defineProps<{
@@ -66,17 +67,20 @@ const amountColorClass = computed(() => {
   if (isAdjustment.value) {
     return props.transaction.is_debt_related ? 'text-danger' : 'text-success';
   }
+  if (isExchange(props.transaction)) return 'text-text-primary-light dark:text-text-primary-dark';
   if (isTransfer.value) return 'text-primary';
   if (props.transaction.type === 'income') return 'text-success';
   return 'text-danger';
 });
 
 const categoryName = computed(() => {
+  if (isExchange(props.transaction)) return 'Обмен';
   if (isTransfer.value) return 'Перевод';
   return category.value?.name || 'Транзакция';
 });
 
 const categoryIcon = computed(() => {
+  if (isExchange(props.transaction)) return 'currency_exchange';
   if (isTransfer.value) return 'swap_horiz';
   return category.value?.icon || 'receipt_long';
 });

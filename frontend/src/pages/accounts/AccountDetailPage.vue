@@ -36,6 +36,7 @@ import { goBackOr } from '@/app/router';
 import { isHeldCrypto } from '@/features/add-crypto/model/places';
 import { useProfile } from '@/shared/api';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
+import { useLazyOverlay } from '@/shared/lib/hooks/useLazyOverlay';
 
 // Конвертация нужна редко — чанк шторки грузится при первом открытии.
 const ConversionSheet = defineAsyncComponent(
@@ -66,13 +67,7 @@ const hasCryptoBalance = computed(
 // Конвертировать можно только то, что есть: криптовалюту с остатком.
 const canConvert = computed(() => !!account.value?.balances.some(isHeldCrypto));
 
-const showConversion = ref(false);
-// Шторка монтируется при первом открытии и дальше живёт, чтобы закрываться с анимацией.
-const conversionRequested = ref(false);
-function openConversion() {
-  conversionRequested.value = true;
-  showConversion.value = true;
-}
+const conversion = useLazyOverlay();
 
 // Account transactions with infinite scroll
 const {
@@ -247,7 +242,7 @@ async function handleAdjustBalance(data: {
             <!-- Info -->
             <div class="flex-1 min-w-0 pt-1">
               <p
-                class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark truncate"
+                class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark line-clamp-2 break-words"
               >
                 {{ account.name }}
               </p>
@@ -300,9 +295,11 @@ async function handleAdjustBalance(data: {
                   {{ getCurrencyLabel(balance.currency) }}
                 </span>
                 <div class="flex items-center gap-2">
+                  <!-- Тикер уже подписан слева: повтор справа выталкивал сумму за край. -->
                   <CurrencyAmount
                     :amount="balance.balance"
                     :currency="balance.currency"
+                    hide-symbol
                     class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark"
                   />
                   <button
@@ -334,7 +331,7 @@ async function handleAdjustBalance(data: {
                 <span
                   class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
                 >
-                  Прибыль и средняя цена по всем счетам
+                  Прибыль и средняя цена
                 </span>
               </span>
               <UIcon
@@ -348,10 +345,10 @@ async function handleAdjustBalance(data: {
               type="button"
               class="flex shrink-0 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-xl bg-surface-light px-3 text-xs font-medium text-text-primary-light transition-opacity hover:opacity-80 dark:bg-surface-dark dark:text-text-primary-dark"
               data-testid="account-conversion"
-              @click="openConversion"
+              @click="conversion.open"
             >
-              <UIcon name="swap_horiz" size="sm" class="text-primary" />
-              Конвертация
+              <UIcon name="currency_exchange" size="sm" class="text-primary" />
+              Обмен
             </button>
           </div>
 
@@ -361,7 +358,9 @@ async function handleAdjustBalance(data: {
               <UIcon name="edit" size="sm" class="mr-1.5" />
               Изменить
             </UButton>
+            <!-- У нескольких валют корректировка стоит у каждой строки баланса. -->
             <UButton
+              v-if="account.balances.length <= 1"
               variant="icon"
               class="w-11 shrink-0 hover:bg-surface-light dark:hover:bg-surface-dark"
               aria-label="Скорректировать баланс"
@@ -522,6 +521,7 @@ async function handleAdjustBalance(data: {
             :is-fetching-next-page="isFetchingNextPage"
             :get-account-name="getAccountName"
             height="min(calc(100dvh - 320px), 600px)"
+            fit-content
             @load-more="fetchNextPage"
             @transaction-click="handleTransactionClick"
           />
@@ -574,8 +574,8 @@ async function handleAdjustBalance(data: {
     />
 
     <ConversionSheet
-      v-if="conversionRequested && account"
-      v-model="showConversion"
+      v-if="conversion.requested.value && account"
+      v-model="conversion.show.value"
       :account="account"
     />
 
