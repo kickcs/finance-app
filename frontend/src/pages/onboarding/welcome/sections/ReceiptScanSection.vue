@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ReceiptFlow } from '../components';
-import { useSectionAnimation, SPRING_DEFAULT, SPRING_GENTLE } from '../composables';
+import { vMotion, useSectionAnimation, SPRING_DEFAULT, SPRING_GENTLE } from '../composables';
 
 const { sectionRef, isVisible } = useSectionAnimation();
 </script>

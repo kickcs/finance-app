@@ -6,7 +6,13 @@ import type { HtmlTagDescriptor, Plugin } from 'vite';
  * Matches hashed font filenames in the bundle and generates preload tags.
  */
 export function fontPreloadPlugin(): Plugin {
-  const CRITICAL_FONTS = ['inter-latin-wght-normal', 'inter-cyrillic-wght-normal'];
+  // currency — 8 КБ знаков валют: ₿/₮/₽ есть на главной, без preload они
+  // находятся только после отрисовки и дают сдвиг макета на подмене шрифта
+  const CRITICAL_FONTS = [
+    'inter-latin-wght-normal',
+    'inter-cyrillic-wght-normal',
+    'inter-currency-wght-normal',
+  ];
 
   return {
     name: 'font-preload',

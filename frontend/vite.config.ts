@@ -10,10 +10,13 @@ import {
 } from './src/app/plugins/appShellPrecachePlugin';
 import { fontPreloadPlugin } from './src/app/plugins/fontPreloadPlugin';
 import { inlineLoaderIconPlugin } from './src/app/plugins/inlineLoaderIconPlugin';
+import { vueRuntimeOnlyPlugin } from './src/app/plugins/vueRuntimeOnlyPlugin';
+import { appModuleSideEffects } from './src/app/plugins/barrelSideEffects';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
   plugins: [
+    vueRuntimeOnlyPlugin(),
     vue(),
     fontPreloadPlugin(),
     inlineLoaderIconPlugin(),
@@ -93,7 +96,7 @@ export default defineConfig({
               // и чанк макета, без которого приложение не поднимется совсем.
               // Сходимость с реальным числом файлов сторожит
               // `scripts/check-runtime-cache-budget.mjs` после сборки.
-              expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              expiration: { maxEntries: 260, maxAgeSeconds: 60 * 60 * 24 * 30 },
               cacheableResponse: { statuses: [200] },
             },
           },
@@ -175,6 +178,10 @@ export default defineConfig({
     // Target modern browsers for smaller bundles
     target: 'es2020',
     rolldownOptions: {
+      // Импорт из barrel'а ведём прямо в нужный модуль, а не во все реэкспорты слайса:
+      // так из чанка Главной ушли модалки, шторки и календари соседних фич.
+      experimental: { lazyBarrel: true },
+      treeshake: { moduleSideEffects: appModuleSideEffects },
       output: {
         // Вручную группируем только то, что нужно каждой странице без исключения.
         //

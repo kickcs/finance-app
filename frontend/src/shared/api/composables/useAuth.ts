@@ -79,6 +79,49 @@ function optimisticUserFromPayload(payload: JwtAuthPayload): User {
   };
 }
 
+/**
+ * Сессия больше не жива: refresh-кука отвергнута или /auth/me ответил 401.
+ * Уводим на вход, только если пользователь стоит на закрытом маршруте.
+ */
+function handleSessionLost() {
+  clearTokens();
+  user.value = null;
+  import('@/app/router').then(async ({ router }) => {
+    // Ответ может прийти раньше, чем завершится стартовая навигация: до неё
+    // currentRoute — пустой START_LOCATION без meta, и редирект бы не случился
+    await router.isReady().catch(() => {});
+    if (router.currentRoute.value.meta.requiresAuth) {
+      router.push({ name: ROUTE_NAMES.LOGIN });
+    }
+  });
+}
+
+// Сверяет оптимистичного пользователя с сервером, не задерживая отрисовку
+function verifyUserInBackground() {
+  http
+    .get<User>('/auth/me')
+    .then((userData) => {
+      user.value = userData;
+      // Sync localStorage with authoritative data
+      if (userData.currency) {
+        localStorage.setItem(STORAGE_KEYS.SELECTED_CURRENCY, userData.currency);
+      }
+      if (userData.hasCompletedOnboarding) {
+        localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETE, 'true');
+      }
+      if (userData.demoExpiresAt) {
+        localStorage.setItem(STORAGE_KEYS.DEMO_EXPIRES_AT, userData.demoExpiresAt);
+      }
+    })
+    .catch((err) => {
+      // Only logout on 401 (token truly invalid)
+      // Network errors, 500s, timeouts — keep optimistic user working
+      if (err instanceof HttpError && err.status === 401) {
+        handleSessionLost();
+      }
+    });
+}
+
 // Initialize auth once at app start
 export async function initializeAuth(): Promise<User | null> {
   if (isInitialized.value) {
@@ -89,75 +132,42 @@ export async function initializeAuth(): Promise<User | null> {
     isLoading.value = true;
     error.value = null;
 
-    let token = getAccessToken();
+    const token = getAccessToken();
     if (!token) {
       user.value = null;
       return null;
     }
 
-    // If token is expired, try refreshing via httpOnly cookie before giving up
-    if (isTokenExpired(token)) {
-      const result = await refreshTokensWithReason();
-      if (result === 'auth_error') {
-        clearTokens();
-        user.value = null;
-        return null;
-      }
-      if (result === 'network_error') {
-        // Backend unreachable (deploying/restarting) — use optimistic user
-        // Tokens are kept; next request will retry refresh automatically
-        const payload = parseJwtAuth(token);
-        user.value = payload ? optimisticUserFromPayload(payload) : null;
-        return user.value;
-      }
-      // success — use the refreshed token
-      token = getAccessToken()!;
-    }
-
-    // Set optimistic user from JWT immediately — unblocks router + UI
+    // Оптимистичный пользователь из JWT сразу открывает роутер и UI
     const optimisticUser = createOptimisticUser(token);
-    if (optimisticUser) {
-      user.value = optimisticUser;
-      isLoading.value = false;
-
-      // Verify with /auth/me in background (non-blocking)
-      http
-        .get<User>('/auth/me')
-        .then((userData) => {
-          user.value = userData;
-          // Sync localStorage with authoritative data
-          if (userData.currency) {
-            localStorage.setItem(STORAGE_KEYS.SELECTED_CURRENCY, userData.currency);
-          }
-          if (userData.hasCompletedOnboarding) {
-            localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETE, 'true');
-          }
-          if (userData.demoExpiresAt) {
-            localStorage.setItem(STORAGE_KEYS.DEMO_EXPIRES_AT, userData.demoExpiresAt);
-          }
-        })
-        .catch((err) => {
-          // Only logout on 401 (token truly invalid)
-          // Network errors, 500s, timeouts — keep optimistic user working
-          if (err instanceof HttpError && err.status === 401) {
-            clearTokens();
-            user.value = null;
-            import('@/app/router').then(({ router }) => {
-              const currentRoute = router.currentRoute.value;
-              if (currentRoute.meta.requiresAuth) {
-                router.push({ name: ROUTE_NAMES.LOGIN });
-              }
-            });
-          }
-        });
-
-      return optimisticUser;
+    if (!optimisticUser) {
+      // Fallback: JWT decode failed, fetch synchronously
+      const userData = await http.get<User>('/auth/me');
+      user.value = userData;
+      return user.value;
     }
 
-    // Fallback: JWT decode failed, fetch synchronously
-    const userData = await http.get<User>('/auth/me');
-    user.value = userData;
-    return user.value;
+    user.value = optimisticUser;
+    isLoading.value = false;
+
+    if (isTokenExpired(token)) {
+      // Access-токен живёт минуты, поэтому истёкший — обычное дело при холодном
+      // старте PWA. Обновляем его фоном: ожидание ответа держало заставку на
+      // целый сетевой круг, а запросы данных и так ждут этот refresh в http.ts.
+      void refreshTokensWithReason().then((result) => {
+        if (result === 'auth_error') {
+          handleSessionLost();
+        } else if (result === 'success') {
+          verifyUserInBackground();
+        }
+        // network_error: бэкенд недоступен — работаем на оптимистичном
+        // пользователе, следующий запрос повторит refresh сам
+      });
+    } else {
+      verifyUserInBackground();
+    }
+
+    return optimisticUser;
   } catch (err) {
     clearTokens();
     user.value = null;

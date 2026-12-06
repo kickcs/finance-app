@@ -20,6 +20,19 @@ const ALWAYS_PRECACHED = [
   /^fonts\/.+\.woff2$/,
 ];
 
+/**
+ * Ленивые чанки, без которых не покажется стартовый экран залогиненного
+ * пользователя: макет и Главная. Иначе после каждого деплоя первый запуск новой
+ * версии ждал их из сети, а офлайн-старт зависел от того, не вытеснил ли их LRU
+ * рантайм-кэша.
+ */
+const FIRST_SCREEN_MODULES = [
+  /\/src\/app\/layouts\/ui\/MobileLayout\.vue$/,
+  /\/src\/app\/layouts\/ui\/DesktopLayout\.vue$/,
+  /\/src\/pages\/dashboard\/DashboardPage\.vue$/,
+  /\/src\/pages\/dashboard\/desktop\/DashboardDesktopPage\.vue$/,
+];
+
 const shellFiles = new Set<string>();
 
 export function appShellPrecachePlugin(): Plugin {
@@ -45,6 +58,23 @@ export function appShellPrecachePlugin(): Plugin {
       };
 
       visit(entry.fileName);
+
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk' || !chunk.facadeModuleId) continue;
+        const id = chunk.facadeModuleId;
+        if (FIRST_SCREEN_MODULES.some((pattern) => pattern.test(id))) visit(chunk.fileName);
+      }
+
+      const missing = FIRST_SCREEN_MODULES.filter(
+        (pattern) =>
+          !Object.values(bundle).some(
+            (chunk) => chunk.type === 'chunk' && pattern.test(chunk.facadeModuleId ?? ''),
+          ),
+      );
+      if (missing.length) {
+        // Переименованный файл молча выпал бы из precache — пусть сборка скажет об этом
+        this.error(`Не найдены чанки первого экрана: ${missing.join(', ')}`);
+      }
     },
   };
 }

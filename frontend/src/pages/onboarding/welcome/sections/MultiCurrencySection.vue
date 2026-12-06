@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useSectionAnimation, useCountUp, SPRING_DEFAULT, SPRING_GENTLE } from '../composables';
+import {
+  vMotion,
+  useSectionAnimation,
+  useCountUp,
+  SPRING_DEFAULT,
+  SPRING_GENTLE,
+} from '../composables';
 
 const { sectionRef, isVisible } = useSectionAnimation();
 

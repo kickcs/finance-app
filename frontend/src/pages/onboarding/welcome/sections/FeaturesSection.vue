@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SPRING_DEFAULT, SPRING_GENTLE, SPRING_BOUNCY } from '../composables';
+import { vMotion, SPRING_DEFAULT, SPRING_GENTLE, SPRING_BOUNCY } from '../composables';
 
 const splitShares = [
   { name: 'Вы', color: 'border-indigo-500/20 bg-indigo-500/10 text-indigo-300', amount: '$25' },

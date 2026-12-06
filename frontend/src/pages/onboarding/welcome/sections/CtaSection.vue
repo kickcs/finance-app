@@ -3,7 +3,7 @@ import { useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { DemoSetupScreen, useDemoSetup } from '@/features/demo-mode';
-import { SPRING_DEFAULT } from '../composables';
+import { vMotion, SPRING_DEFAULT } from '../composables';
 
 const router = useRouter();
 const { showDemoSetup, demoError, startDemo, onDemoComplete, onDemoError } = useDemoSetup();
