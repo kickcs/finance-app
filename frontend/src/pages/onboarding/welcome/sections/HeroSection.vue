@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { BalanceCard, ScrollHint } from '../components';
-import { useSectionAnimation, SPRING_DEFAULT, SPRING_GENTLE } from '../composables';
+import { vMotion, useSectionAnimation, SPRING_DEFAULT, SPRING_GENTLE } from '../composables';
 import { useMouseInElement } from '@vueuse/core';
 
 const { sectionRef, isVisible } = useSectionAnimation();

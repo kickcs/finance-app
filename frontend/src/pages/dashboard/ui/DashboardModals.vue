@@ -2,21 +2,15 @@
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import type { BudgetCurrentResponse } from '@/entities/budget';
-import { InstallPwaModal } from '@/features/install-pwa';
-import {
-  QuickActionModal,
-  type QuickAction,
-  type QuickActionPayload,
-} from '@/features/configure-quick-action';
-import { FinancialPeriodModal } from '@/features/configure-financial-period';
-import { SetBudgetSheet } from '@/features/set-budget';
+import type { QuickAction, QuickActionPayload } from '@/features/configure-quick-action';
+import { defineAsyncComponent, reactive, watchEffect } from 'vue';
 
 /**
  * Четыре модалки Главной, общие для мобильной и десктопной страниц:
  * PWA-инсталляция, быстрое действие, финансовый период, бюджет. Всё, чего нет
  * в DashboardContext, приходит пропами.
  */
-defineProps<{
+const props = defineProps<{
   showInstallModal: boolean;
   showQuickActionModal: boolean;
   showFinancialPeriodModal: boolean;
@@ -27,7 +21,6 @@ defineProps<{
   budget: BudgetCurrentResponse | null;
   budgetSaving: boolean;
 }>();
-
 const emit = defineEmits<{
   'update:showInstallModal': [value: boolean];
   'update:showQuickActionModal': [value: boolean];
@@ -38,15 +31,41 @@ const emit = defineEmits<{
   'budget-save': [amount: number];
   'budget-reset': [];
 }>();
+// Модалки не нужны первому кадру Главной, а тянут календарь, выбор категорий и
+// шторки — грузим их чанки при первом открытии
+const InstallPwaModal = defineAsyncComponent(
+  () => import('@/features/install-pwa/ui/InstallPwaModal.vue'),
+);
+const QuickActionModal = defineAsyncComponent(
+  () => import('@/features/configure-quick-action/ui/QuickActionModal.vue'),
+);
+const FinancialPeriodModal = defineAsyncComponent(
+  () => import('@/features/configure-financial-period/ui/FinancialPeriodModal.vue'),
+);
+const SetBudgetSheet = defineAsyncComponent(
+  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
+);
+
+// Однажды открытая модалка остаётся смонтированной: иначе v-if срезал бы
+// анимацию закрытия
+const opened = reactive({ install: false, quickAction: false, period: false, budget: false });
+watchEffect(() => {
+  if (props.showInstallModal) opened.install = true;
+  if (props.showQuickActionModal) opened.quickAction = true;
+  if (props.showFinancialPeriodModal) opened.period = true;
+  if (props.showBudgetSheet) opened.budget = true;
+});
 </script>
 
 <template>
   <InstallPwaModal
+    v-if="opened.install"
     :model-value="showInstallModal"
     @update:model-value="emit('update:showInstallModal', $event)"
   />
 
   <QuickActionModal
+    v-if="opened.quickAction"
     :model-value="showQuickActionModal"
     :accounts="accounts"
     :expense-categories="expenseCategories"
@@ -57,11 +76,13 @@ const emit = defineEmits<{
   />
 
   <FinancialPeriodModal
+    v-if="opened.period"
     :model-value="showFinancialPeriodModal"
     @update:model-value="emit('update:showFinancialPeriodModal', $event)"
   />
 
   <SetBudgetSheet
+    v-if="opened.budget"
     :model-value="showBudgetSheet"
     :current-amount="budget?.budget?.amount"
     :is-override="budget?.budget?.isDefault === false"

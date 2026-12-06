@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DebtCard } from '../components';
-import { useSectionAnimation, SPRING_DEFAULT } from '../composables';
+import { vMotion, useSectionAnimation, SPRING_DEFAULT } from '../composables';
 
 const { sectionRef, isVisible } = useSectionAnimation();
 </script>

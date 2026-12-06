@@ -76,7 +76,11 @@ const [, restored] = persistQueryClient({
 // Восстановленный снимок — только для мгновенной отрисовки: пока приложение было
 // закрыто, данные могли поменяться (например, в Telegram Mini App), поэтому
 // сразу помечаем их устаревшими и перезапрашиваем в фоне.
-void restored.then(() => queryClient.invalidateQueries({ predicate: isUserDataQuery }));
+// `cancelRefetch: false`: снимок восстанавливается уже после того, как App.vue
+// запустил свои запросы, и отмена с перезапуском слала профиль и категории дважды.
+void restored.then(() =>
+  queryClient.invalidateQueries({ predicate: isUserDataQuery }, { cancelRefetch: false }),
+);
 
 // Курсы валют не меняются от действий пользователя, а запрос у них тяжелее прочих.
 const NON_USER_DATA_PREFIXES = new Set(['exchangeRates']);

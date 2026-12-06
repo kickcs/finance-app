@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useCountUp } from '../composables';
+import { vMotion, useCountUp } from '../composables';
 
 const props = defineProps<{
   isVisible: boolean;
