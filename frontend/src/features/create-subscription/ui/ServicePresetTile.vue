@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { UIcon, BrandIcon, hasBrandIcon } from '@/shared/ui';
-import { quickActionFillStyle } from '@/pages/dashboard/ui/compact/constants';
+import { quickActionFillStyle } from '@/shared/lib/utils/quickActionStyle';
 import type { ServicePreset } from '@/entities/recurring-subscription';
 
 defineProps<{

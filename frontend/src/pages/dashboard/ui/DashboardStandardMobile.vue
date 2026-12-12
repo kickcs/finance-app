@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue';
-import { PullToRefresh, UIcon, DiscoveryDot } from '@/shared/ui';
+import { PullToRefresh } from '@/shared/ui';
 import { ACTIVITY_WIDGET_IDS } from '@/shared/config/dashboard';
 import { BalanceCard } from '@/widgets/balance-card';
 import { PushNotificationBanner } from '@/widgets/push-notification-banner';
@@ -44,14 +44,12 @@ const {
   analyticsLoading,
   budgetLoading,
   balanceLoading,
-  showSettingsDot,
   scrollContainerRef,
   onRefresh,
   nav,
   toggleHidden,
   openBudgetSheet,
   openFinancialPeriodModal,
-  openDashboardSettings,
   dismissPortfolioInvite,
 } = useDashboardContext();
 
@@ -164,21 +162,6 @@ const firstActivityWidgetId = computed(() =>
           />
         </section>
       </template>
-
-      <section class="flex justify-center mt-2 pb-4">
-        <div class="relative">
-          <button
-            type="button"
-            data-testid="dashboard-settings-btn"
-            class="flex items-center gap-2 text-body-sm font-medium text-text-tertiary-light dark:text-text-tertiary-dark hover:text-text-secondary-light dark:hover:text-text-secondary-dark transition-colors px-4 py-2 rounded-xl hover:bg-surface-light dark:hover:bg-surface-dark"
-            @click="openDashboardSettings"
-          >
-            <UIcon name="tune" size="sm" />
-            Настроить вид дашборда
-          </button>
-          <DiscoveryDot :show="showSettingsDot" />
-        </div>
-      </section>
     </div>
   </PullToRefresh>
 </template>

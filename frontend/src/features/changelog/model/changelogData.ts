@@ -29,6 +29,17 @@ export const CHANGELOG_TYPE_CONFIG: Record<
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.104',
+    date: '2026-12-12',
+    title: 'Главная на телефоне стала спокойнее',
+    items: [
+      {
+        type: 'improvement',
+        text: 'Убрали компактный режим главной, переключатель темы и кнопку «Настроить вид» внизу. Тема меняется в профиле, вид главной — через иконку настроек вверху.',
+      },
+    ],
+  },
+  {
     version: '1.0.103',
     date: '2026-12-06',
     title: 'Приложение открывается вдвое быстрее',

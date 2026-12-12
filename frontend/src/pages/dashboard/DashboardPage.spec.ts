@@ -190,11 +190,6 @@ describe('DashboardPage', () => {
       const wrapper = await renderPage();
       expect(wrapper.find('[data-testid="dashboard-mobile-layout"]').exists()).toBe(true);
     });
-
-    it('shows customize dashboard button', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Настроить вид дашборда');
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -369,32 +364,6 @@ describe('DashboardPage', () => {
       expect(row).toContain('500,05\u00A0млн');
       expect(row).toContain('BTC');
       expect(row).not.toContain('CG:BITCOIN');
-    });
-
-    it('в компактном виде криптосчёт показывает стоимость по курсу', async () => {
-      localStorage.setItem('dashboard_compact_mode', 'true');
-      useCryptoScenario({
-        cryptoBalances: [['CG:BITCOIN', 0.5]],
-        currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
-      });
-
-      const wrapper = await renderPage();
-
-      expect(wrapper.find('[data-testid="compact-accounts"]').text()).toContain('500,05\u00A0млн');
-    });
-
-    it('в компактном виде без курса — количество криптовалюты, а не первый баланс', async () => {
-      localStorage.setItem('dashboard_compact_mode', 'true');
-      useCryptoScenario({
-        cryptoBalances: [['CG:SOLANA', 10]],
-        currencies: [cryptoCurrency('CG:SOLANA', 'SOL', null)],
-      });
-
-      const wrapper = await renderPage();
-
-      const chip = wrapper.find('[data-testid="compact-accounts"]').text();
-      expect(chip).toContain('10\u00A0SOL');
-      expect(chip).not.toContain('UZS');
     });
 
     it('без криптовалюты подписи о курсе нет', async () => {
@@ -850,19 +819,6 @@ describe('DashboardPage', () => {
       expect(pushSpy).toHaveBeenCalledWith({ name: 'accounts' });
     });
 
-    it('navigates to dashboard settings on settings-click', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const settingsBtn = wrapper.find('[data-testid="dashboard-settings-btn"]');
-      await settingsBtn.trigger('click');
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'dashboard-settings' });
-    });
-
     it('navigates to accounts on BalanceCard balance-click', async () => {
       const router = createTestRouter(routes);
       router.push('/');
@@ -1048,45 +1004,6 @@ describe('DashboardPage', () => {
       await flushPromises();
 
       expect(pushSpy).toHaveBeenCalledWith({ name: 'dashboard-settings' });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Compact Pro Mode (XDS-30)
-  // -----------------------------------------------------------------------
-  describe('compact pro mode', () => {
-    it('renders standard layout by default', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="dashboard-mobile-layout"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="dashboard-compact-layout"]').exists()).toBe(false);
-    });
-
-    it('renders compact layout when localStorage flag is set', async () => {
-      localStorage.setItem('dashboard_compact_mode', 'true');
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="dashboard-compact-layout"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="dashboard-mobile-layout"]').exists()).toBe(false);
-    });
-
-    it('reflects compact state on the DashboardCompactToggle', async () => {
-      localStorage.setItem('dashboard_compact_mode', 'true');
-      const wrapper = await renderPage();
-      const toggle = wrapper.findComponent({ name: 'DashboardCompactToggle' });
-      expect(toggle.exists()).toBe(true);
-      // aria-pressed on the underlying button reflects the context state
-      expect(toggle.find('button').attributes('aria-pressed')).toBe('true');
-    });
-
-    it('toggles compact mode when DashboardCompactToggle is clicked', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="dashboard-compact-layout"]').exists()).toBe(false);
-
-      const toggle = wrapper.findComponent({ name: 'DashboardCompactToggle' });
-      await toggle.find('button').trigger('click');
-      await flushPromises();
-
-      expect(wrapper.find('[data-testid="dashboard-compact-layout"]').exists()).toBe(true);
-      expect(localStorage.getItem('dashboard_compact_mode')).toBe('true');
     });
   });
 });

@@ -52,7 +52,6 @@ export interface DashboardContext {
   // Identity / preferences
   userId: Ref<string | null>;
   isHidden: Ref<boolean>;
-  isCompactMode: Ref<boolean>;
 
   // Currency conversion (cached, shared across widgets)
   convert: (amount: number, fromCurrency: string) => number;
@@ -85,7 +84,6 @@ export interface DashboardContext {
 
   // Handlers
   toggleHidden: () => void;
-  toggleCompactMode: () => void;
   openBudgetSheet: () => void;
   openFinancialPeriodModal: () => void;
   openDashboardSettings: () => void;
