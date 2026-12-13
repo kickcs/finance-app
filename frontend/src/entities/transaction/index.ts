@@ -23,6 +23,9 @@ export type { UseGroupedTransactionsOptions } from './model/useGroupedTransactio
 export { buildPaymentSiblingRow, paymentGroupIds, paymentTotal } from './lib/paymentGroup';
 export { isDebtRecordOutsideSettlement } from './lib/debtRecord';
 export { stripHash, normalizeTagInput } from './lib/hashtag';
+export { formatTransactionAmount } from './lib/formatAmount';
+export { transactionTitle, transactionAmountClass, transactionIcon } from './lib/display';
+export { isExchange } from './lib/exchange';
 
 // API
 export * from './api';

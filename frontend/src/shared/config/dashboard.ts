@@ -25,12 +25,19 @@ export const WIDGET_LABELS: Record<WidgetId, string> = {
   portfolio: 'Портфель',
 };
 
-/** Widget IDs that are rendered inside the combined DashboardActivityColumn. */
-export const ACTIVITY_WIDGET_IDS: ReadonlySet<string> = new Set<WidgetId>([
-  'transactions',
+/** Блоки мобильной главной — только их показывают настройки главной на телефоне. */
+export const MOBILE_WIDGET_IDS: readonly WidgetId[] = [
+  'accounts',
+  'quick_actions',
   'debts',
-  'subscriptions',
-]);
+  'transactions',
+];
+
+/** Названия блоков, как их видно на мобильной главной: там операции идут вместе с фразой о тратах. */
+export const MOBILE_WIDGET_LABELS: Partial<Record<WidgetId, string>> = {
+  quick_actions: 'Быстрые траты',
+  transactions: 'Траты и операции',
+};
 
 /** Widget IDs that the desktop side panel is allowed to render. */
 export const SIDE_PANEL_WIDGET_IDS: ReadonlySet<WidgetId> = new Set<WidgetId>([

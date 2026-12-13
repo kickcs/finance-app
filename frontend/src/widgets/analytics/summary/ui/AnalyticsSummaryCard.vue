@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { UCard, UIcon, Skeleton } from '@/shared/ui';
+import { paceZone, type PaceZone } from '@/entities/budget';
 import { useCountUp } from '@/shared/lib/hooks/useCountUp';
 import {
   formatCurrency,
@@ -16,8 +17,10 @@ const props = defineProps<{
   availableBalance: number;
   daysInPeriod: number;
   daysRemaining: number;
+  /** Доля периода к концу сегодняшнего дня (0–1) — та же, что у графика «Темп расходов». */
+  elapsedShare: number;
   currency: string;
-  /** Бюджет периода в валюте пользователя; 0 или undefined — бюджет не задан. */
+  /** Бюджет периода в валюте пользователя для полосы; 0 или undefined — бюджет не задан. */
   budgetAmount?: number;
   /** Изменение расхода к прошлому периоду в процентах. */
   comparisonPercent?: number;
@@ -26,6 +29,9 @@ const props = defineProps<{
   balanceLabel?: string;
   loading?: boolean;
 }>();
+
+/** `footer` — строка под чертой внизу карточки, у аналитики это «Бюджет на месяц». */
+defineSlots<{ footer?: () => unknown }>();
 
 const animated = useCountUp({
   income: () => props.income,
@@ -46,42 +52,37 @@ const avgDailyExpense = computed(() =>
   props.daysInPeriod <= 0 ? 0 : props.expense / props.daysInPeriod,
 );
 
-const safeDaily = computed(() =>
-  props.daysRemaining <= 0 ? props.availableBalance : props.availableBalance / props.daysRemaining,
-);
-
 const hasBudget = computed(() => !!props.budgetAmount && props.budgetAmount > 0);
+
+/** Остаток бюджета; null — бюджета нет, и в день делится остаток на счетах. */
+const budgetLeft = computed(() => (hasBudget.value ? props.budgetAmount! - props.expense : null));
+
+const safeDaily = computed(() => {
+  const pool = budgetLeft.value ?? props.availableBalance;
+  return props.daysRemaining <= 0 ? pool : pool / props.daysRemaining;
+});
 
 /** Доля бюджета, которую уже съели расходы. Может быть больше 100. */
 const spentPercent = computed(() =>
   hasBudget.value ? (props.expense / props.budgetAmount!) * 100 : 0,
 );
 
-/** Доля периода, которая уже прошла. Для завершённого периода — весь он. */
-const elapsedPercent = computed(() => {
-  if (props.isPastPeriod || props.daysInPeriod <= 0) return 100;
-  const elapsed = props.daysInPeriod - props.daysRemaining;
-  return Math.min(100, Math.max(0, (elapsed / props.daysInPeriod) * 100));
-});
+/** План на сегодня в процентах бюджета. Завершённый период прошёл целиком. */
+const elapsedPercent = computed(() => (props.isPastPeriod ? 100 : props.elapsedShare * 100));
 
-/** Маркер «сегодня» имеет смысл только на незавершённом периоде с бюджетом. */
+/** Маркер плана имеет смысл только на незавершённом периоде с бюджетом. */
 const showTodayMarker = computed(
   () => hasBudget.value && !props.isPastPeriod && elapsedPercent.value < 100,
 );
 
-/**
- * Три состояния вместо двух: «уложился в бюджет, но тратишь быстрее срока» —
- * это предупреждение, а не провал, и отличать его от перерасхода полезно.
- */
-const paceStatus = computed<'good' | 'warning' | 'danger'>(() => {
-  if (!hasBudget.value) return props.expense > props.income ? 'warning' : 'good';
-  if (spentPercent.value >= 100) return 'danger';
-  if (spentPercent.value > elapsedPercent.value) return 'warning';
-  return 'good';
+/** Вердикт — тот же, что у графика «Темп расходов»: порознь полоса и подпись графика спорили. */
+const paceStatus = computed<PaceZone>(() => {
+  if (!hasBudget.value) return props.expense > props.income ? 'warning' : 'success';
+  return paceZone(props.expense, (props.budgetAmount! * elapsedPercent.value) / 100);
 });
 
 const STATUS_STYLES = {
-  good: { fill: 'bg-success', text: 'text-success' },
+  success: { fill: 'bg-success', text: 'text-success' },
   warning: { fill: 'bg-warning', text: 'text-warning' },
   danger: { fill: 'bg-danger', text: 'text-danger' },
 } as const;
@@ -100,6 +101,13 @@ const barCaption = computed(() => {
   return props.income > 0 ? 'расход к доходу' : 'расходы за период';
 });
 
+const isBudgetSpent = computed(() => budgetLeft.value !== null && budgetLeft.value <= 0);
+
+const safeDailyTone = computed<PaceZone>(() => {
+  if (isBudgetSpent.value) return 'danger';
+  return safeDaily.value < avgDailyExpense.value ? 'warning' : 'success';
+});
+
 /**
  * Строка собирается целиком, а не по кускам в шаблоне: перенос строки между
  * интерполяцией и `<template>` печатался пробелом, и выходило «… UZS /день».
@@ -107,10 +115,22 @@ const barCaption = computed(() => {
  * суффикс исчезает — иначе «можно тратить X/день» стояло под «последний день».
  */
 const safeDailyCaption = computed(() => {
+  if (isBudgetSpent.value) {
+    const over = -budgetLeft.value!;
+    return over > 0
+      ? `Бюджет превышен на ${formatCurrency(over, props.currency, COMPACT_FORMAT)}`
+      : 'Бюджет исчерпан';
+  }
+
   const amount = formatCurrency(Math.max(0, safeDaily.value), props.currency, COMPACT_FORMAT);
   const perDay = props.daysRemaining > 0 ? `${amount}/день` : amount;
-  const scope = props.balanceLabel ? ` · ${props.balanceLabel.toLowerCase()}` : '';
+  // Под полосой место остатка дней занял маркер плана — число дней переезжает сюда.
+  if (budgetLeft.value !== null) {
+    const days = showTodayMarker.value ? ` ещё ${props.daysRemaining} дн.` : '';
+    return `Можно потратить ${perDay}${days}`;
+  }
 
+  const scope = props.balanceLabel ? ` · ${props.balanceLabel.toLowerCase()}` : '';
   return `Можно потратить ${perDay}${scope}`;
 });
 
@@ -162,9 +182,9 @@ const comparisonClass = computed(() =>
         {{ formatCurrency(animated.expense.value, currency, COMPACT_FORMAT) }}
       </p>
 
-      <!-- Полоса бюджета с маркером «сегодня»: заливка левее маркера — идёте с
-           запасом, правее — обгоняете срок. Один взгляд вместо сравнения двух
-           процентов в уме. -->
+      <!-- Полоса бюджета с маркером плана на сегодня: заливка левее маркера —
+           идёте с запасом, правее — обгоняете план. Подпись маркера — в строке
+           под полосой, плавающая «сегодня» налезала на подписи. -->
       <div class="mt-3">
         <div
           class="relative h-2 rounded-full bg-surface-light dark:bg-surface-dark overflow-hidden"
@@ -183,24 +203,29 @@ const comparisonClass = computed(() =>
 
         <div v-if="showTodayMarker" class="relative h-0">
           <span
+            data-testid="summary-plan-marker"
             class="absolute -top-3.5 w-px h-3.5 bg-text-primary-light dark:bg-text-primary-dark"
             :style="{ left: `${elapsedPercent}%` }"
             aria-hidden="true"
           />
-          <span
-            class="absolute top-0.5 -translate-x-1/2 text-caption-xs text-text-tertiary-light dark:text-text-tertiary-dark whitespace-nowrap"
-            :style="{ left: `${elapsedPercent}%` }"
-          >
-            сегодня
-          </span>
         </div>
 
         <div
-          class="flex items-center justify-between gap-2 text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
-          :class="showTodayMarker ? 'mt-4' : 'mt-1.5'"
+          class="mt-1.5 flex items-center justify-between gap-2 text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
         >
           <span class="truncate">{{ barCaption }}</span>
-          <span class="shrink-0">{{ remainingCaption }}</span>
+          <span
+            v-if="showTodayMarker"
+            data-testid="summary-plan-caption"
+            class="shrink-0 flex items-center gap-1"
+          >
+            <span
+              class="w-px h-2.5 bg-text-primary-light dark:bg-text-primary-dark"
+              aria-hidden="true"
+            />
+            план на сегодня {{ formatPercentage(elapsedPercent, 0) }}
+          </span>
+          <span v-else class="shrink-0">{{ remainingCaption }}</span>
         </div>
       </div>
 
@@ -238,15 +263,23 @@ const comparisonClass = computed(() =>
         </div>
       </div>
 
-      <!-- Самое действенное число периода: сколько можно тратить в день и не уйти в минус. -->
+      <!-- Самое действенное число периода: сколько можно тратить в день и не выйти
+           за бюджет, а без бюджета — не уйти в минус. -->
       <div
         v-if="!isPastPeriod"
         data-testid="summary-safe-daily"
         class="mt-2.5 flex items-center gap-1.5 text-caption"
-        :class="STATUS_STYLES[safeDaily < avgDailyExpense ? 'warning' : 'good'].text"
+        :class="STATUS_STYLES[safeDailyTone].text"
       >
-        <UIcon :name="safeDaily < avgDailyExpense ? 'warning' : 'check_circle'" size="xs" />
+        <UIcon :name="safeDailyTone === 'success' ? 'check_circle' : 'warning'" size="xs" />
         <span class="min-w-0 truncate">{{ safeDailyCaption }}</span>
+      </div>
+
+      <div
+        v-if="$slots.footer"
+        class="mt-3 pt-1 -mb-1 border-t border-border-light dark:border-border-dark"
+      >
+        <slot name="footer" />
       </div>
     </template>
   </UCard>

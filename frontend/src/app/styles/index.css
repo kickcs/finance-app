@@ -113,13 +113,15 @@ html.tma-fullscreen {
   --color-debt-given-light: rgba(245, 158, 11, 0.1);
   --color-debt-received: #a855f7;
   --color-debt-received-light: rgba(168, 85, 247, 0.1);
+  /* Текст в тон направления на светлом фоне: чистый янтарь на белом не читается. */
+  --color-debt-given-text: #9f6707;
+  --color-debt-received-text: #8644c6;
 
   /* Domain Colors - Goals */
   --color-goal: #f59e0b;
   --color-goal-light: rgba(245, 158, 11, 0.1);
   --color-goal-text: #d97706;
   --color-goal-text-dark: #fbbf24;
-
 
   /* Neutral */
   --color-neutral: #6b7280;
@@ -185,12 +187,9 @@ html.tma-fullscreen {
      goes muddy over the tinted ground. Two layers: a tight contact shadow
      plus a wide soft one, so elevation reads without a heavy edge. */
   --shadow-xs: 0 1px 2px rgba(43, 40, 82, 0.05);
-  --shadow-sm:
-    0 1px 2px rgba(43, 40, 82, 0.05), 0 2px 6px -2px rgba(43, 40, 82, 0.07);
-  --shadow-md:
-    0 2px 4px -1px rgba(43, 40, 82, 0.05), 0 8px 18px -6px rgba(43, 40, 82, 0.12);
-  --shadow-lg:
-    0 4px 8px -2px rgba(43, 40, 82, 0.06), 0 18px 36px -12px rgba(43, 40, 82, 0.14);
+  --shadow-sm: 0 1px 2px rgba(43, 40, 82, 0.05), 0 2px 6px -2px rgba(43, 40, 82, 0.07);
+  --shadow-md: 0 2px 4px -1px rgba(43, 40, 82, 0.05), 0 8px 18px -6px rgba(43, 40, 82, 0.12);
+  --shadow-lg: 0 4px 8px -2px rgba(43, 40, 82, 0.06), 0 18px 36px -12px rgba(43, 40, 82, 0.14);
   --shadow-soft: 0 2px 10px -3px rgba(43, 40, 82, 0.09);
 
   /* Spacing - Generous whitespace */
@@ -352,7 +351,7 @@ h6 {
 
 /* BalanceCard rotating border — @property must be global (cannot be scoped) */
 @property --border-angle {
-  syntax: "<angle>";
+  syntax: '<angle>';
   initial-value: 0deg;
   inherits: false;
 }

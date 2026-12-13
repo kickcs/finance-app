@@ -40,9 +40,8 @@ export function useAccountsPage(selectedAccountId: MaybeRefOrGetter<string | nul
     useAccounts(userId);
 
   const allBalances = computed(() => accounts.value.flatMap((a) => a.balances));
-  const { valueOf, cryptoValueOf } = useBalanceValuation(userId, currency, () =>
-    hasCryptoBalances(allBalances.value),
-  );
+  const hasCrypto = computed(() => hasCryptoBalances(allBalances.value));
+  const { valueOf, cryptoValueOf } = useBalanceValuation(userId, currency, hasCrypto);
 
   // Local mutable list for draggable (mobile only, harmless if unused)
   const localAccounts = ref<AccountWithBalances[]>([]);
@@ -201,6 +200,7 @@ export function useAccountsPage(selectedAccountId: MaybeRefOrGetter<string | nul
     currency,
     accounts,
     isLoading,
+    hasCrypto,
     totalBalance,
     totalBalanceNote,
     accountValue,

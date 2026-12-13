@@ -1,22 +1,25 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { WidgetId, DashboardSettings } from '@/shared/api/database.types';
 import draggable from 'vuedraggable';
 import { useDebounceFn } from '@vueuse/core';
 import { AppHeader } from '@/widgets/header';
 import { UIcon, UToggle, useToast } from '@/shared/ui';
+import { useIsDesktop } from '@/shared/lib/platform';
+import { MOBILE_WIDGET_IDS, MOBILE_WIDGET_LABELS } from '@/shared/config/dashboard';
 import { useProfile } from '@/shared/api';
 import { useAccounts } from '@/entities/account';
 import { navigateBack } from '@/app/router';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
-import { DEFAULT_WIDGET_ORDER, WIDGET_LABELS, WIDGET_ICONS } from './model/constants';
+import { DEFAULT_WIDGET_ORDER } from './model/constants';
+import WidgetSettingsRow from './ui/WidgetSettingsRow.vue';
 
 const { toast } = useToast();
 const { trigger } = useHaptics();
 
 const { userId } = useCurrentUser();
-const { dashboardSettings, updateDashboardSettings } = useProfile(userId);
+const { profile, dashboardSettings, updateDashboardSettings } = useProfile(userId);
 const { accounts } = useAccounts(userId);
 
 // Local state for DnD
@@ -26,14 +29,20 @@ interface WidgetItem {
 }
 
 const widgetList = ref<WidgetItem[]>([]);
+
+const isDesktop = useIsDesktop();
+// Порядок мобильной главной фиксированный: на телефоне только её блоки и без перетаскивания.
+const mobileWidgets = computed(() =>
+  MOBILE_WIDGET_IDS.flatMap((id) => widgetList.value.filter((w) => w.id === id)),
+);
 const hiddenAccountIds = ref<Set<string>>(new Set());
 const initialized = ref(false);
 
-// Initialize from profile settings
+// Ждём профиль: инициализация из null дала бы порядок по умолчанию, и первое сохранение стёрло бы настройки.
 watch(
-  dashboardSettings,
-  (settings) => {
-    if (initialized.value) return;
+  [profile, dashboardSettings],
+  ([loaded, settings]) => {
+    if (initialized.value || !loaded) return;
     const order = settings?.widget_order ?? DEFAULT_WIDGET_ORDER;
     const hidden = new Set(settings?.hidden_widgets ?? []);
     widgetList.value = order.map((id) => ({ id, visible: !hidden.has(id) }));
@@ -77,6 +86,7 @@ function toggleWidget(id: WidgetId) {
 }
 
 function toggleAccount(accountId: string) {
+  if (!initialized.value) return;
   trigger('selection');
   if (hiddenAccountIds.value.has(accountId)) {
     hiddenAccountIds.value.delete(accountId);
@@ -111,6 +121,7 @@ function isAccountVisible(accountId: string) {
           class="overflow-hidden rounded-2xl border border-border-light dark:border-border-dark bg-card-light dark:bg-card-dark shadow-sm"
         >
           <draggable
+            v-if="isDesktop"
             v-model="widgetList"
             item-key="id"
             handle=".drag-handle"
@@ -120,50 +131,31 @@ function isAccountVisible(accountId: string) {
             @end="onDragEnd"
           >
             <template #item="{ element, index }: { element: WidgetItem; index: number }">
-              <div
-                :data-testid="`widget-item-${element.id}`"
-                class="flex items-center gap-3 p-4 bg-card-light dark:bg-card-dark transition-colors duration-200"
-                :class="{
-                  'border-b border-border-light dark:border-border-dark':
-                    index !== widgetList.length - 1,
-                }"
-              >
-                <!-- Drag handle -->
-                <div
-                  class="drag-handle cursor-grab active:cursor-grabbing touch-none px-1 -ml-1 py-2"
-                >
-                  <UIcon
-                    name="drag_indicator"
-                    size="sm"
-                    class="text-text-tertiary-light dark:text-text-tertiary-dark"
-                  />
-                </div>
-
-                <!-- Widget icon -->
-                <div
-                  class="w-8 h-8 shrink-0 rounded-[10px] bg-primary/10 flex items-center justify-center"
-                >
-                  <UIcon :name="WIDGET_ICONS[element.id]" size="sm" class="text-primary" />
-                </div>
-
-                <!-- Label -->
-                <span
-                  class="flex-1 text-body font-medium text-text-primary-light dark:text-text-primary-dark"
-                >
-                  {{ WIDGET_LABELS[element.id] }}
-                </span>
-
-                <!-- Toggle -->
-                <UToggle
-                  :model-value="element.visible"
-                  :aria-label="`Показывать ${WIDGET_LABELS[element.id]}`"
-                  @update:model-value="toggleWidget(element.id)"
-                />
-              </div>
+              <WidgetSettingsRow
+                :id="element.id"
+                :visible="element.visible"
+                :last="index === widgetList.length - 1"
+                draggable
+                @toggle="toggleWidget(element.id)"
+              />
             </template>
           </draggable>
+          <template v-else>
+            <WidgetSettingsRow
+              v-for="(item, index) in mobileWidgets"
+              :id="item.id"
+              :key="item.id"
+              :visible="item.visible"
+              :label="MOBILE_WIDGET_LABELS[item.id]"
+              :last="index === mobileWidgets.length - 1"
+              @toggle="toggleWidget(item.id)"
+            />
+          </template>
         </div>
-        <p class="px-2 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+        <p
+          v-if="isDesktop"
+          class="px-2 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark"
+        >
           Перетаскивайте виджеты за иконку слева для изменения порядка на главном экране.
         </p>
       </section>
@@ -218,7 +210,7 @@ function isAccountVisible(accountId: string) {
           </div>
         </div>
         <p class="px-2 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark">
-          Отключенные счета не будут учитываться в виджете "Общий баланс".
+          Отключённые счета не входят в баланс на главной.
         </p>
       </section>
     </main>

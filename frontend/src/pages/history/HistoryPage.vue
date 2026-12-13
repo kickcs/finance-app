@@ -5,7 +5,7 @@ import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { queryClient } from '@/shared/api/queryClient';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { invalidateSubscriptionRelated } from '@/shared/api/invalidation';
 import { AppHeader } from '@/widgets/header';
 import {
   VirtualGroupedTransactionList,
@@ -19,6 +19,7 @@ import {
 } from '@/entities/transaction';
 import type { BulkAction, Transaction, TransactionFilters } from '@/entities/transaction';
 import { useCategories } from '@/entities/category';
+import { pickDueSoon, useUpcomingSubscriptions } from '@/entities/recurring-subscription';
 import { SearchInput, useSearchTerm } from '@/features/search-transactions';
 import {
   EditTransactionModal,
@@ -54,6 +55,7 @@ import { computeDayTotal } from './lib/computeDayTotal';
 import { periodLabel } from './lib/historyPeriod';
 import HistoryFacetRail from './ui/HistoryFacetRail.vue';
 import HistoryFacetSheet from './ui/HistoryFacetSheet.vue';
+import HistoryUpcoming from './ui/HistoryUpcoming.vue';
 
 const router = useRouter();
 const isDesktop = useIsDesktop();
@@ -73,6 +75,7 @@ const {
   period,
   facetValues,
   serverFilters,
+  activeFacetCount,
   hasActiveFilters,
   usedCategories,
   handleTypeFilterChange,
@@ -258,6 +261,30 @@ watch(activeFilters, () => {
   nextTick(() => listRef.value?.scrollToTop());
 });
 
+// --- «Скоро»: подписки, которые спишутся в ближайшую неделю ------------------
+const DUE_SOON_DAYS = 7;
+const DUE_SOON_LIMIT = 3;
+
+const { upcoming } = useUpcomingSubscriptions(userId, DUE_SOON_DAYS);
+const dueSoon = computed(() => pickDueSoon(upcoming.value, DUE_SOON_DAYS, DUE_SOON_LIMIT));
+
+// Будущие расходы — часть обычной ленты: в поиске, под чипами и на чужих вкладках их нет.
+const showDueSoon = computed(
+  () =>
+    dueSoon.value.length > 0 &&
+    !isSearchOpen.value &&
+    activeFacetCount.value === 0 &&
+    (activeTypeFilter.value === 'all' || activeTypeFilter.value === 'expense'),
+);
+
+function openSubscription(id: string) {
+  router.push({ name: ROUTE_NAMES.SUBSCRIPTION_DETAIL, params: { id } });
+}
+
+function openSubscriptions() {
+  router.push({ name: ROUTE_NAMES.SUBSCRIPTIONS_LIST });
+}
+
 // Desktop: selected transaction for detail panel
 const selectedTransactionId = ref<string | null>(null);
 
@@ -317,10 +344,7 @@ async function handleRefresh() {
   if (!uid) return;
   isRefreshing.value = true;
   try {
-    await Promise.all([
-      invalidateTransactionRelated(queryClient, uid),
-      invalidateAccountRelated(queryClient, uid),
-    ]);
+    await invalidateSubscriptionRelated(queryClient, uid);
   } finally {
     isRefreshing.value = false;
   }
@@ -334,6 +358,17 @@ async function handleRefresh() {
     <!-- Header -->
     <AppHeader title="История">
       <template #actions>
+        <UButton
+          variant="ghost"
+          size="sm"
+          class="!p-2"
+          aria-label="Подписки"
+          data-testid="open-subscriptions-btn"
+          @click="openSubscriptions"
+        >
+          <UIcon name="repeat" size="sm" />
+        </UButton>
+
         <!-- Поиск живёт в шапке: строке управления нужна вся ширина,
              иначе пятая вкладка («Долги») не помещается на узком экране -->
         <UButton
@@ -462,7 +497,17 @@ async function handleRefresh() {
                 @transaction-edit="onTransactionClick"
                 @transaction-delete="handleSwipeDelete"
                 @transaction-long-press="handleLongPress"
-              />
+              >
+                <!-- Внутри скроллера: «Скоро» уезжает вместе с лентой, а не съедает её высоту -->
+                <template v-if="showDueSoon" #header>
+                  <HistoryUpcoming
+                    :subscriptions="dueSoon"
+                    :get-account-name="getAccountName"
+                    @select="openSubscription"
+                    @view-all="openSubscriptions"
+                  />
+                </template>
+              </VirtualGroupedTransactionList>
             </div>
 
             <!-- Empty State -->

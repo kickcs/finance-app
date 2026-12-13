@@ -1,57 +1,44 @@
 <script setup lang="ts">
-import { UCard, UIcon } from '@/shared/ui';
+import { UIcon } from '@/shared/ui/icon';
 import { usePwaInstall } from '../model/usePwaInstall';
 
-const emit = defineEmits<{
+defineEmits<{
   install: [];
 }>();
 
 const { showBanner, dismissBanner } = usePwaInstall();
-
-function handleClick() {
-  emit('install');
-}
-
-function handleDismiss(e: Event) {
-  e.stopPropagation();
-  dismissBanner();
-}
 </script>
 
 <template>
-  <div v-if="showBanner" data-testid="install-pwa-banner">
-    <UCard
+  <div
+    v-if="showBanner"
+    data-testid="install-pwa-banner"
+    class="flex items-center h-11 pl-3 pr-1 rounded-xl border border-border-light dark:border-border-dark"
+  >
+    <button
+      type="button"
       data-testid="install-pwa-card"
-      clickable
-      class="cursor-pointer border border-primary/20 dark:border-primary/30 bg-gradient-to-r from-primary/5 to-transparent dark:from-primary/10"
-      @click="handleClick"
+      class="flex-1 min-w-0 h-full flex items-center gap-2.5 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      @click="$emit('install')"
     >
-      <div class="flex items-center gap-4 p-4">
-        <!-- Icon -->
-        <div class="w-11 h-11 rounded-xl bg-primary flex items-center justify-center shrink-0">
-          <UIcon name="phone_iphone" size="md" class="text-white" />
-        </div>
-
-        <!-- Text -->
-        <div class="flex-1 min-w-0">
-          <p class="font-semibold text-text-primary-light dark:text-text-primary-dark">
-            {{ $t('features.installPwa.bannerTitle') }}
-          </p>
-          <p class="text-sm text-text-secondary-light dark:text-text-secondary-dark">
-            {{ $t('features.installPwa.bannerSubtitle') }}
-          </p>
-        </div>
-
-        <!-- Dismiss -->
-        <button
-          data-testid="dismiss-btn"
-          aria-label="Скрыть баннер установки"
-          class="p-1.5 rounded-lg text-text-tertiary-light dark:text-text-tertiary-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-colors shrink-0"
-          @click="handleDismiss"
-        >
-          <UIcon name="close" size="sm" />
-        </button>
-      </div>
-    </UCard>
+      <UIcon name="download" size="sm" class="shrink-0 text-primary" />
+      <span
+        class="flex-1 min-w-0 truncate text-body-sm text-text-primary-light dark:text-text-primary-dark"
+      >
+        {{ $t('features.installPwa.bannerTitle') }}
+      </span>
+      <span class="shrink-0 text-body-sm font-semibold text-primary">
+        {{ $t('features.installPwa.installButton') }}
+      </span>
+    </button>
+    <button
+      type="button"
+      data-testid="dismiss-btn"
+      aria-label="Скрыть баннер установки"
+      class="shrink-0 ml-1 p-2 rounded-lg text-text-tertiary-light dark:text-text-tertiary-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-colors"
+      @click="dismissBanner"
+    >
+      <UIcon name="close" size="xs" />
+    </button>
   </div>
 </template>

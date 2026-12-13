@@ -1,9 +1,24 @@
 import { formatCurrency, formatPercentage } from '@/shared/lib/format/currency';
 import { getCachedNumberFormat } from '@/shared/lib/format/intlCache';
+import type { CryptoPortfolio } from './types';
 
 /** Прибыль и стоимость портфеля всегда в USD (ADR 0003). */
 export function formatUsd(amount: number, options: { sign?: boolean; compact?: boolean } = {}) {
   return formatCurrency(amount, 'USD', { showSign: options.sign, compact: options.compact });
+}
+
+/**
+ * Итог портфеля для показа: в основной валюте, а если курса USD к ней нет
+ * или она сама USD — в долларах. Одно правило для портфеля, счетов и главной.
+ */
+export function portfolioTotal(
+  portfolio: Pick<CryptoPortfolio, 'currency' | 'total_value' | 'total_usd_value'>,
+): { amount: number; currency: string } {
+  const { currency, total_value, total_usd_value } = portfolio;
+  if (total_value === null || currency === 'USD') {
+    return { amount: total_usd_value, currency: 'USD' };
+  }
+  return { amount: total_value, currency };
 }
 
 /** Цена мелких монет — доли цента: с двумя знаками она превратилась бы в «$0.00». */

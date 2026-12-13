@@ -26,6 +26,7 @@ const {
   isHidden,
   showInstallModal,
   showBudgetSheet,
+  isBudgetOverride,
   showFinancialPeriodModal,
   showSettingsDot,
   showSettingsHint,
@@ -59,11 +60,11 @@ const {
   userId,
   accounts,
   expenseCategories,
-  budget,
-  budgetSaving,
+  budgetQuery,
   widgetOrder,
   hiddenWidgets,
 } = data;
+const { budget, isSaving: budgetSaving } = budgetQuery;
 const { showQuickActionModal, editingAction, handleSave, handleDelete } = quickActions;
 
 // Порядок блоков — из настроек дашборда, тех же, что и на телефоне. Жёсткая
@@ -201,6 +202,7 @@ watch(
       :expense-categories="expenseCategories"
       :editing-action="editingAction"
       :budget="budget"
+      :is-budget-override="isBudgetOverride"
       :budget-saving="budgetSaving"
       @quick-action-save="handleSave"
       @quick-action-delete="handleDelete"

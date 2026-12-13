@@ -1,41 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { UIcon, Skeleton } from '@/shared/ui';
 import { formatNumberWithSpaces } from '@/shared/lib/format/currency';
-import { useQuickActionLongPress } from '@/features/configure-quick-action';
-import { DEFAULT_QUICK_ACTION_CATEGORY } from '@/entities/quick-action';
-import { useDashboardContext } from '../model/dashboardContext';
 import { quickActionFillStyle, quickActionBadgeStyle } from '@/shared/lib/utils/quickActionStyle';
+import { useDashboardContext } from '../model/dashboardContext';
+import { useQuickActionTiles } from '../model/useQuickActionTiles';
 
 const {
-  quickActionSlots,
   quickActionsHidden,
-  quickActionsHintDismissed,
   quickActionsLoading,
-  categoryMap,
-  nav,
-  handleQuickActionClick,
-  handleQuickActionLongPress,
+  quickActionsHintDismissed,
   dismissQuickActionsHint,
+  handleQuickActionLongPress,
+  nav,
 } = useDashboardContext();
-
-const resolvedSlots = computed(() =>
-  quickActionSlots.value.map((action) => ({
-    action,
-    cat: action
-      ? (categoryMap.value.get(action.categoryId) ?? DEFAULT_QUICK_ACTION_CATEGORY)
-      : DEFAULT_QUICK_ACTION_CATEGORY,
-  })),
-);
-
-// A wall of identical empty "+" tiles reads as a broken grid — with nothing
-// configured we collapse the section into a single setup CTA instead.
-const hasConfiguredActions = computed(() => quickActionSlots.value.some(Boolean));
-
-const { onTouchStart, onClick, stopLongPress } = useQuickActionLongPress({
-  onLongPress: handleQuickActionLongPress,
-  onClick: handleQuickActionClick,
-});
+const { resolvedSlots, hasConfiguredActions, onTouchStart, onClick, stopLongPress } =
+  useQuickActionTiles();
 </script>
 
 <template>

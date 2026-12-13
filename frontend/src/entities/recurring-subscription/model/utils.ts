@@ -1,4 +1,5 @@
 import { toLocalISODate } from '@/shared/lib/date';
+import { pluralize } from '@/shared/lib/format/pluralize';
 import type { RecurringSubscription, SubscriptionFrequency } from './types';
 
 /**
@@ -14,6 +15,32 @@ export function daysUntilBilling(billingDate: string): number {
 
   const diffMs = billing.getTime() - today.getTime();
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
+}
+
+/** Срок до списания: «сегодня», «завтра», «через 3 дня»; прошедшая дата — пустая строка. */
+export function formatBillingCountdown(days: number): string {
+  if (days < 0) return '';
+  if (days === 0) return 'сегодня';
+  if (days === 1) return 'завтра';
+  return `через ${days} ${pluralize(days, 'день', 'дня', 'дней')}`;
+}
+
+/**
+ * Активные подписки со списанием в ближайшие `days` дней (сегодня включительно), по дате.
+ * Сервер уже фильтрует, но его «сегодня» может отставать от часового пояса пользователя.
+ */
+export function pickDueSoon(
+  subscriptions: RecurringSubscription[],
+  days: number,
+  limit: number,
+): RecurringSubscription[] {
+  return subscriptions
+    .filter((sub) => sub.status === 'active')
+    .map((sub) => ({ sub, left: daysUntilBilling(sub.billing_date) }))
+    .filter(({ left }) => left >= 0 && left <= days)
+    .sort((a, b) => a.left - b.left)
+    .slice(0, limit)
+    .map(({ sub }) => sub);
 }
 
 /**

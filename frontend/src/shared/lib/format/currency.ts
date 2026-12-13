@@ -310,6 +310,9 @@ export function isPastedInput(event: Event): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop';
 }
 
+/** Сумма, скрытая глазом в шапке. */
+export const MASKED_AMOUNT = '••••';
+
 /**
  * Format currency with optional masking for hidden balances
  * Replaces the repeated pattern: hidden ? '••••' : formatCurrency(...)
@@ -320,6 +323,6 @@ export function formatMasked(
   hidden: boolean,
   options?: Parameters<typeof formatCurrency>[2],
 ): string {
-  if (hidden) return '••••';
+  if (hidden) return MASKED_AMOUNT;
   return formatCurrency(amount, currencyCode, options);
 }

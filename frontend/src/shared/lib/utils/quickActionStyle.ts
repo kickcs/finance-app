@@ -10,7 +10,7 @@ export function quickActionFillStyle(color: string): {
   return { '--qa-color': color, backgroundColor: `${color}${FILL_ALPHA}` };
 }
 
-/** Плашка суммы рядом с быстрым действием. */
+/** Плашка суммы у плитки и круглая кнопка на мобильной главной. */
 export function quickActionBadgeStyle(color: string): { color: string; backgroundColor: string } {
   return { color, backgroundColor: `${color}${BADGE_ALPHA}` };
 }

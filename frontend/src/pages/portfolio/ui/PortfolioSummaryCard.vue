@@ -7,6 +7,7 @@ import { formatShare } from '@/shared/lib/format/currency';
 import {
   formatProfitPercent,
   formatUsd,
+  portfolioTotal,
   profitTone,
   PROFIT_TONE_TEXT,
   type CryptoPortfolio,
@@ -39,18 +40,16 @@ function toggleSegment(segment: DonutSegment) {
 /** Сколько символов суммы помещается в дырку кольца: она растёт вместе с диаметром. */
 const centerChars = computed(() => (props.ringSize >= 200 ? 14 : 11));
 
-const mainTotal = computed(() => {
-  const { total_value, currency, total_usd_value } = props.portfolio;
-  if (total_value === null || currency === 'USD') return fitAmount(total_usd_value, 'USD', 11);
-  return fitAmount(total_value, currency, centerChars.value);
-});
+const total = computed(() => portfolioTotal(props.portfolio));
 
-// Под итогом в основной валюте — тот же итог в USD; если основная и есть USD, повтор не нужен.
-const usdTotal = computed(() => {
-  const { total_value, currency, total_usd_value } = props.portfolio;
-  if (total_value === null || currency === 'USD') return null;
-  return fitAmount(total_usd_value, 'USD', 11);
-});
+const mainTotal = computed(() =>
+  fitAmount(total.value.amount, total.value.currency, centerChars.value),
+);
+
+// Под итогом в основной валюте — тот же итог в USD; если итог и так в долларах, повтор не нужен.
+const usdTotal = computed(() =>
+  total.value.currency === 'USD' ? null : fitAmount(props.portfolio.total_usd_value, 'USD', 11),
+);
 
 const unrealizedTone = computed(() => profitTone(props.portfolio.unrealized_usd_profit));
 const realizedTone = computed(() => profitTone(props.portfolio.realized_usd_profit));

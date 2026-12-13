@@ -10,6 +10,7 @@ import {
 } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
 import { toLocalISODate } from '@/shared/lib/date';
+import { paceZone, type PaceZone } from '@/entities/budget';
 import type { SpendingPaceEntry } from '../types';
 
 const props = withDefaults(
@@ -115,17 +116,10 @@ const projection = computed(() => {
   return (last.actual / last.day) * props.totalDays;
 });
 
-// --- Zone coloring ---
-const ratio = computed(() => {
-  if (!lastEntry.value || !hasBudget.value) return 0;
-  return lastEntry.value.ideal > 0 ? lastEntry.value.actual / lastEntry.value.ideal : 0;
-});
-
-type Zone = 'success' | 'warning' | 'danger';
-const zone = computed<Zone>(() => {
-  if (ratio.value <= 0.8) return 'success';
-  if (ratio.value <= 1.0) return 'warning';
-  return 'danger';
+// --- Zone coloring: тот же вердикт, что у полосы бюджета в сводке ---
+const zone = computed<PaceZone>(() => {
+  if (!lastEntry.value || !hasBudget.value) return 'success';
+  return paceZone(lastEntry.value.actual, lastEntry.value.ideal);
 });
 
 const color = computed(() => {
@@ -578,7 +572,7 @@ const yTicks = computed(() => {
           <span class="w-2 h-2 rounded-full shrink-0" :style="{ backgroundColor: color }" />
           <span class="text-sm text-text-secondary-light dark:text-text-secondary-dark">
             <template v-if="deviation < 1">Точно по плану</template>
-            <template v-else-if="ratio > 1">
+            <template v-else-if="zone === 'danger'">
               На
               <span class="font-medium text-danger">
                 {{ formatCurrency(deviation, currency, COMPACT_FORMAT) }}

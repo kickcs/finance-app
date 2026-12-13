@@ -17,17 +17,22 @@ import {
   Skeleton,
 } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
+import { cn } from '@/shared/lib/utils';
 
 import { useAccountsPage } from './model/useAccountsPage';
+import AccountsPortfolioRow from './ui/AccountsPortfolioRow.vue';
+import { ACCOUNT_DRAG_HANDLE_BOX } from './ui/dragHandle';
 
 const draggable = defineAsyncComponent(() => import('vuedraggable'));
 
 const router = useRouter();
 
 const {
+  userId,
   currency,
   accounts,
   isLoading,
+  hasCrypto,
   totalBalance,
   totalBalanceNote,
   accountValue,
@@ -57,6 +62,10 @@ const isScrolled = computed(() => scrollY.value > 8);
 // нужен только десктопной версии (AccountsDesktopPage.vue).
 function handleAccountClick(account: AccountWithBalances) {
   router.push({ name: ROUTE_NAMES.ACCOUNT_DETAIL, params: { id: account.id } });
+}
+
+function handlePortfolioClick() {
+  router.push({ name: ROUTE_NAMES.PORTFOLIO });
 }
 </script>
 
@@ -178,7 +187,12 @@ function handleAccountClick(account: AccountWithBalances) {
                   >
                     <button
                       type="button"
-                      class="drag-handle shrink-0 flex items-center pl-2 pr-0.5 touch-none cursor-grab active:cursor-grabbing text-text-tertiary-light dark:text-text-tertiary-dark hover:text-text-secondary-light dark:hover:text-text-secondary-dark transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+                      :class="
+                        cn(
+                          ACCOUNT_DRAG_HANDLE_BOX,
+                          'drag-handle touch-none cursor-grab active:cursor-grabbing text-text-tertiary-light dark:text-text-tertiary-dark hover:text-text-secondary-light dark:hover:text-text-secondary-dark transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset',
+                        )
+                      "
                       :aria-label="`Переместить счёт «${account.name}». Стрелки вверх и вниз меняют порядок`"
                       @keydown.up.prevent="moveAccount(account.id, -1)"
                       @keydown.down.prevent="moveAccount(account.id, 1)"
@@ -207,6 +221,14 @@ function handleAccountClick(account: AccountWithBalances) {
                 :action="{ label: 'Создать счёт', onClick: handleAddAccount }"
               />
             </UCard>
+
+            <!-- Портфель — сводка монет, а не счёт: вне draggable, переставить его нельзя. -->
+            <AccountsPortfolioRow
+              v-if="!isLoading"
+              :user-id="userId"
+              :has-crypto="hasCrypto"
+              @open="handlePortfolioClick"
+            />
           </div>
         </div>
       </PullToRefresh>

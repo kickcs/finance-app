@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UIcon, BrandIcon, hasBrandIcon } from '@/shared/ui';
 import { formatMasked } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
 import { useHaptics } from '@/shared/lib/haptics';
-import { pluralize } from '@/shared/lib/format/pluralize';
 import type { RecurringSubscription } from '../model/types';
-import { daysUntilBilling, formatFrequencyShort } from '../model/utils';
+import { daysUntilBilling, formatBillingCountdown, formatFrequencyShort } from '../model/utils';
+import SubscriptionIcon from './SubscriptionIcon.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -36,13 +35,7 @@ const billingDateFormatted = computed(() =>
 
 const daysLeft = computed(() => daysUntilBilling(props.subscription.billing_date));
 
-const countdownLabel = computed(() => {
-  const days = daysLeft.value;
-  if (days === 0) return 'сегодня';
-  if (days === 1) return 'завтра';
-  if (days < 0) return '';
-  return `через ${days} ${pluralize(days, 'день', 'дня', 'дней')}`;
-});
+const countdownLabel = computed(() => formatBillingCountdown(daysLeft.value));
 
 const frequencyLabel = computed(() =>
   formatFrequencyShort(props.subscription.frequency, props.subscription.frequency_days),
@@ -58,18 +51,12 @@ const frequencyLabel = computed(() =>
   >
     <div class="flex items-center gap-2.5">
       <!-- Icon -->
-      <div
-        class="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
-        :style="{ backgroundColor: subscription.color + '20' }"
-      >
-        <BrandIcon
-          v-if="hasBrandIcon(subscription.icon)"
-          :name="subscription.icon"
-          size="md"
-          :style="{ color: subscription.color }"
-        />
-        <UIcon v-else :name="subscription.icon" size="md" :style="{ color: subscription.color }" />
-      </div>
+      <SubscriptionIcon
+        :icon="subscription.icon"
+        :color="subscription.color"
+        size="md"
+        class="w-10 h-10 rounded-lg"
+      />
 
       <!-- Content -->
       <div class="flex-1 min-w-0">

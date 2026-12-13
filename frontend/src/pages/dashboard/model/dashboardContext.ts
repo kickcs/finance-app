@@ -8,6 +8,7 @@ import type { RecurringSubscription } from '@/entities/recurring-subscription';
 import type { WidgetId } from '@/shared/api/database.types';
 import type { QuickAction } from '@/features/configure-quick-action';
 import type { useDashboardNavigation } from './useDashboardNavigation';
+import type { CurrencyConverter } from '@/entities/currency';
 
 export interface DashboardCategoryMeta {
   name: string;
@@ -23,6 +24,8 @@ export interface DashboardContext {
   avgDailyExpense: ComputedRef<number | null>;
   safeDailyLimit: ComputedRef<number | null>;
   daysRemainingInMonth: ComputedRef<number>;
+  /** Расходы за текущий финансовый месяц в валюте пользователя. */
+  monthExpense: ComputedRef<number>;
 
   // Collections
   visibleAccounts: ComputedRef<AccountWithBalances[]>;
@@ -54,7 +57,7 @@ export interface DashboardContext {
   isHidden: Ref<boolean>;
 
   // Currency conversion (cached, shared across widgets)
-  convert: (amount: number, fromCurrency: string) => number;
+  convert: CurrencyConverter;
 
   // Widget configuration
   widgetOrder: ComputedRef<WidgetId[]>;

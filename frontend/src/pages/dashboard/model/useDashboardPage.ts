@@ -13,8 +13,9 @@ import { quickActionQueryKeys } from '@/entities/quick-action';
 import { usePwaInstall } from '@/features/install-pwa';
 import { usePwaUpdateToast } from '@/shared/lib/composables/usePwaUpdate';
 import { useFeatureHints } from '@/features/feature-hints';
+// Не из barrel'а: он тянет SetBudgetSheet, а шторка грузится лениво в DashboardModals.
+import { useBudgetSheet } from '@/features/set-budget/model/useBudgetSheet';
 import { getGreeting } from '@/shared/lib/format/greeting';
-import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
 import { useToast } from '@/shared/ui';
 
 import { useDashboardData } from './useDashboardData';
@@ -77,7 +78,13 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
   const nav = useDashboardNavigation();
 
   const { showModal: showInstallModal } = usePwaInstall();
-  const showBudgetSheet = ref(false);
+  const {
+    isOpen: showBudgetSheet,
+    isOverride: isBudgetOverride,
+    open: openBudgetSheet,
+    save: handleBudgetSave,
+    reset: handleBudgetReset,
+  } = useBudgetSheet(data.budgetQuery);
   const showFinancialPeriodModal = ref(false);
   usePwaUpdateToast();
 
@@ -114,37 +121,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     ]);
   }
 
-  // Переопределения бюджета хранятся по ФИНАНСОВОМУ месяцу — тому же, который
-  // бэкенд резолвит для GET /budgets/current. Календарный месяц записал бы
-  // переопределение не в тот период, что показан на дашборде.
   const { toast } = useToast();
-  const { currentPeriod: financialPeriod } = useFinancialPeriod();
-
-  // Шторка закрывается сразу: лимит уже лёг в кэш оптимистично, а сброс
-  // к дефолту досчитывает сервер — ждать его с открытой шторкой незачем.
-  async function handleBudgetSave(amount: number) {
-    showBudgetSheet.value = false;
-    try {
-      if (data.budget.value?.budget?.isDefault === false) {
-        const { year, month } = financialPeriod.value;
-        await data.setBudgetOverride(year, month, amount);
-      } else {
-        await data.setBudgetDefault(amount);
-      }
-    } catch {
-      toast({ title: 'Не удалось сохранить бюджет', variant: 'error' });
-    }
-  }
-
-  async function handleBudgetReset() {
-    showBudgetSheet.value = false;
-    try {
-      const { year, month } = financialPeriod.value;
-      await data.removeBudgetOverride(year, month);
-    } catch {
-      toast({ title: 'Не удалось сбросить бюджет', variant: 'error' });
-    }
-  }
 
   // Кэш профиля правится оптимистично, поэтому тост не ждёт ответа сервера.
   function dismissPortfolioInvite() {
@@ -189,6 +166,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     avgDailyExpense: data.avgDailyExpense,
     safeDailyLimit: data.safeDailyLimit,
     daysRemainingInMonth: data.daysRemainingInMonth,
+    monthExpense: data.monthExpense,
     visibleAccounts: data.visibleAccounts,
     hiddenAccountCount: data.hiddenAccountCount,
     hasCrypto: data.hasCrypto,
@@ -197,7 +175,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     recentTransactions: data.recentTransactions,
     categoryBreakdown: data.categoryBreakdown,
     debts: data.debts,
-    budget: data.budget,
+    budget: data.budgetQuery.budget,
     upcomingSubscriptions: data.upcomingSubscriptions,
     getCategoryById: data.getCategoryById,
     quickActionSlots: quickActions.quickActionSlots,
@@ -214,7 +192,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     analyticsLoading: data.analyticsLoading,
     recentTxLoading: data.recentTxLoading,
     debtsLoading: data.debtsLoading,
-    budgetLoading: data.budgetLoading,
+    budgetLoading: data.budgetQuery.isLoading,
     quickActionsLoading: quickActions.quickActionsLoading,
     subscriptionsLoading: data.subscriptionsLoading,
     balanceLoading: data.balanceLoading,
@@ -223,9 +201,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     onRefresh: handleRefresh,
     nav,
     toggleHidden,
-    openBudgetSheet: () => {
-      showBudgetSheet.value = true;
-    },
+    openBudgetSheet,
     openFinancialPeriodModal: () => {
       showFinancialPeriodModal.value = true;
     },
@@ -242,6 +218,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     isHidden,
     showInstallModal,
     showBudgetSheet,
+    isBudgetOverride,
     showFinancialPeriodModal,
     showSettingsDot,
     showSettingsHint,
