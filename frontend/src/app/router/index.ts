@@ -492,8 +492,9 @@ router.beforeEach((to, from) => {
   if (forcedTransition) {
     transitionName.value = forcedTransition;
     forcedTransition = null;
-    // router.back() сам вызывает popstate — флаг от него не должен достаться следующему переходу.
+    // router.back() сам вызывает popstate — его след не должен достаться следующему переходу.
     isPopStateNavigation = false;
+    popStateTimestamp = 0;
     return;
   }
 
@@ -536,10 +537,13 @@ router.afterEach(() => {
 // Переход, заказанный кодом: главнее popstate-проверки, которая иначе гасит анимацию кнопки «назад».
 let forcedTransition: typeof transitionName.value | null = null;
 
+/** Есть ли запись позади: `history.state.back` сам расставляет vue-router. */
+const hasBackEntry = () => Boolean(window.history.state?.back);
+
 /** Кнопка «назад» в приложении — со слайдом, в отличие от системного жеста. */
 export function navigateBack() {
   // Без записи позади router.back() ничего не сделает, и заказ достался бы чужому переходу.
-  if (window.history.state?.back) forcedTransition = 'slide-back';
+  if (hasBackEntry()) forcedTransition = 'slide-back';
   router.back();
 }
 
@@ -554,11 +558,9 @@ export function navigateBackTo(to: RouteLocationRaw) {
  * Возврат с фолбэком: страницы, до которых можно дойти без истории (deep link,
  * push-уведомление, TMA-старт через `replace`), не могут просто звать
  * `router.back()` — он молча ничего не делает, и пользователь застревает.
- * `history.state.back` — признак, который сам расставляет vue-router на
- * каждой записи истории.
  */
 export function goBackOr(fallback: RouteLocationRaw) {
-  if (window.history.state?.back) {
+  if (hasBackEntry()) {
     navigateBack();
   } else {
     navigateBackTo(fallback);

@@ -2,6 +2,7 @@
 import { computed, inject, ref, watch, type Ref } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
 import { transitionName, finishPageTransition } from '@/app/router';
+import { cn } from '@/shared/lib/utils';
 import BackgroundRouteView from './BackgroundRouteView.vue';
 
 const props = defineProps<{
@@ -91,17 +92,18 @@ const backgroundLocation = computed<RouteLocationNormalizedLoaded>(() => {
           v-slot="{ component: BackgroundComponent }"
           :location="backgroundLocation"
         >
-          <div
-            v-if="transitionName === 'none'"
-            :key="backgroundLocation.path"
-            class="w-full h-full flex flex-col"
+          <!-- Один Transition на все переходы: при смене ветки v-if уходящая страница
+               монтировалась заново и слайдилась без своей прокрутки. `none` — мгновенная смена. -->
+          <Transition
+            :name="transitionName"
+            :css="transitionName !== 'none'"
+            @after-enter="finishPageTransition"
           >
-            <component :is="BackgroundComponent" />
-          </div>
-          <Transition v-else :name="transitionName" @after-enter="finishPageTransition">
             <div
               :key="backgroundLocation.path"
-              class="absolute inset-0 w-full h-full flex flex-col"
+              :class="
+                cn('w-full h-full flex flex-col', transitionName !== 'none' && 'absolute inset-0')
+              "
             >
               <component :is="BackgroundComponent" />
             </div>

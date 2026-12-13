@@ -3,7 +3,12 @@ import { extendTailwindMerge } from 'tailwind-merge';
 
 // Размеры шрифта из `@theme` (`--text-*`): иначе tailwind-merge считает `text-body-sm` цветом
 // и выбрасывает его рядом с `text-text-*`.
+// В Tailwind v4 `leading-*` перебивает line-height размера при любом порядке, а tailwind-merge
+// выбрасывал `leading-*`, стоящий перед размером.
 const twMerge = extendTailwindMerge({
+  override: {
+    conflictingClassGroups: { 'font-size': [] },
+  },
   extend: {
     theme: {
       text: [

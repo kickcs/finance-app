@@ -110,7 +110,7 @@ const rows = computed(() =>
       <span
         v-for="figure in figures"
         :key="figure.label"
-        :class="cn(figure.rowClass, 'flex items-baseline gap-2.5 py-0.5 pl-4 pr-1 leading-snug')"
+        :class="cn('flex items-baseline gap-2.5 py-1 pl-4 pr-1 leading-tight', figure.rowClass)"
       >
         <span :class="cn('flex-1 min-w-0 truncate', figure.labelClass)">
           {{ figure.label }}

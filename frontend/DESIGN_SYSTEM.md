@@ -352,19 +352,17 @@ component: platformPage(
 
 | Animation | Class | Duration | Usage |
 |-----------|-------|----------|-------|
-| `fadeInUp` | `.animate-fadeInUp` | 200ms | Появление карточек |
-| `scaleIn` | `.animate-scaleIn` | 150ms | Появление элементов |
-| `shimmer` | `.animate-shimmer` | 1s loop | Skeleton loaders |
+| `skeleton-shimmer` | `.animate-shimmer` | 1.2s loop | Skeleton loaders |
 | `shake` | `.animate-shake` | 400ms | Ошибки валидации |
-| `slideInFromBottom` | `.animate-slideInFromBottom` | 200ms | Bottom sheets |
+| `tail-in` | `.form-tail` | 120ms | Дорисовка тяжёлых узлов после слайда, только opacity |
 
-### Stagger
+Вход экрана — одно оркестрованное движение, а не подъём каждой секции. Пример — первый показ
+главной за сессию: весь таймлайн в `pages/dashboard/ui/home/homeEntrance.css`, поверх слайда
+страницы он не играет (`useFirstHomeEntrance`).
 
-Классы `.stagger-1` ... `.stagger-5` добавляют задержку `0.05s` ... `0.25s`.
+### Easing
 
-```vue
-<div v-for="(item, i) in items" class="animate-fadeInUp" :class="`stagger-${i + 1}`">
-```
+`--ease-out-quint` — быстрый старт и долгое торможение: для движения, которое приходит к месту.
 
 ### Transitions
 

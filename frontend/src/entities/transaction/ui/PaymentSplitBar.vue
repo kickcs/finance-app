@@ -64,7 +64,7 @@ const ariaLabel = computed(() =>
 <style scoped>
 .split-segment {
   transition:
-    width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 360ms var(--ease-out-quint),
     background-color 200ms ease;
 }
 

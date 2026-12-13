@@ -6,6 +6,7 @@ import { formatMasked, COMPACT_BARE_FORMAT } from '@/shared/lib/format/currency'
 import { cn } from '@/shared/lib/utils';
 import { summarizeDebtPeople, type DebtPerson } from '../../model/debtPeople';
 import { useDashboardContext } from '../../model/dashboardContext';
+import './homeEntrance.css';
 
 defineProps<{
   /** Первый вход за сессию: дуги дорисовываются до доли возвращённого. */
@@ -113,8 +114,8 @@ function open(person: DebtPerson) {
                 <circle
                   v-if="person.repaid > 0"
                   data-testid="debt-ring-arc"
-                  :class="cn(entrance && 'ring-draw')"
-                  :style="entrance ? { animationDelay: `${300 + index * 50}ms` } : undefined"
+                  :class="cn(entrance && 'home-entrance-ring')"
+                  :style="entrance ? { '--ring-index': index } : undefined"
                   cx="33"
                   cy="33"
                   :r="RING_RADIUS"
@@ -177,22 +178,3 @@ function open(person: DebtPerson) {
     </ul>
   </section>
 </template>
-
-<style scoped>
-/* Дуга дорастает от нуля до своей доли: видно, сколько уже вернули. */
-.ring-draw {
-  animation: ring-draw 800ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-@keyframes ring-draw {
-  from {
-    stroke-dasharray: 0 100;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ring-draw {
-    animation: none;
-  }
-}
-</style>

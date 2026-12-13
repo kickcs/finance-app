@@ -153,7 +153,7 @@ function handleSave() {
         variant="primary"
         size="xl"
         full-width
-        class="mt-1"
+        :class="cn(!isDesktop && 'mt-1')"
         data-testid="save-btn"
         :loading="isSaving"
         :disabled="!canSave"

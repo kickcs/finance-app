@@ -8,6 +8,7 @@ import { cn } from '@/shared/lib/utils';
 import { describeAccountLine } from '../../model/accountLine';
 import { useDashboardContext } from '../../model/dashboardContext';
 import HomeLine from './HomeLine.vue';
+import './homeEntrance.css';
 
 defineProps<{
   showAccounts: boolean;
@@ -85,13 +86,11 @@ function openAccount(account: AccountWithBalances) {
       :class="
         cn(
           'flex max-w-full items-baseline gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-          entrance && 'home-hero',
+          entrance && 'home-entrance-hero',
         )
       "
       @click="nav.toAccounts"
     >
-      <!-- Размер шрифта — до leading-none: стоящий после, он вычищается tailwind-merge
-           вместе с leading, и число получало по 12 px пустоты сверху и снизу. -->
       <span
         v-if="unitFirst"
         class="text-body-lg leading-none font-medium text-text-secondary-light dark:text-text-secondary-dark"
@@ -138,7 +137,7 @@ function openAccount(account: AccountWithBalances) {
       </button>
 
       <template v-else>
-        <ul data-testid="home-accounts" :class="cn('mt-4', entrance && 'home-write')">
+        <ul data-testid="home-accounts" :class="cn('mt-4', entrance && 'home-entrance-write')">
           <HomeLine
             v-for="line in lines"
             :key="line.account.id"
@@ -168,39 +167,3 @@ function openAccount(account: AccountWithBalances) {
     </template>
   </div>
 </template>
-
-<style scoped>
-.home-hero {
-  animation: home-hero 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
-/* Счета прописываются сверху вниз вслед за числом — как строки записки. */
-.home-write {
-  animation: home-write 420ms cubic-bezier(0.65, 0, 0.35, 1) 120ms backwards;
-}
-
-@keyframes home-hero {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-/* backwards, а не both: оставшийся clip-path срезал бы кольцо фокуса у строк.
-   Кадр to нужен явно — inset() с none не интерполируется. */
-@keyframes home-write {
-  from {
-    clip-path: inset(0 0 100% 0);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-hero,
-  .home-write {
-    animation: none;
-  }
-}
-</style>

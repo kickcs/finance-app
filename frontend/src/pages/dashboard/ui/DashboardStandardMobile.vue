@@ -7,12 +7,13 @@ import HomeBalance from './home/HomeBalance.vue';
 import HomeQuickActions from './home/HomeQuickActions.vue';
 import HomeDebtRings from './home/HomeDebtRings.vue';
 import HomeSpending from './home/HomeSpending.vue';
+import './home/homeEntrance.css';
 import { useDashboardContext } from '../model/dashboardContext';
-import { useHomeEntrance } from '../model/useHomeEntrance';
+import { useFirstHomeEntrance } from '../model/useFirstHomeEntrance';
 
 const { recentTransactions, hiddenWidgets, scrollContainerRef, onRefresh } = useDashboardContext();
 
-const entrance = useHomeEntrance();
+const entrance = useFirstHomeEntrance();
 
 // Порядок на телефоне фиксированный: баланс со счетами, быстрые траты, долги, операции.
 const shows = (id: WidgetId) => !hiddenWidgets.value.has(id);
@@ -27,14 +28,14 @@ const shows = (id: WidgetId) => !hiddenWidgets.value.has(id);
         <HomeBalance :show-accounts="shows('accounts')" :entrance="entrance" />
       </section>
 
-      <section class="mt-6 empty:hidden">
+      <section :class="cn('mt-6 empty:hidden', entrance && 'home-entrance-rest')">
         <PushNotificationBanner :transaction-count="recentTransactions.length" />
       </section>
 
       <section
         v-if="shows('quick_actions')"
         data-testid="widget-quick-actions"
-        :class="cn('mt-10 empty:hidden', entrance && 'home-rest')"
+        :class="cn('mt-10 empty:hidden', entrance && 'home-entrance-rest')"
       >
         <HomeQuickActions />
       </section>
@@ -42,7 +43,7 @@ const shows = (id: WidgetId) => !hiddenWidgets.value.has(id);
       <section
         v-if="shows('debts')"
         data-testid="widget-debts"
-        :class="cn('mt-10 empty:hidden', entrance && 'home-rest')"
+        :class="cn('mt-10 empty:hidden', entrance && 'home-entrance-rest')"
       >
         <HomeDebtRings :entrance="entrance" />
       </section>
@@ -50,29 +51,10 @@ const shows = (id: WidgetId) => !hiddenWidgets.value.has(id);
       <section
         v-if="shows('transactions')"
         data-testid="widget-activity"
-        :class="cn('mt-7', entrance && 'home-rest')"
+        :class="cn('mt-6', entrance && 'home-entrance-rest')"
       >
         <HomeSpending />
       </section>
     </div>
   </PullToRefresh>
 </template>
-
-<style scoped>
-/* Всё, что ниже баланса, проявляется одним блоком после числа — без подъёма, чтобы движение было одно. */
-.home-rest {
-  animation: home-rest 400ms ease-out 220ms backwards;
-}
-
-@keyframes home-rest {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .home-rest {
-    animation: none;
-  }
-}
-</style>

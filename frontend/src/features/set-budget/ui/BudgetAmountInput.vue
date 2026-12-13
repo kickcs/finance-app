@@ -61,9 +61,8 @@ const sizeClass = computed(() =>
         :aria-live="keypad ? 'polite' : undefined"
         :class="
           cn(
-            // Размер — до leading-none: после него tailwind-merge выбросил бы leading.
-            sizeClass,
             'budget-amount font-bold leading-none tracking-tight tabular-nums',
+            sizeClass,
             amount
               ? 'text-text-primary-light dark:text-text-primary-dark'
               : 'text-text-tertiary-light dark:text-text-tertiary-dark',
