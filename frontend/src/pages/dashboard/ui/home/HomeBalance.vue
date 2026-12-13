@@ -5,6 +5,7 @@ import type { AccountWithBalances } from '@/entities/account/model/types';
 import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { cn } from '@/shared/lib/utils';
+import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 import { describeAccountLine } from '../../model/accountLine';
 import { useDashboardContext } from '../../model/dashboardContext';
 import HomeLine from './HomeLine.vue';
@@ -71,7 +72,13 @@ const hiddenLabel = computed(() => {
 });
 
 function openAccount(account: AccountWithBalances) {
+  armSharedElement(`account-${account.id}`);
   nav.toAccount(account);
+}
+
+function openAccounts() {
+  armSharedElement('total-balance');
+  nav.toAccounts();
 }
 </script>
 
@@ -80,6 +87,7 @@ function openAccount(account: AccountWithBalances) {
     <Skeleton v-if="heroLoading" class="h-10 w-[220px] max-w-full rounded-xl" />
     <button
       v-else
+      v-shared-element="{ id: 'total-balance', part: 'amount' }"
       type="button"
       data-testid="home-balance"
       :aria-label="`Баланс ${isHidden ? 'скрыт' : `${heroNumber} ${unit}`}, открыть счета`"
@@ -89,7 +97,7 @@ function openAccount(account: AccountWithBalances) {
           entrance && 'home-entrance-hero',
         )
       "
-      @click="nav.toAccounts"
+      @click="openAccounts"
     >
       <span
         v-if="unitFirst"
@@ -146,6 +154,7 @@ function openAccount(account: AccountWithBalances) {
             :amount="line.amount"
             :stripe-class="line.isCardDebt ? 'border-danger' : undefined"
             :amount-class="line.isCardDebt ? 'text-danger' : undefined"
+            :shared="{ id: `account-${line.account.id}`, part: 'title' }"
             @click="openAccount(line.account)"
           />
           <HomePortfolioLine

@@ -4,6 +4,7 @@ import { UCard } from '@/shared/ui/card';
 import { CurrencyAmount } from '@/shared/ui/amount';
 import { formatShare } from '@/shared/lib/format/currency';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
+import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 import { formatUsd } from '@/entities/crypto';
 import type { Holding } from '../model/holdings';
 
@@ -30,9 +31,11 @@ defineProps<{
         :to="{ name: ROUTE_NAMES.ACCOUNT_DETAIL, params: { id: holding.accountId } }"
         class="block px-4 py-3 transition-colors hover:bg-surface-light dark:hover:bg-surface-dark"
         data-testid="holding-row"
+        @click="armSharedElement(`account-${holding.accountId}`)"
       >
         <div class="flex items-baseline justify-between gap-3">
           <p
+            v-shared-element="{ id: `account-${holding.accountId}`, part: 'title' }"
             class="min-w-0 truncate font-medium text-text-primary-light dark:text-text-primary-dark"
           >
             {{ holding.accountName }}

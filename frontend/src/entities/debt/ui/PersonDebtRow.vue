@@ -7,6 +7,7 @@ import { getInitial } from '@/shared/lib/format/text';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { cn } from '@/shared/lib/utils';
 import { useHaptics } from '@/shared/lib/haptics';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import { DEBT_DIRECTION_COLORS } from '../model/types';
 import type { PersonDebtSummary } from '../lib/foldDebtsIntoPeople';
 
@@ -24,6 +25,13 @@ function handleClick() {
   trigger('selection');
   emit('click');
 }
+
+// Строка с одним долгом открывает сам долг, поэтому и общие элементы у неё — этого долга.
+const sharedId = computed(() =>
+  props.person.debts.length === 1
+    ? `debt-${props.person.debts[0].id}`
+    : `person-${props.person.key}`,
+);
 
 const isGiven = computed(() => props.person.direction === 'given');
 const isOverdue = computed(() => props.person.overdueDays !== null);
@@ -63,6 +71,7 @@ const ariaLabel = computed(() =>
 
 <template>
   <button
+    v-shared-element="{ id: sharedId, part: 'card' }"
     type="button"
     data-testid="person-debt-row"
     :aria-label="ariaLabel"
@@ -119,6 +128,7 @@ const ariaLabel = computed(() =>
           />
         </p>
         <p
+          v-shared-element="{ id: sharedId, part: 'amount' }"
           :class="
             cn(
               'ml-auto shrink-0 font-bold tabular-nums',

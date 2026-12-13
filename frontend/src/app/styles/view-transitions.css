@@ -1,0 +1,259 @@
+/* Движок — app/router/viewTransition.ts: на время перехода он ставит на <html> data-page-transition
+   (вид) и data-page-scope (shell — движется только .vt-page, document — весь экран). */
+
+/* Имена — только на время перехода: постоянное отключило бы размытие у стеклянной навигации. */
+
+:root {
+  --vt-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html[data-page-scope='shell'] .vt-page {
+  view-transition-name: page;
+}
+
+/* Снимок <html> — это вьюпорт: длинная страница вне оболочки не съезжает от прокрутки окна. */
+html[data-page-scope='document'] {
+  view-transition-name: page;
+}
+
+html[data-page-scope='shell'] .vt-bottom-nav {
+  view-transition-name: bottom-nav;
+}
+
+html[data-page-transition] .vt-toasts {
+  view-transition-name: toasts;
+}
+
+/* Подложка на случай, когда обе страницы уехали или прозрачны: без неё в тёмной теме мелькнёт канва. */
+html[data-page-transition]::view-transition {
+  background-color: var(--color-background-light);
+}
+
+html.dark[data-page-transition]::view-transition {
+  background-color: var(--color-background-dark);
+}
+
+/* В оболочке корень — фон и боковая навигация: стоят на месте. */
+html[data-page-scope='shell']::view-transition-old(root),
+html[data-page-scope='shell']::view-transition-new(root) {
+  animation: none;
+}
+
+/* Коробка страницы по обе стороны одна и та же — геометрию не морфим, движение задают только кадры ниже. */
+html[data-page-transition]::view-transition-group(page) {
+  animation: none;
+}
+
+/* ---- Вперёд: новая въезжает справа поверх, старая отступает на 15% и гаснет ---- */
+
+html[data-page-transition='slide-forward']::view-transition-old(page) {
+  animation:
+    vt-slide-to-left-15 0.26s var(--vt-ease) both,
+    vt-fade-out 0.2s var(--vt-ease) both;
+}
+
+html[data-page-transition='slide-forward']::view-transition-new(page) {
+  animation: vt-slide-from-right 0.26s var(--vt-ease) both;
+}
+
+/* ---- Назад: зеркально, уходящая страница сверху (по умолчанию новая лежит над старой) ---- */
+
+html[data-page-transition='slide-back']::view-transition-old(page) {
+  z-index: 1;
+  animation: vt-slide-to-right 0.26s var(--vt-ease) both;
+}
+
+html[data-page-transition='slide-back']::view-transition-new(page) {
+  animation: vt-slide-from-left-25 0.26s var(--vt-ease) both;
+}
+
+/* ---- Вкладки нижней навигации: короткий сдвиг на 40px с проявлением ---- */
+
+html[data-page-transition='slide-tab-forward']::view-transition-old(page) {
+  animation:
+    vt-tab-to-left 0.25s var(--vt-ease) both,
+    vt-fade-out 0.2s var(--vt-ease) both;
+}
+
+html[data-page-transition='slide-tab-forward']::view-transition-new(page) {
+  animation: vt-tab-from-right 0.35s var(--vt-ease) 0.05s both;
+}
+
+html[data-page-transition='slide-tab-backward']::view-transition-old(page) {
+  animation:
+    vt-tab-to-right 0.25s var(--vt-ease) both,
+    vt-fade-out 0.2s var(--vt-ease) both;
+}
+
+html[data-page-transition='slide-tab-backward']::view-transition-new(page) {
+  animation: vt-tab-from-left 0.35s var(--vt-ease) 0.05s both;
+}
+
+/* ---- Десктоп: кроссфейд. plus-lighter — чтобы в середине две страницы не просвечивали фоном ---- */
+
+html[data-page-transition='fade']::view-transition-image-pair(page) {
+  isolation: isolate;
+}
+
+html[data-page-transition='fade']::view-transition-old(page) {
+  mix-blend-mode: plus-lighter;
+  animation: vt-fade-out 0.18s ease-out both;
+}
+
+html[data-page-transition='fade']::view-transition-new(page) {
+  mix-blend-mode: plus-lighter;
+  animation: vt-fade-in 0.18s ease-out both;
+}
+
+/* ---- Общий элемент: страница проявляется через фон, пока карточка перетекает ---- */
+
+html[data-page-transition='shared']::view-transition-old(page) {
+  animation: vt-fade-out 0.15s ease-out both;
+}
+
+html[data-page-transition='shared']::view-transition-new(page) {
+  animation: vt-fade-in 0.22s ease-in-out 0.08s both;
+}
+
+/* Правила с классами — отдельными блоками: браузер без view-transition-class выбросит
+   их целиком, не задев соседей по списку селекторов. */
+::view-transition-group(*.shared) {
+  animation-duration: 0.32s;
+  animation-timing-function: var(--vt-ease);
+}
+
+/* Текст и иконки вписываются целиком, без растяжения: источник часто ужат по тексту, цель — во всю ширину. */
+::view-transition-old(*.shared),
+::view-transition-new(*.shared) {
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
+
+/* Карточка растёт в разы (строка 76px → шапка ~300px): кадры в натуральную величину, коробка обрезает. */
+::view-transition-group(*.shared-card) {
+  overflow: clip;
+  border-radius: 0.75rem;
+}
+
+::view-transition-old(*.shared-card),
+::view-transition-new(*.shared-card) {
+  object-fit: none;
+  object-position: left top;
+}
+
+/* Части без пары (или новая страница ещё грузится) уходят вместе со страницей, а не висят на месте. */
+::view-transition-old(*.shared):only-child {
+  animation: vt-fade-out 0.15s ease-out both;
+}
+
+/* ---- Нижняя навигация ---- */
+
+/* С обеих сторон — стоит. Показываем только живую новую: два наложенных стекла дали бы двойной тон. */
+::view-transition-group(bottom-nav),
+::view-transition-new(bottom-nav) {
+  animation: none;
+}
+
+::view-transition-old(bottom-nav) {
+  animation: none;
+  opacity: 0;
+}
+
+/* С одной стороны — уезжает вниз на полноэкранный сценарий и выезжает обратно. */
+::view-transition-old(bottom-nav):only-child {
+  opacity: 1;
+  animation: vt-nav-out 0.26s var(--vt-ease) both;
+}
+
+::view-transition-new(bottom-nav):only-child {
+  animation: vt-nav-in 0.26s var(--vt-ease) both;
+}
+
+/* ---- Тосты: стоят поверх, своё появление и скрытие играют вживую ---- */
+
+::view-transition-group(toasts),
+::view-transition-new(toasts) {
+  animation: none;
+}
+
+::view-transition-old(toasts) {
+  animation: none;
+  opacity: 0;
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-slide-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vt-slide-to-left-15 {
+  to {
+    transform: translateX(-15%);
+  }
+}
+
+@keyframes vt-slide-to-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vt-slide-from-left-25 {
+  from {
+    transform: translateX(-25%);
+    opacity: 0.6;
+  }
+}
+
+@keyframes vt-tab-from-right {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+
+@keyframes vt-tab-from-left {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+
+@keyframes vt-tab-to-left {
+  to {
+    transform: translateX(-40px) scale(0.98);
+  }
+}
+
+@keyframes vt-tab-to-right {
+  to {
+    transform: translateX(40px) scale(0.98);
+  }
+}
+
+/* Стеклянная навигация висит на 1rem выше края — уводим с запасом под тень. */
+@keyframes vt-nav-in {
+  from {
+    transform: translateY(calc(100% + 2rem));
+  }
+}
+
+@keyframes vt-nav-out {
+  to {
+    transform: translateY(calc(100% + 2rem));
+  }
+}

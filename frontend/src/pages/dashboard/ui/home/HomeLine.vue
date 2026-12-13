@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { cn } from '@/shared/lib/utils';
+import { vSharedElement, type SharedElementRef } from '@/shared/lib/view-transition';
 
 defineProps<{
   name: string;
@@ -11,9 +12,14 @@ defineProps<{
   stripeClass?: string;
   /** Цвет черты из данных (цвет категории); главнее `stripeClass`. */
   stripeColor?: string;
+  /** Имя строки — общий элемент с экраном, который она открывает. */
+  shared?: SharedElementRef;
 }>();
 
 defineEmits<{ click: [] }>();
+
+const NAME_CLASS =
+  'flex-1 min-w-0 truncate text-body text-text-primary-light dark:text-text-primary-dark';
 </script>
 
 <template>
@@ -29,11 +35,8 @@ defineEmits<{ click: [] }>();
       :style="stripeColor ? { borderColor: stripeColor } : undefined"
       @click="$emit('click')"
     >
-      <span
-        class="flex-1 min-w-0 truncate text-body text-text-primary-light dark:text-text-primary-dark"
-      >
-        {{ name }}
-      </span>
+      <span v-if="shared" v-shared-element="shared" :class="NAME_CLASS">{{ name }}</span>
+      <span v-else :class="NAME_CLASS">{{ name }}</span>
       <span
         v-if="meta"
         class="shrink-0 text-body-sm tabular-nums text-text-tertiary-light dark:text-text-tertiary-dark"

@@ -16,6 +16,7 @@ const delegatedProps = computed(() => {
   return rest;
 });
 
+// `vt-toasts`: тост остаётся поверх страницы и во время перехода между страницами.
 // bottom: стек растёт вверх от нижнего края (col-reverse), отступ под BottomNav.
 // top: стек растёт вниз от верхнего края, отступ под safe-area (шапка Telegram).
 const positionClasses = computed(() =>
@@ -29,7 +30,7 @@ const positionClasses = computed(() =>
   <ToastViewport
     :class="
       cn(
-        'fixed left-1/2 -translate-x-1/2 z-[100] flex max-h-screen w-full p-4 items-center pointer-events-none md:max-w-[420px]',
+        'vt-toasts fixed left-1/2 -translate-x-1/2 z-[100] flex max-h-screen w-full p-4 items-center pointer-events-none md:max-w-[420px]',
         positionClasses,
         props.class,
       )

@@ -37,6 +37,7 @@ import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { formatDate, formatRelativeDate } from '@/shared/lib/format/date';
 import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 import { Calendar } from '@/shared/ui/primitives/calendar';
@@ -891,6 +892,7 @@ function toScanReceipt() {
       >
         <!-- Хиро-зона: тип + дата, сумма, происхождение. У покупки криптовалюты сумма в билете. -->
         <section
+          v-shared-element="{ id: `import-${item.id}`, part: 'card' }"
           :class="
             cn(
               'animate-fadeInUp',

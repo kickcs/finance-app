@@ -6,6 +6,7 @@ import { formatCurrency, formatMasked } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import {
   DEBT_DIRECTION_COLORS,
   DEBT_DIRECTION_DISPLAY,
@@ -40,6 +41,7 @@ function handleClick() {
   emit('click');
 }
 
+const sharedId = computed(() => `debt-${props.debt.id}`);
 const debtCurrency = computed(() => props.debt.currency || DEFAULT_CURRENCY);
 const isClosed = computed(() => props.debt.is_closed);
 const isForgiven = computed(() => props.debt.forgiven_amount > 0);
@@ -98,6 +100,7 @@ const ariaLabel = computed(() => {
 
 <template>
   <button
+    v-shared-element="{ id: sharedId, part: 'card' }"
     :class="
       cn(
         'w-full text-left rounded-xl transition-all',
@@ -166,6 +169,7 @@ const ariaLabel = computed(() => {
 
           <div class="text-right shrink-0">
             <p
+              v-shared-element="{ id: sharedId, part: 'amount' }"
               :class="
                 cn(
                   'text-sm font-semibold',

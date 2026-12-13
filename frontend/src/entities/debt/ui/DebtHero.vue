@@ -3,12 +3,14 @@ import { computed } from 'vue';
 import { UBadge } from '@/shared/ui';
 import { formatMasked } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import { DEBT_DIRECTION_LABELS, getDebtSplit, isDebtOverdue } from '../model/types';
 import type { Debt } from '../model/types';
 import DebtProgressMeter from './DebtProgressMeter.vue';
 
 const props = defineProps<{ debt: Debt }>();
 
+const sharedId = computed(() => `debt-${props.debt.id}`);
 const isGiven = computed(() => props.debt.debt_type === 'given');
 
 const isOverdue = computed(() => isDebtOverdue(props.debt));
@@ -40,6 +42,7 @@ function money(amount: number): string {
 
 <template>
   <div
+    v-shared-element="{ id: sharedId, part: 'card' }"
     data-testid="debt-hero"
     class="rounded-2xl bg-card-light dark:bg-card-dark border border-border-light dark:border-border-dark p-5"
   >
@@ -67,6 +70,7 @@ function money(amount: number): string {
         {{ debt.is_closed ? 'Сумма долга' : 'Осталось вернуть' }}
       </p>
       <p
+        v-shared-element="{ id: sharedId, part: 'amount' }"
         data-testid="debt-hero-amount"
         class="mt-1 text-display font-bold tracking-tight tabular-nums text-text-primary-light dark:text-text-primary-dark"
       >

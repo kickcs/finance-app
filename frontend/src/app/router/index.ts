@@ -1,16 +1,16 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteLocationRaw } from 'vue-router';
-import { ref } from 'vue';
 import { waitForAuth } from '@/shared/api/composables/useAuth';
 import type { User } from '@/shared/api/composables/useAuth';
 import { clearTokens } from '@/shared/api/http';
 import { queryClient } from '@/shared/api/queryClient';
-import { MAIN_NAV_ITEMS } from '@/shared/config/navigation';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { platformPage } from '@/shared/lib/platform/platformPage';
-import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
 import { getPrefetchTargets } from './prefetchTargets';
 import { ROUTE_NAMES } from './routeNames';
+import { installPageTransitions, requestBackTransition } from './viewTransition';
+
+export { transitionName, isPageTransitioning, type PageTransition } from './viewTransition';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -19,46 +19,6 @@ declare module 'vue-router' {
      *  такие маршруты остаются полноэкранными, как раньше. */
     desktopOverlay?: boolean;
   }
-}
-
-// Navigation direction state for page transitions
-export const transitionName = ref<
-  'slide-forward' | 'slide-back' | 'slide-tab-forward' | 'slide-tab-backward' | 'fade' | 'none'
->('fade');
-
-/**
- * Идёт ли переход между страницами.
- *
- * Нужен тому, что не должно случаться посреди слайда: автофокусу поля (мобильная
- * клавиатура на въезде пересчитывает `h-dvh`, и экран едет вместе с ней) и
- * монтированию тяжёлых узлов — календаря, vaul-шитов, — которые съедают те же
- * кадры, в которых страница движется.
- */
-export const isPageTransitioning = ref(false);
-
-let transitionGuard: ReturnType<typeof setTimeout> | null = null;
-
-/**
- * Страховка от залипания: если `after-enter` не придёт — прерванный переход,
- * отключённая анимация, — флаг должен сняться сам. Иначе нижняя навигация не
- * вернётся, а автофокус суммы не сработает вообще никогда.
- */
-function armPageTransitionGuard() {
-  if (transitionGuard) clearTimeout(transitionGuard);
-  transitionGuard = setTimeout(finishPageTransition, 600);
-}
-
-function beginPageTransition() {
-  isPageTransitioning.value = true;
-  armPageTransitionGuard();
-}
-
-export function finishPageTransition() {
-  if (transitionGuard) {
-    clearTimeout(transitionGuard);
-    transitionGuard = null;
-  }
-  isPageTransitioning.value = false;
 }
 
 /**
@@ -116,18 +76,6 @@ const prefetchPages = () => {
   idle(prefetchPrimary, 1500);
   idle(prefetchSecondary, 5000);
 };
-
-// Track if current navigation is from browser back/forward (popstate)
-let isPopStateNavigation = false;
-let popStateTimestamp = 0;
-
-// Listen for browser back/forward navigation
-if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    isPopStateNavigation = true;
-    popStateTimestamp = Date.now();
-  });
-}
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -468,89 +416,23 @@ router.beforeEach(async (to, from, next) => {
   next();
 });
 
-// Navigation direction detection for transitions
-router.beforeEach((to, from) => {
-  // На десктопе разделы равноправны — боковой слайд там читается как переход
-  // «вглубь», которого нет. Оставляем мгновенную смену.
-  if (useIsDesktop().value) {
-    transitionName.value = 'none';
-    forcedTransition = null;
-    return;
-  }
-
-  beginPageTransition();
-
-  // Skip on initial load
-  if (!from.name) {
-    transitionName.value = 'fade';
-    // Уходящей страницы нет — защищать нечего, а сумма на экране, открытом по
-    // прямой ссылке, должна получить фокус сразу.
-    finishPageTransition();
-    return;
-  }
-
-  if (forcedTransition) {
-    transitionName.value = forcedTransition;
-    forcedTransition = null;
-    // router.back() сам вызывает popstate — его след не должен достаться следующему переходу.
-    isPopStateNavigation = false;
-    popStateTimestamp = 0;
-    return;
-  }
-
-  // Browser back/forward navigation (swipe gesture) - disable Vue animation
-  // to avoid conflict with native browser animation
-  // Check both flag and timestamp (within 100ms) to catch async timing issues
-  const isRecentPopState = Date.now() - popStateTimestamp < 100;
-  if (isPopStateNavigation || isRecentPopState) {
-    transitionName.value = 'none';
-    isPopStateNavigation = false;
-    // Без Transition `after-enter` не придёт — снимаем флаг сами.
-    finishPageTransition();
-    return;
-  }
-
-  // Main bottom nav tabs - directional slide-fade based on tab index
-  const mainTabs = MAIN_NAV_ITEMS.map((item) => item.path);
-  const fromTabIndex = mainTabs.indexOf(from.path);
-  const toTabIndex = mainTabs.indexOf(to.path);
-
-  if (fromTabIndex !== -1 && toTabIndex !== -1) {
-    transitionName.value = toTabIndex > fromTabIndex ? 'slide-tab-forward' : 'slide-tab-backward';
-    return;
-  }
-
-  // Programmatic navigation - slide forward by default
-  transitionName.value = 'slide-forward';
-});
-
-/**
- * Отсчёт страховки перезапускаем на подтверждении навигации, а не в `beforeEach`:
- * чанк страницы грузится между ними, и на медленной сети (где префетч как раз
- * отключён) 600 мс истекали до того, как страница вообще смонтируется — флаг
- * оказывался снят, и клавиатура снова открывалась посреди слайда.
- */
-router.afterEach(() => {
-  if (isPageTransitioning.value) armPageTransitionGuard();
-});
-
-// Переход, заказанный кодом: главнее popstate-проверки, которая иначе гасит анимацию кнопки «назад».
-let forcedTransition: typeof transitionName.value | null = null;
+// После guard'а авторизации: перенаправленная им навигация перехода не заказывает.
+installPageTransitions(router);
 
 /** Есть ли запись позади: `history.state.back` сам расставляет vue-router. */
 const hasBackEntry = () => Boolean(window.history.state?.back);
 
-/** Кнопка «назад» в приложении — со слайдом, в отличие от системного жеста. */
+/** Кнопка «назад» в приложении — с переходом, в отличие от системного жеста. */
 export function navigateBack() {
   // Без записи позади router.back() ничего не сделает, и заказ достался бы чужому переходу.
-  if (hasBackEntry()) forcedTransition = 'slide-back';
+  if (hasBackEntry()) requestBackTransition();
   router.back();
 }
 
 // Явный переход «назад» на конкретный роут (replace) — для экранов, куда
 // могли попасть без истории (TMA открывает инбокс через replace).
 export function navigateBackTo(to: RouteLocationRaw) {
-  forcedTransition = 'slide-back';
+  requestBackTransition();
   router.replace(to);
 }
 
