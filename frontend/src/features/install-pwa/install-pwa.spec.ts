@@ -82,16 +82,11 @@ describe('InstallPwaBanner', () => {
   });
 
   describe('content', () => {
-    it('displays the install prompt title', () => {
+    it('одной строкой предлагает установить приложение', () => {
       vi.mocked(usePwaInstall).mockReturnValueOnce(makeDefaultReturn({ showBannerValue: true }));
       currentWrapper = renderWithProviders(InstallPwaBanner);
-      expect(currentWrapper.text()).toContain('Установите приложение');
-    });
-
-    it('displays the subtitle', () => {
-      vi.mocked(usePwaInstall).mockReturnValueOnce(makeDefaultReturn({ showBannerValue: true }));
-      currentWrapper = renderWithProviders(InstallPwaBanner);
-      expect(currentWrapper.text()).toContain('Быстрый доступ с главного экрана');
+      expect(currentWrapper.text()).toContain('Ouro на главный экран');
+      expect(currentWrapper.text()).toContain('Установить');
     });
   });
 
@@ -100,16 +95,7 @@ describe('InstallPwaBanner', () => {
       vi.mocked(usePwaInstall).mockReturnValueOnce(makeDefaultReturn({ showBannerValue: true }));
       currentWrapper = renderWithProviders(InstallPwaBanner);
 
-      // InstallPwaBanner emits 'install' via handleClick which is bound to UCard's @click.
-      // UCard forwards @click via inheritAttrs to its root div. We trigger a click
-      // on the content div (child of the card) which bubbles up to the card's handler.
-      const contentDiv = currentWrapper.find('[data-testid="install-pwa-card"] .flex');
-      if (contentDiv.exists()) {
-        await contentDiv.trigger('click');
-      } else {
-        // Fallback: trigger on card itself
-        await currentWrapper.find('[data-testid="install-pwa-card"]').trigger('click');
-      }
+      await currentWrapper.find('[data-testid="install-pwa-card"]').trigger('click');
       expect(currentWrapper.emitted('install')).toHaveLength(1);
     });
 

@@ -9,6 +9,7 @@ import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/han
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { isBottomNavSuppressed } from '@/shared/lib/composables';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
+import { mockRecurringSubscriptionResponse } from '@/test/mocks/handlers/recurring-subscriptions';
 
 // Mock app router — vi.hoisted runs before vi.mock hoisting
 vi.mock('@/app/router', () => ({
@@ -96,6 +97,8 @@ const routes = [
   { path: '/history', component: HistoryPage, name: 'history' },
   { path: '/transactions/new', component: { template: '<div />' }, name: 'new-transaction' },
   { path: '/', component: { template: '<div />' }, name: 'dashboard' },
+  { path: '/subscriptions', component: { template: '<div />' }, name: 'subscriptions-list' },
+  { path: '/subscriptions/:id', component: { template: '<div />' }, name: 'subscription-detail' },
 ];
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
@@ -161,9 +164,10 @@ describe('HistoryPage', () => {
       expect(refreshBtn.exists()).toBe(true);
     });
 
-    it('keeps only search and refresh in the header — the old filters button is gone', async () => {
+    it('header has subscriptions, search and refresh — the old filters button is gone', async () => {
       const { wrapper } = await renderPage();
 
+      expect(wrapper.find('button[aria-label="Подписки"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="open-search-btn"]').exists()).toBe(true);
       expect(wrapper.find('button[aria-label="Обновить"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="open-filters-btn"]').exists()).toBe(false);
@@ -1211,6 +1215,158 @@ describe('HistoryPage', () => {
       await wrapper.find('[data-testid="bulk-selection-exit"]').trigger('click');
       await settle();
       expect(isBottomNavSuppressed.value).toBe(false);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // «Скоро»: ближайшие списания подписок
+  // -----------------------------------------------------------------------
+  describe('«Скоро»', () => {
+    // «Сегодня» — 13 декабря 2026; даты списаний — местный полдень, чтобы не съезжал пояс
+    const inDays = (n: number) => new Date(2026, 11, 13 + n, 12).toISOString();
+
+    function subscription(id: string, name: string, days: number, status = 'active') {
+      return { ...mockRecurringSubscriptionResponse, id, name, status, billingDate: inDays(days) };
+    }
+
+    function serveUpcoming(subs: ReturnType<typeof subscription>[]) {
+      server.use(
+        http.get('*/api/recurring-subscriptions/upcoming', () => HttpResponse.json(subs)),
+        http.get('*/api/transactions', () =>
+          HttpResponse.json({ data: [mockExpenseTransaction], nextCursor: null, hasMore: false }),
+        ),
+      );
+    }
+
+    const group = (wrapper: ReturnType<typeof renderWithProviders>) =>
+      wrapper.find('[data-testid="history-upcoming"]');
+    const rows = (wrapper: ReturnType<typeof renderWithProviders>) =>
+      wrapper.findAll('[data-testid="history-upcoming-row"]');
+
+    async function settle() {
+      await nextTick();
+      await flushPromises();
+      await flushPromises();
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 11, 13, 10));
+    });
+
+    it('показывает активные подписки на неделю вперёд, по дате, над лентой', async () => {
+      serveUpcoming([
+        subscription('rs-far', 'Спортзал', 8),
+        subscription('rs-paused', 'Кино', 1, 'paused'),
+        subscription('rs-mobile', 'Мобильная связь', 2),
+        subscription('rs-net', 'Интернет', 0),
+      ]);
+      const { wrapper } = await renderPage();
+
+      const list = wrapper.find('[data-testid="history-transaction-list"]');
+      expect(list.find('[data-testid="history-upcoming"]').exists()).toBe(true);
+      expect(group(wrapper).text()).toContain('Скоро');
+      expect(rows(wrapper).map((row) => row.find('p').text())).toEqual([
+        'Интернет',
+        'Мобильная связь',
+      ]);
+      expect(rows(wrapper)[1].text()).toContain('15 декабря, Основной');
+      expect(group(wrapper).text()).not.toContain('Спортзал');
+      expect(group(wrapper).text()).not.toContain('Кино');
+    });
+
+    it('не больше трёх строк; под суммой — через сколько спишется', async () => {
+      serveUpcoming([
+        subscription('rs-1', 'Интернет', 0),
+        subscription('rs-2', 'Музыка', 1),
+        subscription('rs-3', 'Облако', 4),
+        subscription('rs-4', 'Кино', 5),
+      ]);
+      const { wrapper } = await renderPage();
+
+      const captions = rows(wrapper).map((row) => row.findAll('p').at(-1)!.text());
+      expect(captions).toEqual(['сегодня', 'завтра', 'через 4 дня']);
+    });
+
+    it('подпись срока склоняется: «через 5 дней»', async () => {
+      serveUpcoming([subscription('rs-1', 'Кино', 5)]);
+      const { wrapper } = await renderPage();
+
+      expect(rows(wrapper)[0].text()).toContain('через 5 дней');
+    });
+
+    it('без подписей на неделю группы нет', async () => {
+      serveUpcoming([subscription('rs-far', 'Спортзал', 9)]);
+      const { wrapper } = await renderPage();
+
+      expect(group(wrapper).exists()).toBe(false);
+    });
+
+    it('видна на «Все» и «Расходы», но не на «Доходы»', async () => {
+      serveUpcoming([subscription('rs-net', 'Интернет', 2)]);
+      const { wrapper } = await renderPage();
+      const tabs = wrapper.findComponent({ name: 'UTabs' });
+
+      tabs.vm.$emit('update:modelValue', 'expense');
+      await settle();
+      expect(group(wrapper).exists()).toBe(true);
+
+      tabs.vm.$emit('update:modelValue', 'income');
+      await settle();
+      expect(group(wrapper).exists()).toBe(false);
+    });
+
+    it('прячется, пока открыт поиск', async () => {
+      serveUpcoming([subscription('rs-net', 'Интернет', 2)]);
+      const { wrapper } = await renderPage();
+      expect(group(wrapper).exists()).toBe(true);
+
+      await wrapper.find('[data-testid="open-search-btn"]').trigger('click');
+      await settle();
+
+      expect(group(wrapper).exists()).toBe(false);
+    });
+
+    it('прячется под активным чипом', async () => {
+      sessionStorage.setItem(
+        STORAGE_KEYS.HISTORY_FILTERS,
+        JSON.stringify({
+          type: 'all',
+          categoryIds: [],
+          tags: [],
+          accountIds: ['acc-1'],
+          period: null,
+        }),
+      );
+      serveUpcoming([subscription('rs-net', 'Интернет', 2)]);
+      const { wrapper } = await renderPage();
+
+      expect(group(wrapper).exists()).toBe(false);
+    });
+
+    it('строка ведёт в подписку, «Все подписки» — к списку', async () => {
+      serveUpcoming([subscription('rs-net', 'Интернет', 2)]);
+      const { wrapper, router } = await renderPage();
+
+      await rows(wrapper)[0].trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('subscription-detail');
+      expect(router.currentRoute.value.params.id).toBe('rs-net');
+
+      await router.push('/history');
+      await settle();
+      await wrapper.find('[data-testid="history-upcoming-all"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('subscriptions-list');
+    });
+
+    it('значок в шапке ведёт к списку подписок', async () => {
+      const { wrapper, router } = await renderPage();
+
+      await wrapper.find('button[aria-label="Подписки"]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('subscriptions-list');
     });
   });
 });

@@ -7,15 +7,17 @@ import {
   getCurrencyLabel,
   COMPACT_FORMAT,
   COMPACT_BARE_FORMAT,
+  MASKED_AMOUNT,
 } from '@/shared/lib/format/currency';
 import { formatRelativeDate } from '@/shared/lib/format/date';
 import { getCategoryById as getCategoryByIdStatic } from '@/entities/category';
 import type { Category } from '@/entities/category';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { cn } from '@/shared/lib/utils';
-import { TRANSFER_COLOR } from '@/shared/config/colors';
 import { getAmountLines } from '../lib/amountLines';
 import { isExchange as isExchangeTx } from '../lib/exchange';
+import { formatTransactionAmount } from '../lib/formatAmount';
+import { transactionTitle, transactionAmountClass, transactionIcon } from '../lib/display';
 import { paymentTotal } from '../lib/paymentGroup';
 import { bulkLockHint } from '../lib/bulkLock';
 import type { Transaction } from '../model/types';
@@ -44,13 +46,9 @@ const getCategoryById = (id: string): Category | undefined => {
 const category = computed(() => getCategoryById(props.transaction.category_id));
 
 const isTransfer = computed(() => props.transaction.type === 'transfer');
-const isAdjustment = computed(() => props.transaction.type === 'adjustment');
 const isExchange = computed(() => isExchangeTx(props.transaction));
-const title = computed(() => {
-  if (isExchange.value) return 'Обмен';
-  if (isTransfer.value) return 'Перевод';
-  return category.value?.name || 'Транзакция';
-});
+const title = computed(() => transactionTitle(props.transaction, category.value?.name));
+const icon = computed(() => transactionIcon(props.transaction, category.value));
 const isInformational = computed(() => !!props.transaction.is_informational);
 
 const isIncomingTransfer = computed(
@@ -79,48 +77,14 @@ const transferLabel = computed(() => {
   return `${from} → ${to}`;
 });
 
-// Use net_amount for expenses if available, otherwise use amount
-const displayAmount = computed(() => {
-  if (props.transaction.type === 'expense' && props.transaction.net_amount !== undefined) {
-    return props.transaction.net_amount;
-  }
-  return props.transaction.amount;
-});
-
-const MASKED_AMOUNT = '••••';
-
-const formattedAmount = computed(() => {
-  if (props.hidden) return MASKED_AMOUNT;
-  const compact = COMPACT_FORMAT;
-  if (isInformational.value) {
-    const curr = props.transaction.currency || props.currency || DEFAULT_CURRENCY;
-    return formatCurrency(props.transaction.amount, curr, compact);
-  }
-  if (isTransfer.value) {
-    if (props.viewingAccountId && !isExchange.value) {
-      if (isIncomingTransfer.value) {
-        const amount = props.transaction.to_amount ?? props.transaction.amount;
-        const curr =
-          props.transaction.to_currency || props.transaction.currency || DEFAULT_CURRENCY;
-        return `+${formatCurrency(amount, curr, compact)}`;
-      }
-      const curr = props.transaction.currency || props.currency || DEFAULT_CURRENCY;
-      return `-${formatCurrency(props.transaction.amount, curr, compact)}`;
-    }
-    const curr = props.transaction.currency || props.currency || DEFAULT_CURRENCY;
-    return formatCurrency(props.transaction.amount, curr, compact);
-  }
-
-  if (isAdjustment.value) {
-    const prefix = props.transaction.is_debt_related ? '-' : '+';
-    const curr = props.transaction.currency || props.currency || DEFAULT_CURRENCY;
-    return `${prefix}${formatCurrency(props.transaction.amount, curr, compact)}`;
-  }
-
-  const prefix = props.transaction.type === 'income' ? '+' : '-';
-  const curr = props.transaction.currency || props.currency || DEFAULT_CURRENCY;
-  return `${prefix}${formatCurrency(displayAmount.value, curr, compact)}`;
-});
+const formattedAmount = computed(() =>
+  props.hidden
+    ? MASKED_AMOUNT
+    : formatTransactionAmount(props.transaction, {
+        currency: props.currency,
+        viewingAccountId: props.viewingAccountId,
+      }),
+);
 
 const displayCurrency = computed(
   () => props.transaction.currency || props.currency || DEFAULT_CURRENCY,
@@ -224,23 +188,9 @@ const formattedBalanceAfter = computed(() =>
     <div
       v-else
       class="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center"
-      :style="{
-        backgroundColor: isTransfer ? `${TRANSFER_COLOR}12` : `${category?.color || '#64748b'}12`,
-      }"
+      :style="{ backgroundColor: `${icon.color}12` }"
     >
-      <UIcon
-        :name="
-          isExchange
-            ? 'currency_exchange'
-            : isTransfer
-              ? 'swap_horiz'
-              : category?.icon || 'receipt_long'
-        "
-        size="sm"
-        :style="{
-          color: isTransfer ? TRANSFER_COLOR : category?.color || '#64748b',
-        }"
-      />
+      <UIcon :name="icon.name" size="sm" :style="{ color: icon.color }" />
     </div>
 
     <!-- Content -->
@@ -268,25 +218,7 @@ const formattedBalanceAfter = computed(() =>
     <div class="text-right shrink-0">
       <p
         class="text-sm font-semibold"
-        :class="[
-          isInformational
-            ? 'italic text-text-tertiary-light dark:text-text-tertiary-dark'
-            : isAdjustment
-              ? transaction.is_debt_related
-                ? 'text-danger'
-                : 'text-success'
-              : isExchange
-                ? 'text-text-primary-light dark:text-text-primary-dark'
-                : isTransfer
-                  ? viewingAccountId
-                    ? isIncomingTransfer
-                      ? 'text-success'
-                      : 'text-danger'
-                    : 'text-primary'
-                  : transaction.type === 'income'
-                    ? 'text-success'
-                    : 'text-text-primary-light dark:text-text-primary-dark',
-        ]"
+        :class="transactionAmountClass(transaction, viewingAccountId)"
       >
         {{ formattedAmount }}
       </p>

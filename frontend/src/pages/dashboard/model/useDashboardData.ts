@@ -11,9 +11,11 @@ import { useProfile } from '@/shared/api';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { toLocalISODate } from '@/shared/lib/date';
 import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
+import { useIsDesktop } from '@/shared/lib/platform';
 import type { WidgetId } from '@/shared/api/database.types';
 import { DEFAULT_WIDGET_ORDER, UPCOMING_SUBSCRIPTION_DAYS } from '@/shared/config/dashboard';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
+import { sumConverted } from './sumConverted';
 
 const MIN_DAYS_FOR_SPENDING_METRICS = 7;
 
@@ -23,22 +25,19 @@ export function useDashboardData() {
   const currency = computed(() => profile.value?.currency ?? DEFAULT_CURRENCY);
 
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
+  // Бюджет и подписки остались только на десктопной главной: на телефоне их не запрашиваем.
+  const isDesktop = useIsDesktop();
+  const desktopUserId = computed(() => (isDesktop.value ? userId.value : null));
   const { debts, isLoading: debtsLoading } = useDebts(userId, { status: 'active' });
-  const {
-    budget,
-    isLoading: budgetLoading,
-    isSaving: budgetSaving,
-    setDefault,
-    setOverride,
-    removeOverride,
-  } = useBudget(userId);
+  // Отдаётся целиком: шторке бюджета нужен тот же хэндл, что и виджетам.
+  const budgetQuery = useBudget(desktopUserId);
   const { expenseCategories, allCategories, getCategoryById } = useCategories(userId);
   const { transactions: recentTransactions, isLoading: recentTxLoading } = useRecentTransactions(
     userId,
     10,
   );
   const { upcoming: upcomingSubscriptions, isLoading: subscriptionsLoading } =
-    useUpcomingSubscriptions(userId, UPCOMING_SUBSCRIPTION_DAYS);
+    useUpcomingSubscriptions(desktopUserId, UPCOMING_SUBSCRIPTION_DAYS);
 
   // Reactive timestamp — keeps day calculations and month boundaries fresh across midnight.
   // 5 min is plenty: only the day-rollover transition matters, not minute precision.
@@ -141,12 +140,7 @@ export function useDashboardData() {
   );
 
   // Monthly expense converted to user's currency (multi-currency safe)
-  const convertedMonthlyExpense = computed(() =>
-    Object.entries(expenseByCurrency.value).reduce(
-      (sum, [curr, amt]) => sum + convert(amt, curr),
-      0,
-    ),
-  );
+  const convertedMonthlyExpense = computed(() => sumConverted(expenseByCurrency.value, convert));
 
   // A) Average daily expense = convertedExpense / daysElapsed
   const avgDailyExpense = computed(() => {
@@ -186,6 +180,7 @@ export function useDashboardData() {
     totalBalanceNote,
     accountValue,
     categoryBreakdown,
+    monthExpense: convertedMonthlyExpense,
     accountsLoading,
     debtsLoading,
     recentTxLoading,
@@ -196,14 +191,9 @@ export function useDashboardData() {
     widgetOrder,
     hiddenWidgets,
     setWidgetHidden,
-    budget,
-    budgetLoading,
-    budgetSaving,
+    budgetQuery,
     avgDailyExpense,
     safeDailyLimit,
     daysRemainingInMonth: daysRemaining,
-    setBudgetDefault: setDefault,
-    setBudgetOverride: setOverride,
-    removeBudgetOverride: removeOverride,
   };
 }

@@ -9,6 +9,7 @@ import { exchangeRateHandlers } from './handlers/exchange-rates';
 import { peopleHandlers } from './handlers/people';
 import { profileHandlers } from './handlers/profiles';
 import { quickActionHandlers } from './handlers/quick-actions';
+import { recurringSubscriptionHandlers } from './handlers/recurring-subscriptions';
 import { subscriptionHandlers } from './handlers/subscription';
 import { transactionHandlers } from './handlers/transactions';
 
@@ -23,6 +24,7 @@ export const handlers: RequestHandler[] = [
   ...peopleHandlers,
   ...profileHandlers,
   ...quickActionHandlers,
+  ...recurringSubscriptionHandlers,
   ...subscriptionHandlers,
   ...transactionHandlers,
 ];

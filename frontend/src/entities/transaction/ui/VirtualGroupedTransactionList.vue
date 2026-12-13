@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watchEffect } from 'vue';
 import { useVirtualizer } from '@tanstack/vue-virtual';
-import { onLongPress, useEventListener } from '@vueuse/core';
+import { onLongPress, useElementSize, useEventListener } from '@vueuse/core';
 import TransactionItem from './TransactionItem.vue';
 import DayGroupHeader from './DayGroupHeader.vue';
 import { SwipeableItem } from '@/shared/ui';
@@ -65,6 +65,10 @@ const emit = defineEmits<{
 }>();
 
 const parentRef = ref<HTMLElement | null>(null);
+
+// Слот над днями прокручивается вместе с лентой; его высота — отступ списка для виртуализатора.
+const headerRef = ref<HTMLElement | null>(null);
+const { height: headerHeight } = useElementSize(headerRef, undefined, { box: 'border-box' });
 
 // --- Высоты -----------------------------------------------------------------
 // Строка операции: иконка h-9 (36) + p-3 сверху и снизу (24) = 60.
@@ -148,6 +152,7 @@ const virtualizer = useVirtualizer(
       getScrollElement: () => parentRef.value,
       estimateSize: (index: number) => items[index]?.size ?? LOADING_HEIGHT,
       getItemKey: (index: number) => items[index]?.key ?? `loading-${index}`,
+      scrollMargin: headerHeight.value,
       overscan: 5,
     };
   }),
@@ -172,7 +177,7 @@ const dayHeaders = computed(() => flatItems.value.filter((item) => item.type ===
 // же текст рисовался бы дважды в одной точке. У границы дней следующий заголовок
 // выталкивает текущий — как в системных списках.
 const stickyHeader = computed<{ data: HeaderData; offset: number } | null>(() => {
-  const scrollOffset = scrollY.value;
+  const scrollOffset = scrollY.value - headerHeight.value;
   const headers = dayHeaders.value;
 
   let currentIdx = -1;
@@ -317,6 +322,10 @@ defineExpose({ scrollToTop });
       />
     </div>
 
+    <div v-if="$slots.header" ref="headerRef">
+      <slot name="header" />
+    </div>
+
     <div
       :style="{
         height: `${totalSize}px`,
@@ -333,7 +342,7 @@ defineExpose({ scrollToTop });
           left: 0,
           width: '100%',
           height: `${virtualRow.size}px`,
-          transform: `translateY(${virtualRow.start}px)`,
+          transform: `translateY(${virtualRow.start - headerHeight}px)`,
         }"
       >
         <!-- Loading indicator -->

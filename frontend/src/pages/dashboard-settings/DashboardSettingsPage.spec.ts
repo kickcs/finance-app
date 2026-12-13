@@ -9,6 +9,7 @@ import DashboardSettingsPage from './DashboardSettingsPage.vue';
 import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
 import { useToast } from '@/shared/ui';
+import { setIsDesktopForTests } from '@/shared/lib/platform';
 
 // vi.hoisted runs before vi.mock hoisting — safe for factory references
 const { navigateBackMock, DraggableStub } = vi.hoisted(() => {
@@ -77,6 +78,8 @@ describe('DashboardSettingsPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
+    // Полный список с перетаскиванием — десктоп; телефонные тесты переключают платформу сами.
+    setIsDesktopForTests(true);
     // Clear any lingering toasts from previous tests
     const { dismissAll } = useToast();
     dismissAll();
@@ -87,6 +90,7 @@ describe('DashboardSettingsPage', () => {
     server.resetHandlers();
     currentWrapper?.unmount();
     currentWrapper = null;
+    setIsDesktopForTests(null);
     await flushPromises();
   });
 
@@ -241,7 +245,7 @@ describe('DashboardSettingsPage', () => {
     it('shows account help text', async () => {
       const wrapper = await renderPage();
 
-      expect(wrapper.text()).toContain('Отключенные счета не будут учитываться');
+      expect(wrapper.text()).toContain('Отключённые счета не входят в баланс на главной');
     });
 
     it('renders account items with data-testid attributes', async () => {
@@ -556,6 +560,61 @@ describe('DashboardSettingsPage', () => {
       const acc2Toggle = wrapper.find('[aria-label="Включить Накопления в баланс"]');
       expect(acc2Toggle.attributes('aria-checked')).toBe('false');
     });
+
+    it('берёт сохранённые настройки, когда профиль пришёл уже после открытия страницы', async () => {
+      const savedProfile = {
+        ...mockProfileResponse,
+        dashboardSettings: {
+          widgetOrder: ['transactions', 'accounts', 'quick_actions', 'debts'],
+          hiddenWidgets: ['debts'],
+          hiddenAccountIds: [],
+        },
+      };
+      server.use(
+        http.post('*/api/profiles/get-or-create', () => HttpResponse.json(savedProfile)),
+        http.get('*/api/profiles/me', () => HttpResponse.json(savedProfile)),
+      );
+
+      const wrapper = await renderPage();
+
+      const widgetItems = wrapper.findAll('[data-testid^="widget-item-"]');
+      expect(widgetItems[0].attributes('data-testid')).toBe('widget-item-transactions');
+      expect(wrapper.find('[aria-label="Показывать Долги"]').attributes('aria-checked')).toBe(
+        'false',
+      );
+    });
+
+    it('не сохраняет ничего, пока профиль не загрузился', async () => {
+      let releaseProfile!: () => void;
+      const profileGate = new Promise<void>((resolve) => (releaseProfile = resolve));
+      const patchSpy = vi.fn();
+      server.use(
+        http.post('*/api/profiles/get-or-create', async () => {
+          await profileGate;
+          return HttpResponse.json(mockProfileResponse);
+        }),
+        http.get('*/api/profiles/me', async () => {
+          await profileGate;
+          return HttpResponse.json(mockProfileResponse);
+        }),
+        http.patch('*/api/profiles/me', () => {
+          patchSpy();
+          return HttpResponse.json(mockProfileResponse);
+        }),
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
+        ),
+      );
+
+      const wrapper = await renderPage();
+      await wrapper.find('[aria-label="Включить Основной в баланс"]').trigger('click');
+      vi.advanceTimersByTime(500);
+      await flushPromises();
+
+      expect(patchSpy).not.toHaveBeenCalled();
+      releaseProfile();
+      await flushPromises();
+    });
   });
 
   // -----------------------------------------------------------------------
@@ -597,6 +656,98 @@ describe('DashboardSettingsPage', () => {
       expect(dashSettings).toBeDefined();
       expect(dashSettings.widgetOrder).toBeDefined();
       expect(dashSettings.widgetOrder.length).toBe(8);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Телефон: фиксированный порядок мобильной главной
+  // -----------------------------------------------------------------------
+  describe('на телефоне', () => {
+    // Порядок перемешан, чтобы было видно: телефон его не повторяет.
+    const SAVED_ORDER = [
+      'transactions',
+      'budget',
+      'debts',
+      'portfolio',
+      'quick_actions',
+      'top_expenses',
+      'subscriptions',
+      'accounts',
+    ];
+
+    function cachedProfile(hiddenWidgets: string[] = []) {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: 0 } },
+      });
+      queryClient.setQueryData(['profile', 'test-user-1'], {
+        id: 'test-user-1',
+        name: 'Test User',
+        email: 'test@example.com',
+        currency: 'UZS',
+        has_completed_onboarding: true,
+        default_account_id: 'acc-1',
+        created_at: '2025-01-01T00:00:00.000Z',
+        is_demo: false,
+        demo_expires_at: null,
+        dashboard_settings: {
+          widget_order: SAVED_ORDER,
+          hidden_widgets: hiddenWidgets,
+          hidden_account_ids: ['acc-2'],
+        },
+        quick_actions_hidden: false,
+        quick_actions_hint_dismissed: false,
+      });
+      return queryClient;
+    }
+
+    beforeEach(() => {
+      setIsDesktopForTests(false);
+    });
+
+    it('показывает только четыре блока мобильной главной в её порядке, без перетаскивания', async () => {
+      const wrapper = await renderPage({ queryClient: cachedProfile() });
+
+      const rows = wrapper.findAll('[data-testid^="widget-item-"]');
+      expect(rows.map((r) => r.attributes('data-testid'))).toEqual([
+        'widget-item-accounts',
+        'widget-item-quick_actions',
+        'widget-item-debts',
+        'widget-item-transactions',
+      ]);
+      expect(wrapper.find('.drag-handle').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="draggable-container"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Перетаскивайте');
+      expect(rows.map((r) => r.text())).toEqual([
+        'Счета',
+        'Быстрые траты',
+        'Долги',
+        'Траты и операции',
+      ]);
+    });
+
+    it('переключатель сохраняет полный порядок и скрытые виджеты других блоков', async () => {
+      let savedPayload: Record<string, unknown> | null = null;
+      server.use(
+        http.patch('*/api/profiles/me', async ({ request }) => {
+          savedPayload = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...mockProfileResponse, ...savedPayload });
+        }),
+      );
+      const wrapper = await renderPage({ queryClient: cachedProfile(['budget', 'portfolio']) });
+
+      const debtsToggle = wrapper.find('[aria-label="Показывать Долги"]');
+      expect(debtsToggle.attributes('aria-checked')).toBe('true');
+      await debtsToggle.trigger('click');
+      await flushPromises();
+      vi.advanceTimersByTime(500);
+      await flushPromises();
+      await flushPromises();
+
+      expect(debtsToggle.attributes('aria-checked')).toBe('false');
+      const dashSettings = (savedPayload as any)?.dashboardSettings;
+      expect(dashSettings.widgetOrder).toEqual(SAVED_ORDER);
+      expect([...dashSettings.hiddenWidgets].sort()).toEqual(['budget', 'debts', 'portfolio']);
+      expect(dashSettings.hiddenAccountIds).toEqual(['acc-2']);
     });
   });
 });

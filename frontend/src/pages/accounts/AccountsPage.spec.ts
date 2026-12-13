@@ -11,6 +11,7 @@ import {
   mockCreditCardAccountResponse,
 } from '@/test/mocks/handlers/accounts';
 import { balanceResponse, cryptoCurrencyResponse, uzsRatesHandler } from '@/test/fixtures/crypto';
+import { portfolioFixture } from '@/test/fixtures/portfolio';
 
 // Stub for vuedraggable — renders scoped slot for each item
 const DraggableStub = defineComponent({
@@ -43,6 +44,7 @@ const routes = [
   { path: '/', component: { template: '<div />' }, name: 'home' },
   { path: '/accounts/new', component: { template: '<div />' }, name: 'new-account' },
   { path: '/accounts/:id', component: { template: '<div />' }, name: 'account-detail' },
+  { path: '/portfolio', component: { template: '<div />' }, name: 'portfolio' },
 ];
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
@@ -312,6 +314,102 @@ describe('AccountsPage', () => {
       expect(row).not.toContain('CG:SOLANA');
       expect(row).not.toContain('$0');
       expect(row).not.toContain('UZS');
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Портфель под списком счетов
+  // -----------------------------------------------------------------------
+  describe('строка портфеля', () => {
+    const cryptoAccountsHandler = http.get('*/api/accounts', () =>
+      HttpResponse.json([
+        {
+          ...mockAccountResponse,
+          balances: [
+            balanceResponse('acc-1', 'UZS', 50_000),
+            balanceResponse('acc-1', 'CG:BITCOIN', 0.0123),
+          ],
+        },
+      ]),
+    );
+
+    const portfolioRow = (wrapper: Awaited<ReturnType<typeof renderPage>>) =>
+      wrapper.find('[data-testid="accounts-portfolio-row"]');
+
+    it('без крипты: пунктирная строка с пояснением, без суммы и без запроса портфеля', async () => {
+      const portfolioRequested = vi.fn();
+      server.use(
+        http.get('*/api/crypto/portfolio', () => {
+          portfolioRequested();
+          return HttpResponse.json(portfolioFixture);
+        }),
+      );
+
+      const row = portfolioRow(await renderPage());
+
+      expect(row.exists()).toBe(true);
+      expect(row.classes()).toContain('border-dashed');
+      expect(row.text()).toContain('Портфель');
+      expect(row.text()).toContain('Криптовалюта по текущему курсу');
+      expect(row.find('[data-testid="accounts-portfolio-amount"]').exists()).toBe(false);
+      expect(portfolioRequested).not.toHaveBeenCalled();
+    });
+
+    it('с криптой: итог в основной валюте и тикеры открытых позиций', async () => {
+      server.use(
+        cryptoAccountsHandler,
+        http.get('*/api/crypto/portfolio', () => HttpResponse.json(portfolioFixture)),
+      );
+
+      const row = portfolioRow(await renderPage());
+
+      expect(row.classes()).not.toContain('border-dashed');
+      // SOL продан целиком и в перечень не входит: BTC, ETH, USDT + PEPE
+      expect(row.find('[data-testid="accounts-portfolio-meta"]').text()).toBe(
+        'BTC, ETH, USDT и ещё 1',
+      );
+      // 31 488 000 сумов из totalValue, а не 2460 $
+      const amount = row.find('[data-testid="accounts-portfolio-amount"]').text();
+      expect(amount).toContain('31,49\u00A0млн');
+      expect(amount).not.toContain('$');
+    });
+
+    it('пока портфель грузится, держателю не мигает пустая строка', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      server.use(
+        cryptoAccountsHandler,
+        http.get('*/api/crypto/portfolio', async () => {
+          await gate;
+          return HttpResponse.json(portfolioFixture);
+        }),
+      );
+
+      const wrapper = await renderPage();
+
+      expect(wrapper.find('[data-testid="accounts-portfolio-skeleton"]').exists()).toBe(true);
+      expect(portfolioRow(wrapper).exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Криптовалюта по текущему курсу');
+
+      release();
+      await flushPromises();
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="accounts-portfolio-skeleton"]').exists()).toBe(false);
+      expect(portfolioRow(wrapper).classes()).not.toContain('border-dashed');
+      expect(portfolioRow(wrapper).text()).toContain('BTC');
+    });
+
+    it('тап открывает портфель', async () => {
+      const router = createTestRouter(routes);
+      router.push('/accounts');
+      await router.isReady();
+      const pushSpy = vi.spyOn(router, 'push');
+
+      const wrapper = await renderPage({ router });
+      await portfolioRow(wrapper).trigger('click');
+
+      expect(pushSpy).toHaveBeenCalledWith({ name: 'portfolio' });
     });
   });
 

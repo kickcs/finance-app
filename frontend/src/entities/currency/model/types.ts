@@ -4,3 +4,6 @@ export interface Currency {
   symbol: string;
   flag: string; // Emoji flag
 }
+
+/** Перевод суммы из валюты `fromCurrency` в валюту пользователя. */
+export type CurrencyConverter = (amount: number, fromCurrency: string) => number;

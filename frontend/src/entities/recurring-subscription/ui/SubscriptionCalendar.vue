@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UIcon, BrandIcon, hasBrandIcon } from '@/shared/ui';
+import { UIcon } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { useHaptics } from '@/shared/lib/haptics';
 import type { RecurringSubscription } from '../model/types';
 import { computeBillingDatesForMonth } from '../model/utils';
+import SubscriptionIcon from './SubscriptionIcon.vue';
 
 const props = defineProps<{
   subscriptions: RecurringSubscription[];
@@ -220,15 +221,14 @@ function handleDayClick(day: number | null) {
           v-if="cell.subscriptions.length > 0"
           class="flex items-center gap-px flex-wrap justify-center"
         >
-          <template v-for="sub in cell.subscriptions.slice(0, 3)" :key="sub.id">
-            <BrandIcon
-              v-if="hasBrandIcon(sub.icon)"
-              :name="sub.icon"
-              size="xs"
-              :style="{ color: sub.color }"
-            />
-            <UIcon v-else :name="sub.icon" size="xs" :style="{ color: sub.color }" />
-          </template>
+          <SubscriptionIcon
+            v-for="sub in cell.subscriptions.slice(0, 3)"
+            :key="sub.id"
+            :icon="sub.icon"
+            :color="sub.color"
+            size="xs"
+            bare
+          />
           <span
             v-if="cell.subscriptions.length > 3"
             class="text-caption-xs text-text-tertiary-light dark:text-text-tertiary-dark font-medium"

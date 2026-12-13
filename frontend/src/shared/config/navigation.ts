@@ -29,7 +29,8 @@ export const CHILD_ROUTE_MAP: Record<string, string> = {
   '/debts': 'home',
   '/dashboard/settings': 'home',
   '/settings': 'profile',
-  '/subscriptions': 'home',
+  // Подписки — будущие операции, их вход в «Истории»
+  '/subscriptions': 'history',
   '/changelog': 'profile',
   '/people': 'profile',
 };

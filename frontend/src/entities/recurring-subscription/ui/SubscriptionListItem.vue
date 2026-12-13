@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UIcon, BrandIcon, hasBrandIcon } from '@/shared/ui';
+import { UIcon } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { useHaptics } from '@/shared/lib/haptics';
 import type { RecurringSubscription } from '../model/types';
 import { daysUntilBilling, formatFrequencyShort } from '../model/utils';
+import SubscriptionIcon from './SubscriptionIcon.vue';
 
 const props = defineProps<{
   subscription: RecurringSubscription;
@@ -65,18 +66,11 @@ const timelinePillClass = computed(() => {
   >
     <span class="sub-item__rail" aria-hidden="true" />
 
-    <div
-      class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-      :style="{ backgroundColor: subscription.color + '1F' }"
-    >
-      <BrandIcon
-        v-if="hasBrandIcon(subscription.icon)"
-        :name="subscription.icon"
-        size="sm"
-        :style="{ color: subscription.color }"
-      />
-      <UIcon v-else :name="subscription.icon" size="sm" :style="{ color: subscription.color }" />
-    </div>
+    <SubscriptionIcon
+      :icon="subscription.icon"
+      :color="subscription.color"
+      class="w-10 h-10 rounded-xl"
+    />
 
     <div class="flex-1 min-w-0">
       <div class="flex items-center justify-between gap-3 mb-0.5">

@@ -1,15 +1,31 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { flushPromises } from '@vue/test-utils';
+import { flushPromises, type DOMWrapper } from '@vue/test-utils';
 import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import DashboardPage from './DashboardPage.vue';
-import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/handlers/accounts';
-import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handlers/debts';
+import {
+  mockAccountResponse,
+  mockSecondAccountResponse,
+  mockCreditCardAccountResponse,
+} from '@/test/mocks/handlers/accounts';
+import {
+  mockGivenDebtResponse,
+  mockTakenDebtResponse,
+  mockSecondGivenDebtResponse,
+} from '@/test/mocks/handlers/debts';
 import { mockBudgetResponse } from '@/test/mocks/handlers/budgets';
-import { mockAnalyticsWithDataResponse } from '@/test/mocks/handlers/analytics';
+import {
+  mockAnalyticsStatsResponse,
+  mockAnalyticsWithDataResponse,
+} from '@/test/mocks/handlers/analytics';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
+import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
+import { mockQuickActionResponse } from '@/test/mocks/handlers/quick-actions';
 import { portfolioFixture } from '@/test/fixtures/portfolio';
+import { formatCurrency } from '@/shared/lib/format/currency';
+import { setIsDesktopForTests } from '@/shared/lib/platform';
+import { toLocalISODate } from '@/shared/lib/date';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.hoisted runs before vi.mock hoisting
@@ -105,17 +121,14 @@ const routes = [
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
 async function renderPage(options?: {
-  router?: ReturnType<typeof createTestRouter>;
-  /** Не глушить ленивые компоненты — нужно, чтобы виджет действительно загрузился. */
+  /** Не глушить ленивые компоненты — нужно, чтобы строка «Портфель» действительно загрузилась. */
   realAsync?: boolean;
 }) {
-  const router = options?.router ?? createTestRouter(routes);
-  if (!options?.router) {
-    router.push('/');
-    await router.isReady();
-  }
+  const router = createTestRouter(routes);
+  router.push('/');
+  await router.isReady();
 
-  currentWrapper = renderWithProviders(DashboardPage, {
+  const wrapper = renderWithProviders(DashboardPage, {
     router,
     provideAuth: { user: mockUser },
     global: {
@@ -127,106 +140,282 @@ async function renderPage(options?: {
         },
         QuickActionModal: { name: 'QuickActionModal', template: '<div />' },
         InstallPwaModal: { name: 'InstallPwaModal', template: '<div />' },
-        // Async wrappers used in DashboardActivityColumn and DashboardSidePanel
+        // Ленивая строка «Портфель» в HomeBalance
         ...(options?.realAsync
           ? {}
           : { AsyncComponentWrapper: { name: 'AsyncComponentWrapper', template: '<div />' } }),
       },
     },
   });
+  currentWrapper = wrapper;
   await flushPromises();
   await flushPromises();
-  return currentWrapper;
+  return { wrapper, router };
+}
+
+/** Текст без различия обычных и неразрывных пробелов, которые ставит Intl. */
+function textOf(el: Pick<DOMWrapper<Element>, 'text'>): string {
+  return el.text().replace(/\s+/g, ' ');
+}
+
+/** Цифры блока трат парами «подпись — сумма». */
+function spendingFigures(spending: DOMWrapper<Element>): string[][] {
+  return spending
+    .findAll(':scope > span')
+    .map((figure) => figure.findAll(':scope > span').map((part) => textOf(part)));
+}
+
+function heroLabel(wrapper: ReturnType<typeof renderWithProviders>): string {
+  return (wrapper.find('[data-testid="home-balance"]').attributes('aria-label') ?? '').replace(
+    /\s+/g,
+    ' ',
+  );
+}
+
+function useDashboardSettings(settings: {
+  widgetOrder?: string[];
+  hiddenWidgets?: string[];
+  hiddenAccountIds?: string[];
+}) {
+  server.use(
+    http.post('*/api/profiles/get-or-create', () =>
+      HttpResponse.json({
+        ...mockProfileResponse,
+        dashboardSettings: {
+          widgetOrder: [],
+          hiddenWidgets: [],
+          hiddenAccountIds: [],
+          ...settings,
+        },
+      }),
+    ),
+  );
+}
+
+function useAccounts(accounts: unknown[]) {
+  server.use(http.get('*/api/accounts', () => HttpResponse.json(accounts)));
+}
+
+function useDebts(debts: unknown[]) {
+  server.use(http.get('*/api/debts', () => HttpResponse.json(debts)));
+}
+
+function useRecentTransactions(count: number) {
+  const data = Array.from({ length: count }, (_, i) => ({
+    ...mockTransactionResponse,
+    id: `tx-${i + 1}`,
+  }));
+  server.use(
+    http.get('*/api/transactions', () =>
+      HttpResponse.json({ data, nextCursor: null, hasMore: false }),
+    ),
+  );
+}
+
+/** Аналитика за сегодня (startDate === endDate) и за финансовый месяц — разными ответами. */
+function useSpending({ today, month }: { today: number; month: number }) {
+  const todayRanges: string[] = [];
+  server.use(
+    http.get('*/api/transactions/stats/analytics', ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const isToday = params.get('startDate') === params.get('endDate');
+      if (isToday) todayRanges.push(params.get('startDate') ?? '');
+      const expense = isToday ? today : month;
+      return HttpResponse.json({
+        ...mockAnalyticsStatsResponse,
+        totalExpense: expense,
+        expenseByCurrency: expense > 0 ? { UZS: expense } : {},
+      });
+    }),
+  );
+  return todayRanges;
 }
 
 // ===========================================================================
-describe('DashboardPage', () => {
+describe('DashboardPage (телефон)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    // DashboardPage — мобильная страница; jsdom и так «телефон», фиксируем явно.
+    setIsDesktopForTests(false);
   });
 
   afterEach(async () => {
     server.resetHandlers();
     currentWrapper?.unmount();
     currentWrapper = null;
+    setIsDesktopForTests(null);
     await flushPromises();
   });
 
   // -----------------------------------------------------------------------
-  // Rendering
+  // Шапка
   // -----------------------------------------------------------------------
-  describe('rendering', () => {
-    it('renders the dashboard main content', async () => {
-      const wrapper = await renderPage();
+  describe('шапка', () => {
+    it('рендерит главную в мобильной раскладке', async () => {
+      const { wrapper } = await renderPage();
       expect(wrapper.find('[data-testid="dashboard-main"]').exists()).toBe(true);
-    });
-
-    it('shows the user greeting', async () => {
-      const wrapper = await renderPage();
-      // getGreeting returns one of: Доброе утро, Добрый день, Добрый вечер, Доброй ночи
-      const text = wrapper.text();
-      const hasGreeting =
-        text.includes('Доброе утро') ||
-        text.includes('Добрый день') ||
-        text.includes('Добрый вечер') ||
-        text.includes('Доброй ночи');
-      expect(hasGreeting).toBe(true);
-    });
-
-    it('displays the user first name from profile', async () => {
-      const wrapper = await renderPage();
-      // mockProfileResponse.name = 'Test User', userName extracts first word 'Test'
-      expect(wrapper.text()).toContain('Test');
-    });
-
-    it('renders the BalanceCard component', async () => {
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.exists()).toBe(true);
-    });
-
-    it('renders the mobile layout container', async () => {
-      const wrapper = await renderPage();
       expect(wrapper.find('[data-testid="dashboard-mobile-layout"]').exists()).toBe(true);
+    });
+
+    it('приветствует по имени из профиля', async () => {
+      const { wrapper } = await renderPage();
+      const greeting = textOf(wrapper.find('button[aria-label="Перейти в профиль"]'));
+      // mockProfileResponse.name = 'Test User' — в приветствии только первое слово
+      expect(greeting).toMatch(/^(Доброе утро|Добрый день|Добрый вечер|Доброй ночи), Test$/);
+    });
+
+    it('берёт первое слово из имени профиля', async () => {
+      server.use(
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({ ...mockProfileResponse, name: 'Александр Петров' }),
+        ),
+      );
+      const { wrapper } = await renderPage();
+      const greeting = textOf(wrapper.find('button[aria-label="Перейти в профиль"]'));
+      expect(greeting).toContain('Александр');
+      expect(greeting).not.toContain('Петров');
+    });
+
+    it('приветствие ведёт в профиль', async () => {
+      const { wrapper, router } = await renderPage();
+      await wrapper.find('button[aria-label="Перейти в профиль"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('profile');
+    });
+
+    it('кнопка настроек ведёт в настройки главной', async () => {
+      const { wrapper, router } = await renderPage();
+      await wrapper.find('button[aria-label="Настройки дашборда"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('dashboard-settings');
+    });
+
+    it('липкий баланс в шапке ведёт к счетам', async () => {
+      const { wrapper, router } = await renderPage();
+      await wrapper.find('button[aria-label="Перейти к счетам"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('accounts');
     });
   });
 
   // -----------------------------------------------------------------------
-  // Balance card
+  // Баланс
   // -----------------------------------------------------------------------
-  describe('balance card', () => {
-    it('shows total balance for single account', async () => {
-      const wrapper = await renderPage();
-      // Default handler returns account with 50000 UZS
-      // BalanceCard displays formatMasked — contains "50 000"
-      expect(wrapper.text()).toContain('Общий баланс');
+  describe('баланс', () => {
+    it('показывает общий баланс и ведёт к счетам', async () => {
+      const { wrapper, router } = await renderPage();
+
+      // Счёт по умолчанию — 50 000 сумов
+      expect(heroLabel(wrapper)).toBe('Баланс 50 000 сўм, открыть счета');
+
+      await wrapper.find('[data-testid="home-balance"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('accounts');
     });
 
-    it('shows balance for multiple accounts', async () => {
+    it('показывает баланс в валюте профиля', async () => {
       server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
+        http.post('*/api/profiles/get-or-create', () =>
+          HttpResponse.json({ ...mockProfileResponse, currency: 'USD' }),
         ),
       );
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Общий баланс');
+      const { wrapper } = await renderPage();
+      expect(heroLabel(wrapper)).toMatch(/ \$, открыть счета$/);
     });
 
-    it('toggles balance hidden state', async () => {
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.exists()).toBe(true);
+    it('пока счета грузятся, вместо баланса скелетон', async () => {
+      let resolveAccounts!: () => void;
+      server.use(
+        http.get('*/api/accounts', async () => {
+          await new Promise<void>((r) => {
+            resolveAccounts = r;
+          });
+          return HttpResponse.json([mockAccountResponse]);
+        }),
+      );
 
-      // Initially not hidden
-      expect(balanceCard.props('hidden')).toBe(false);
+      const { wrapper } = await renderPage();
+      expect(wrapper.find('[data-testid="home-balance"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="home-accounts"]').exists()).toBe(false);
 
-      // Emit toggle event
-      balanceCard.vm.$emit('toggle-hidden');
+      resolveAccounts();
+      await flushPromises();
       await flushPromises();
 
-      // After toggle, balance should be hidden (localStorage updated)
-      expect(balanceCard.props('hidden')).toBe(true);
+      expect(heroLabel(wrapper)).toBe('Баланс 50 000 сўм, открыть счета');
+      expect(wrapper.find('[data-testid="home-accounts"]').exists()).toBe(true);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Счета под балансом
+  // -----------------------------------------------------------------------
+  describe('строки счетов', () => {
+    it('строка счёта ведёт на его страницу', async () => {
+      useAccounts([mockAccountResponse, mockSecondAccountResponse]);
+      const { wrapper, router } = await renderPage();
+
+      const lines = wrapper.findAll('[data-testid="home-accounts"] li');
+      expect(lines.map((li) => li.text())).toEqual([
+        expect.stringContaining('Основной'),
+        expect.stringContaining('Накопления'),
+      ]);
+      expect(textOf(lines[0])).toContain('50 000');
+
+      await lines[0].find('button').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('account-detail');
+      expect(router.currentRoute.value.params.id).toBe('acc-1');
+    });
+
+    it('кредитка с долгом показывает «долг по карте» красной суммой', async () => {
+      useAccounts([mockAccountResponse, mockCreditCardAccountResponse]);
+      const { wrapper } = await renderPage();
+
+      const card = wrapper
+        .findAll('[data-testid="home-accounts"] li')
+        .find((li) => li.text().includes('Кредитная карта'));
+      expect(card).toBeDefined();
+      expect(textOf(card!)).toContain('долг по карте');
+      expect(textOf(card!.find('.text-danger'))).toBe('-120 000');
+    });
+
+    it('скрытые из баланса счета сведены в ссылку «Ещё N счетов»', async () => {
+      useAccounts([mockAccountResponse, mockSecondAccountResponse]);
+      useDashboardSettings({ hiddenAccountIds: ['acc-2'] });
+      const { wrapper, router } = await renderPage();
+
+      const accounts = wrapper.find('[data-testid="home-accounts"]');
+      expect(accounts.text()).toContain('Основной');
+      expect(accounts.text()).not.toContain('Накопления');
+
+      const more = wrapper.findAll('button').find((b) => b.text() === 'Ещё 1 счёт');
+      expect(more).toBeDefined();
+      await more!.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('accounts');
+    });
+
+    it('выключенные в настройках «Счета» убирают строки, но не баланс', async () => {
+      useDashboardSettings({ hiddenWidgets: ['accounts'] });
+      const { wrapper } = await renderPage();
+
+      expect(wrapper.find('[data-testid="home-balance"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="home-accounts"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Основной');
+    });
+
+    it('без счетов предлагает добавить первый', async () => {
+      useAccounts([]);
+      const { wrapper, router } = await renderPage();
+
+      expect(wrapper.find('[data-testid="home-accounts"]').exists()).toBe(false);
+      const add = wrapper.findAll('button').find((b) => b.text() === 'Добавить первый счёт');
+      expect(add).toBeDefined();
+      await add!.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('new-account');
     });
   });
 
@@ -291,17 +480,8 @@ describe('DashboardPage', () => {
             rates: { USD: { rate: 0.0001, updatedAt: '' } },
           }),
         ),
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: {
-              widgetOrder: [],
-              hiddenWidgets: [],
-              hiddenAccountIds: options.hiddenAccount ? ['acc-2'] : [],
-            },
-          }),
-        ),
       );
+      useDashboardSettings({ hiddenAccountIds: options.hiddenAccount ? ['acc-2'] : [] });
     }
 
     it('входит по живому курсу, рядом время курса', async () => {
@@ -310,11 +490,10 @@ describe('DashboardPage', () => {
         currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
       });
 
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
       // 50 000 сумов + 0,5 BTC × 100 000 $ × 10 000
-      expect(balanceCard.props('totalBalance')).toBe(500_050_000);
+      expect(heroLabel(wrapper)).toBe('Баланс 500 050 000 сўм, открыть счета');
       expect(wrapper.find('[data-testid="balance-note"]').text()).toContain('По курсу на 14:05');
     });
 
@@ -325,9 +504,9 @@ describe('DashboardPage', () => {
         hiddenAccount: { currency: 'CG:ETHEREUM', amount: 2 },
       });
 
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
-      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(50_000);
+      expect(heroLabel(wrapper)).toBe('Баланс 50 000 сўм, открыть счета');
     });
 
     it('валюта без курса исключена, итог помечен неполным', async () => {
@@ -342,104 +521,117 @@ describe('DashboardPage', () => {
         ],
       });
 
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
-      expect(wrapper.findComponent({ name: 'BalanceCard' }).props('totalBalance')).toBe(
-        500_050_000,
-      );
+      expect(heroLabel(wrapper)).toBe('Баланс 500 050 000 сўм, открыть счета');
       const note = wrapper.find('[data-testid="balance-note"]').text();
       expect(note).toContain('Итог неполный');
       expect(note).toContain('SOL');
     });
 
-    it('строка криптосчёта в виджете «Счета»: стоимость по курсу и количество с тикером', async () => {
+    it('строка криптосчёта показывает стоимость по курсу', async () => {
       useCryptoScenario({
         cryptoBalances: [['CG:BITCOIN', 0.5]],
         currencies: [cryptoCurrency('CG:BITCOIN', 'BTC', 100_000)],
       });
 
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
-      const row = wrapper.find('[data-testid="widget-accounts"]').text();
-      expect(row).toContain('500,05\u00A0млн');
-      expect(row).toContain('BTC');
+      const row = textOf(wrapper.find('[data-testid="home-accounts"] li'));
+      expect(row).toContain('Основной');
+      expect(row).toContain('500 050 000');
       expect(row).not.toContain('CG:BITCOIN');
     });
 
+    it('строка криптосчёта без курса показывает количество с тикером', async () => {
+      useCryptoScenario({
+        cryptoBalances: [['CG:SOLANA', 10]],
+        currencies: [cryptoCurrency('CG:SOLANA', 'SOL', null)],
+      });
+
+      const { wrapper } = await renderPage();
+
+      const row = textOf(wrapper.find('[data-testid="home-accounts"] li'));
+      expect(row).toContain('SOL');
+      expect(row).not.toContain('CG:SOLANA');
+    });
+
     it('без криптовалюты подписи о курсе нет', async () => {
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
       expect(wrapper.find('[data-testid="balance-note"]').exists()).toBe(false);
     });
   });
 
   // -----------------------------------------------------------------------
-  // Portfolio widget
+  // Строка «Портфель»
   // -----------------------------------------------------------------------
-  describe('виджет «Портфель»', () => {
-    function useCryptoAccount(hiddenWidgets: string[] = []) {
+  describe('строка «Портфель»', () => {
+    function useCryptoAccount(portfolio: Record<string, unknown> = portfolioFixture) {
       const portfolioRequests: string[] = [];
-      server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([
+      useAccounts([
+        {
+          ...mockAccountResponse,
+          balances: [
+            { id: 'b-1', accountId: 'acc-1', currency: 'UZS', balance: 50_000, createdAt: '' },
             {
-              ...mockAccountResponse,
-              balances: [
-                { id: 'b-1', accountId: 'acc-1', currency: 'UZS', balance: 50_000, createdAt: '' },
-                {
-                  id: 'b-2',
-                  accountId: 'acc-1',
-                  currency: 'CG:BITCOIN',
-                  balance: 0.0123,
-                  createdAt: '',
-                },
-              ],
+              id: 'b-2',
+              accountId: 'acc-1',
+              currency: 'CG:BITCOIN',
+              balance: 0.0123,
+              createdAt: '',
             },
-          ]),
-        ),
+          ],
+        },
+      ]);
+      server.use(
         http.get('*/api/crypto/portfolio', ({ request }) => {
           portfolioRequests.push(request.url);
-          return HttpResponse.json(portfolioFixture);
+          return HttpResponse.json(portfolio);
         }),
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: { widgetOrder: [], hiddenWidgets, hiddenAccountIds: [] },
-          }),
-        ),
       );
       return portfolioRequests;
     }
 
-    it('показывает стоимость портфеля и ведёт на страницу «Портфель»', async () => {
+    it('у владельца криптовалюты показывает стоимость в основной валюте и ведёт в «Портфель»', async () => {
       useCryptoAccount();
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const wrapper = await renderPage({ router, realAsync: true });
+      const { wrapper, router } = await renderPage({ realAsync: true });
 
       await vi.waitFor(() =>
-        expect(wrapper.find('[data-testid="portfolio-widget"]').exists()).toBe(true),
+        expect(wrapper.find('[data-testid="home-portfolio-line"]').exists()).toBe(true),
       );
-      const widget = wrapper.find('[data-testid="portfolio-widget"]');
-      expect(widget.text().replace(/\u00a0/g, ' ')).toContain('$2,460.00');
+      const line = wrapper.find('[data-testid="home-portfolio-line"]');
+      const total = formatCurrency(31_488_000, 'UZS').replace(/\s+/g, ' ');
+      await vi.waitFor(() => expect(textOf(line)).toContain(total));
+      expect(line.text()).not.toContain('$');
+      expect(line.text()).toContain('Портфель');
 
-      await widget.trigger('click');
+      await line.find('button').trigger('click');
       await flushPromises();
-
       expect(router.currentRoute.value.name).toBe('portfolio');
     });
 
-    it('скрытый в настройках главной не показывается', async () => {
-      useCryptoAccount(['portfolio']);
-      const wrapper = await renderPage({ realAsync: true });
-      await flushPromises();
+    it('без курса USD к основной валюте показывает доллары', async () => {
+      useCryptoAccount({ ...portfolioFixture, totalValue: null });
+      const { wrapper } = await renderPage({ realAsync: true });
 
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+      await vi.waitFor(() =>
+        expect(textOf(wrapper.find('[data-testid="home-portfolio-line"]'))).toContain('$2,460.00'),
+      );
     });
 
-    it('без криптовалюты виджета нет и портфель не запрашивается', async () => {
+    it('показывается, даже если раньше закрыли приглашение в портфель', async () => {
+      // Крестик на приглашении прятал виджет «portfolio»; на телефоне его не вернуть в настройках.
+      useCryptoAccount();
+      useDashboardSettings({ hiddenWidgets: ['portfolio'] });
+      const { wrapper } = await renderPage({ realAsync: true });
+
+      await vi.waitFor(() =>
+        expect(wrapper.find('[data-testid="home-portfolio-line"]').exists()).toBe(true),
+      );
+    });
+
+    it('без криптовалюты строки нет и портфель не запрашивается', async () => {
       const portfolioRequests: string[] = [];
       server.use(
         http.get('*/api/crypto/portfolio', ({ request }) => {
@@ -447,563 +639,287 @@ describe('DashboardPage', () => {
           return HttpResponse.json(portfolioFixture);
         }),
       );
-      const wrapper = await renderPage({ realAsync: true });
+      const { wrapper } = await renderPage({ realAsync: true });
       await flushPromises();
 
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-portfolio"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="home-accounts"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="home-portfolio-line"]').exists()).toBe(false);
       expect(portfolioRequests).toEqual([]);
     });
-
-    it('без криптовалюты на его месте приглашение, которое ведёт в «Портфель»', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const wrapper = await renderPage({ router });
-
-      const invite = wrapper.find('[data-testid="portfolio-invite"]');
-      expect(invite.exists()).toBe(true);
-      expect(invite.text()).toContain('Криптопортфель');
-
-      await wrapper.find('[data-testid="portfolio-invite-open"]').trigger('click');
-      await flushPromises();
-
-      expect(router.currentRoute.value.name).toBe('portfolio');
-    });
-
-    it('без загруженных счетов приглашения нет', async () => {
-      server.use(http.get('*/api/accounts', () => HttpResponse.json([], { status: 500 })));
-      const wrapper = await renderPage();
-
-      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
-    });
-
-    it('у владельца криптовалюты приглашения нет', async () => {
-      useCryptoAccount();
-      const wrapper = await renderPage({ realAsync: true });
-
-      await vi.waitFor(() =>
-        expect(wrapper.find('[data-testid="portfolio-widget"]').exists()).toBe(true),
-      );
-      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
-    });
-
-    it('скрытый в настройках главной не показывает и приглашение', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: {
-              widgetOrder: [],
-              hiddenWidgets: ['portfolio'],
-              hiddenAccountIds: [],
-            },
-          }),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
-    });
-
-    it('крестик убирает приглашение и прячет «Портфель» в настройках главной', async () => {
-      let hiddenWidgets: string[] = [];
-      const patches: Array<{ hiddenWidgets?: string[] }> = [];
-      const profile = () => ({
-        ...mockProfileResponse,
-        dashboardSettings: { widgetOrder: [], hiddenWidgets, hiddenAccountIds: [] },
-      });
-      server.use(
-        http.post('*/api/profiles/get-or-create', () => HttpResponse.json(profile())),
-        http.patch('*/api/profiles/me', async ({ request }) => {
-          const body = (await request.json()) as {
-            dashboardSettings?: { hiddenWidgets?: string[] };
-          };
-          patches.push({ hiddenWidgets: body.dashboardSettings?.hiddenWidgets });
-          hiddenWidgets = body.dashboardSettings?.hiddenWidgets ?? hiddenWidgets;
-          return HttpResponse.json(profile());
-        }),
-      );
-      const wrapper = await renderPage();
-
-      await wrapper.find('[data-testid="portfolio-invite-dismiss"]').trigger('click');
-      await flushPromises();
-
-      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
-      expect(patches).toEqual([{ hiddenWidgets: ['portfolio'] }]);
-    });
   });
 
   // -----------------------------------------------------------------------
-  // Account stack
+  // Быстрые траты
   // -----------------------------------------------------------------------
-  describe('account stack', () => {
-    it('renders AccountStack widget', async () => {
-      const wrapper = await renderPage();
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      expect(accountStack.exists()).toBe(true);
+  describe('быстрые траты', () => {
+    it('без настроенных действий предлагает их настроить', async () => {
+      const { wrapper } = await renderPage();
+
+      const section = wrapper.find('[data-testid="widget-quick-actions"]');
+      expect(section.text()).toContain('Настроить быстрые действия');
     });
 
-    it('passes accounts data to AccountStack', async () => {
+    it('настроенное действие — круг с подписью', async () => {
       server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
-        ),
+        http.get('*/api/quick-actions', () => HttpResponse.json([mockQuickActionResponse])),
       );
-      const wrapper = await renderPage();
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      expect(accountStack.props('accounts')).toHaveLength(2);
+      const { wrapper } = await renderPage();
+
+      const section = wrapper.find('[data-testid="widget-quick-actions"]');
+      expect(section.find('button[aria-label="Добавить расход: Продукты"]').exists()).toBe(true);
+      expect(section.text()).not.toContain('Настроить быстрые действия');
     });
 
-    it('navigates to accounts page when view-all emitted', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
+    it('выключенные в настройках главной не показываются', async () => {
+      useDashboardSettings({ hiddenWidgets: ['quick_actions'] });
+      const { wrapper } = await renderPage();
 
-      const wrapper = await renderPage({ router });
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      accountStack.vm.$emit('view-all');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'accounts' });
-    });
-
-    it('navigates to new account page when add-click emitted', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      accountStack.vm.$emit('add-click');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'new-account' });
-    });
-
-    it('navigates to account detail on account-click', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      accountStack.vm.$emit('account-click', mockAccountResponse);
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({
-        name: 'account-detail',
-        params: { id: 'acc-1' },
-      });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Widget ordering
-  // -----------------------------------------------------------------------
-  describe('widget ordering', () => {
-    it('renders widgets in default order when no dashboard settings', async () => {
-      const wrapper = await renderPage();
-      const mobileLayout = wrapper.find('[data-testid="dashboard-mobile-layout"]');
-      expect(mobileLayout.exists()).toBe(true);
-
-      // Default order includes all standard widgets
-      // quick_actions, accounts, top_expenses, transactions (via activity), budget, debts
-      expect(wrapper.find('[data-testid="widget-quick-actions"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-activity"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-budget"]').exists()).toBe(true);
-    });
-
-    it('renders widgets in custom order from profile dashboardSettings', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: {
-              widgetOrder: [
-                'budget',
-                'accounts',
-                'quick_actions',
-                'top_expenses',
-                'transactions',
-                'debts',
-              ],
-              hiddenWidgets: [],
-              hiddenAccountIds: [],
-            },
-          }),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      // All standard widgets should still be present
-      expect(wrapper.find('[data-testid="widget-budget"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-quick-actions"]').exists()).toBe(true);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Hidden widgets
-  // -----------------------------------------------------------------------
-  describe('hidden widgets', () => {
-    it('hides widgets listed in hiddenWidgets setting', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: {
-              widgetOrder: [
-                'quick_actions',
-                'accounts',
-                'top_expenses',
-                'transactions',
-                'budget',
-                'debts',
-              ],
-              hiddenWidgets: ['quick_actions', 'budget'],
-              hiddenAccountIds: [],
-            },
-          }),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      // Hidden widgets should not be rendered
       expect(wrapper.find('[data-testid="widget-quick-actions"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="widget-budget"]').exists()).toBe(false);
-
-      // Visible widgets should still be present
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-activity"]').exists()).toBe(true);
     });
 
-    it('hides accounts widget when in hiddenWidgets', async () => {
+    it('скрытые в профиле (quickActionsHidden) не рисуют ряд', async () => {
       server.use(
         http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            dashboardSettings: {
-              widgetOrder: [
-                'quick_actions',
-                'accounts',
-                'top_expenses',
-                'transactions',
-                'budget',
-                'debts',
-              ],
-              hiddenWidgets: ['accounts'],
-              hiddenAccountIds: [],
-            },
-          }),
+          HttpResponse.json({ ...mockProfileResponse, quickActionsHidden: true }),
         ),
       );
-      const wrapper = await renderPage();
+      const { wrapper } = await renderPage();
 
-      expect(wrapper.find('[data-testid="widget-accounts"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="widget-quick-actions"]').exists()).toBe(true);
+      expect(wrapper.find('[aria-label="Быстрые траты"]').exists()).toBe(false);
+      expect(wrapper.text()).not.toContain('Настроить быстрые действия');
     });
   });
 
   // -----------------------------------------------------------------------
-  // Empty states
+  // Долги
   // -----------------------------------------------------------------------
-  describe('empty states', () => {
-    it('handles empty accounts gracefully', async () => {
-      server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
-      const wrapper = await renderPage();
-      // AccountStack shows empty state text
-      expect(wrapper.text()).toContain('У вас пока нет счетов');
+  describe('кольца долгов', () => {
+    it('сначала «вам должны», потом «вы должны»; дуга — только у частично вернувших', async () => {
+      // Сервер отдаёт «вы должны» первым — порядок задаёт главная
+      useDebts([mockTakenDebtResponse, mockGivenDebtResponse]);
+      const { wrapper } = await renderPage();
+
+      const people = wrapper.findAll('[data-testid^="debt-person-"]');
+      expect(people.map((p) => p.attributes('data-testid'))).toEqual([
+        'debt-person-Алексей_given',
+        'debt-person-Мария_taken',
+      ]);
+      // Алексей вернул 20 000 из 50 000, Мария — ничего
+      expect(people[0].find('[data-testid="debt-ring-arc"]').exists()).toBe(true);
+      expect(people[1].find('[data-testid="debt-ring-arc"]').exists()).toBe(false);
+      expect(textOf(people[0])).toContain('30');
+      expect(people[0].attributes('aria-label')).toContain('вам должны');
+      expect(people[1].attributes('aria-label')).toContain('вы должны');
     });
 
-    it('handles empty debts gracefully', async () => {
-      // Default handler already returns empty debts
-      const wrapper = await renderPage();
-      // Should not crash — page still renders
-      expect(wrapper.find('[data-testid="dashboard-main"]').exists()).toBe(true);
+    it('человек с одним долгом открывает этот долг', async () => {
+      useDebts([mockGivenDebtResponse, mockTakenDebtResponse]);
+      const { wrapper, router } = await renderPage();
+
+      await wrapper.find('[data-testid="debt-person-Мария_taken"]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('debt-detail');
+      expect(router.currentRoute.value.params.id).toBe('debt-2');
     });
 
-    it('handles empty transactions gracefully', async () => {
-      // Default handler returns empty transactions
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="dashboard-main"]').exists()).toBe(true);
+    it('человек с несколькими долгами открывает список долгов с фильтром по нему', async () => {
+      useDebts([mockGivenDebtResponse, mockSecondGivenDebtResponse]);
+      const { wrapper, router } = await renderPage();
+
+      await wrapper.find('[data-testid="debt-person-Алексей_given"]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('debts-list');
+      expect(router.currentRoute.value.query.person).toBe('Алексей');
+    });
+
+    it('«Все» ведёт в список долгов', async () => {
+      useDebts([mockGivenDebtResponse]);
+      const { wrapper, router } = await renderPage();
+
+      await wrapper.find('[data-testid="debt-rings-all"]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.name).toBe('debts-list');
+      expect(router.currentRoute.value.query).toEqual({});
+    });
+
+    it('без активных долгов ряда нет', async () => {
+      const { wrapper } = await renderPage();
+
+      expect(wrapper.find('[data-testid="home-debt-rings"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="debt-rings-all"]').exists()).toBe(false);
+    });
+
+    it('выключенные в настройках главной не показываются', async () => {
+      useDebts([mockGivenDebtResponse, mockTakenDebtResponse]);
+      useDashboardSettings({ hiddenWidgets: ['debts'] });
+      const { wrapper } = await renderPage();
+
+      expect(wrapper.find('[data-testid="widget-debts"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid^="debt-person-"]').exists()).toBe(false);
     });
   });
 
   // -----------------------------------------------------------------------
-  // Budget section
+  // Траты и операции
   // -----------------------------------------------------------------------
-  describe('budget section', () => {
-    it('shows budget empty state when no budget set', async () => {
-      // Default budgets handler returns null
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Нет бюджета на месяц');
+  describe('траты и операции', () => {
+    it('две цифры — траты за сегодня и за месяц — ведут в аналитику расходов', async () => {
+      const todayRanges = useSpending({ today: 12_000, month: 250_000 });
+      const { wrapper, router } = await renderPage();
+
+      const spending = wrapper.find('[data-testid="home-spending"]');
+      expect(spendingFigures(spending)).toEqual([
+        ['Потрачено сегодня', '12 000'],
+        ['За месяц', '250 000'],
+      ]);
+      // Сегодняшние траты спрашиваются у той же аналитики за один день — сегодняшний
+      expect(todayRanges).toContain(toLocalISODate(new Date()));
+
+      await spending.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('analytics');
+      expect(router.currentRoute.value.query.type).toBe('expense');
     });
 
-    it('shows budget with data when budget is set', async () => {
-      server.use(http.get('*/api/budgets/current', () => HttpResponse.json(mockBudgetResponse)));
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Бюджет на месяц');
+    it('без трат сегодня показывает ноль', async () => {
+      useSpending({ today: 0, month: 250_000 });
+      const { wrapper } = await renderPage();
+
+      expect(spendingFigures(wrapper.find('[data-testid="home-spending"]'))).toEqual([
+        ['Потрачено сегодня', '0'],
+        ['За месяц', '250 000'],
+      ]);
     });
 
-    it('passes budget data to BudgetSection', async () => {
-      server.use(http.get('*/api/budgets/current', () => HttpResponse.json(mockBudgetResponse)));
-      const wrapper = await renderPage();
-      const budgetSection = wrapper.findComponent({ name: 'BudgetSection' });
-      expect(budgetSection.exists()).toBe(true);
-      expect(budgetSection.props('budget')).toBeTruthy();
+    it('показывает не больше трёх последних операций и ведёт в историю', async () => {
+      useRecentTransactions(5);
+      const { wrapper, router } = await renderPage();
+
+      const operations = wrapper.findAll('[data-testid="home-operations"] li');
+      expect(operations).toHaveLength(3);
+      expect(operations[0].text()).toContain('Продукты');
+
+      const all = wrapper.find('[data-testid="home-history-link"]');
+      expect(all.text()).toBe('Вся история');
+      await all.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('history');
+    });
+
+    it('без операций предлагает добавить первую', async () => {
+      const { wrapper, router } = await renderPage();
+
+      expect(wrapper.find('[data-testid="home-operations"]').exists()).toBe(false);
+      const add = wrapper.findAll('button').find((b) => b.text() === 'Добавить первую операцию');
+      expect(add).toBeDefined();
+      await add!.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe('new-transaction');
+    });
+
+    it('выключенные в настройках главной «Последние транзакции» убирают блок', async () => {
+      useRecentTransactions(2);
+      useDashboardSettings({ hiddenWidgets: ['transactions'] });
+      const { wrapper } = await renderPage();
+
+      expect(wrapper.find('[data-testid="widget-activity"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="home-spending"]').exists()).toBe(false);
     });
   });
 
   // -----------------------------------------------------------------------
-  // Top expenses
+  // Скрытие сумм
   // -----------------------------------------------------------------------
-  describe('top expenses', () => {
-    it('renders DashboardTopExpenses widget', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Расходы за месяц');
+  describe('скрытие сумм', () => {
+    function useFullHome() {
+      useDebts([mockGivenDebtResponse]);
+      useRecentTransactions(1);
+      useSpending({ today: 12_000, month: 250_000 });
+    }
+
+    it('глаз в шапке прячет суммы везде и запоминает выбор', async () => {
+      useFullHome();
+      const { wrapper } = await renderPage();
+      const toggle = wrapper.find('[data-testid="toggle-hidden"]');
+      expect(toggle.attributes('aria-pressed')).toBe('false');
+
+      await toggle.trigger('click');
+      await flushPromises();
+
+      expect(toggle.attributes('aria-pressed')).toBe('true');
+      expect(localStorage.getItem('balance_hidden')).toBe('true');
+      expect(wrapper.find('[data-testid="home-balance"]').text()).toContain('••••••');
+      expect(heroLabel(wrapper)).not.toContain('50 000');
+      for (const selector of [
+        '[data-testid="home-accounts"]',
+        '[data-testid="debt-person-Алексей_given"]',
+        '[data-testid="home-spending"]',
+        '[data-testid="home-operations"]',
+      ]) {
+        const text = textOf(wrapper.find(selector));
+        expect(text, selector).toContain('••••');
+        expect(text, selector).not.toMatch(/\d{2} \d{3}/);
+      }
+
+      await toggle.trigger('click');
+      await flushPromises();
+
+      expect(heroLabel(wrapper)).toBe('Баланс 50 000 сўм, открыть счета');
+      expect(textOf(wrapper.find('[data-testid="home-spending"]'))).toContain('250 000');
     });
 
-    it('shows empty state when no expense data', async () => {
-      const wrapper = await renderPage();
-      // Default analytics handler returns empty breakdown
-      expect(wrapper.text()).toContain('Нет расходов');
+    it('читает скрытие из localStorage', async () => {
+      localStorage.setItem('balance_hidden', 'true');
+      const { wrapper } = await renderPage();
+
+      expect(wrapper.find('[data-testid="toggle-hidden"]').attributes('aria-pressed')).toBe('true');
+      expect(wrapper.find('[data-testid="home-balance"]').text()).toContain('••••••');
+      expect(wrapper.find('[data-testid="home-accounts"]').text()).toContain('••••');
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Раскладка телефона
+  // -----------------------------------------------------------------------
+  describe('раскладка', () => {
+    it('порядок блоков фиксированный и не зависит от widget_order', async () => {
+      useDebts([mockGivenDebtResponse]);
+      useDashboardSettings({
+        widgetOrder: ['transactions', 'debts', 'budget', 'quick_actions', 'accounts'],
+      });
+      const { wrapper } = await renderPage();
+
+      const layout = wrapper.find('[data-testid="dashboard-mobile-layout"]');
+      const blocks = layout
+        .findAll('[data-testid="home-balance"], [data-testid^="widget-"]')
+        .map((el) => el.attributes('data-testid'));
+      expect(blocks).toEqual([
+        'home-balance',
+        'widget-quick-actions',
+        'widget-debts',
+        'widget-activity',
+      ]);
     });
 
-    it('shows category data when analytics has data', async () => {
+    it('бюджета, топа расходов, подписок и приглашения в портфель на телефоне нет', async () => {
       server.use(
+        http.get('*/api/budgets/current', () => HttpResponse.json(mockBudgetResponse)),
         http.get('*/api/transactions/stats/analytics', () =>
           HttpResponse.json(mockAnalyticsWithDataResponse),
         ),
       );
-      const wrapper = await renderPage();
-      // Should show expense category names from breakdown
-      expect(wrapper.text()).toContain('Продукты');
-    });
-  });
+      const { wrapper } = await renderPage();
 
-  // -----------------------------------------------------------------------
-  // Navigation
-  // -----------------------------------------------------------------------
-  describe('navigation', () => {
-    it('navigates to profile on profile-click in header', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const header = wrapper.findComponent({ name: 'DashboardMobileHeader' });
-      header.vm.$emit('profile-click');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'profile' });
-    });
-
-    it('navigates to accounts on balance-click in header', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const header = wrapper.findComponent({ name: 'DashboardMobileHeader' });
-      header.vm.$emit('balance-click');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'accounts' });
-    });
-
-    it('navigates to accounts on BalanceCard balance-click', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      balanceCard.vm.$emit('balance-click');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'accounts' });
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Loading states
-  // -----------------------------------------------------------------------
-  describe('loading states', () => {
-    it('shows loading state while accounts load', async () => {
-      let resolveAccounts!: () => void;
-      server.use(
-        http.get('*/api/accounts', async () => {
-          await new Promise<void>((r) => {
-            resolveAccounts = r;
-          });
-          return HttpResponse.json([mockAccountResponse]);
-        }),
-      );
-
-      const wrapper = await renderPage();
-
-      // BalanceCard should be in loading state
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.props('loading')).toBe(true);
-
-      // AccountStack should also be loading
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      expect(accountStack.props('loading')).toBe(true);
-
-      // Resolve and verify loading ends
-      resolveAccounts();
-      await flushPromises();
-      await flushPromises();
-
-      expect(balanceCard.props('loading')).toBe(false);
-      expect(accountStack.props('loading')).toBe(false);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Quick actions widget
-  // -----------------------------------------------------------------------
-  describe('quick actions', () => {
-    it('renders DashboardQuickActions component', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="widget-quick-actions"]').exists()).toBe(true);
-    });
-
-    it('quick actions widget is hidden when profile has quickActionsHidden', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({
-            ...mockProfileResponse,
-            quickActionsHidden: true,
-          }),
-        ),
-      );
-      const wrapper = await renderPage();
-      const quickActions = wrapper.findComponent({ name: 'DashboardQuickActions' });
-      // Component pulls quickActionsHidden from context; when hidden, the root <section>
-      // is absent so the wrapper renders no children.
-      if (quickActions.exists()) {
-        expect(quickActions.find('section').exists()).toBe(false);
-      }
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Activity column
-  // -----------------------------------------------------------------------
-  describe('activity column', () => {
-    it('renders DashboardActivityColumn', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="widget-activity"]').exists()).toBe(true);
-    });
-
-    it('passes debts data to activity column', async () => {
-      server.use(
-        http.get('*/api/debts', () =>
-          HttpResponse.json([mockGivenDebtResponse, mockTakenDebtResponse]),
-        ),
-      );
-      const wrapper = await renderPage();
-      const activityColumn = wrapper.findComponent({ name: 'DashboardActivityColumn' });
-      expect(activityColumn.exists()).toBe(true);
-      const debtsSection = activityColumn.findComponent({ name: 'DebtsSection' });
-      expect(debtsSection.exists()).toBe(true);
-      expect(debtsSection.props('debts')).toHaveLength(2);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Balance hidden (localStorage)
-  // -----------------------------------------------------------------------
-  describe('balance hidden toggle', () => {
-    it('starts with balance visible by default', async () => {
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.props('hidden')).toBe(false);
-    });
-
-    it('reads hidden state from localStorage', async () => {
-      localStorage.setItem('balance_hidden', 'true');
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.props('hidden')).toBe(true);
-    });
-
-    it('passes isHidden to AccountStack', async () => {
-      localStorage.setItem('balance_hidden', 'true');
-      const wrapper = await renderPage();
-      const accountStack = wrapper.findComponent({ name: 'AccountStack' });
-      expect(accountStack.props('hidden')).toBe(true);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // Profile data integration
-  // -----------------------------------------------------------------------
-  describe('profile data', () => {
-    it('uses profile currency for BalanceCard', async () => {
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.props('currency')).toBe('UZS');
-    });
-
-    it('uses different currency when profile is updated', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({ ...mockProfileResponse, currency: 'USD' }),
-        ),
-      );
-      const wrapper = await renderPage();
-      const balanceCard = wrapper.findComponent({ name: 'BalanceCard' });
-      expect(balanceCard.props('currency')).toBe('USD');
-    });
-
-    it('shows first name from profile', async () => {
-      server.use(
-        http.post('*/api/profiles/get-or-create', () =>
-          HttpResponse.json({ ...mockProfileResponse, name: 'Александр Петров' }),
-        ),
-      );
-      const wrapper = await renderPage();
-      // useDashboardData extracts first word as userName
-      expect(wrapper.text()).toContain('Александр');
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // DashboardMobileHeader
-  // -----------------------------------------------------------------------
-  describe('mobile header', () => {
-    it('renders DashboardMobileHeader with correct props', async () => {
-      const wrapper = await renderPage();
-      const header = wrapper.findComponent({ name: 'DashboardMobileHeader' });
-      expect(header.exists()).toBe(true);
-      expect(header.props('userName')).toBe('Test');
-      expect(header.props('currency')).toBe('UZS');
-      expect(header.props('isHidden')).toBe(false);
-    });
-
-    it('navigates to settings on header settings-click', async () => {
-      const router = createTestRouter(routes);
-      router.push('/');
-      await router.isReady();
-      const pushSpy = vi.spyOn(router, 'push');
-
-      const wrapper = await renderPage({ router });
-      const header = wrapper.findComponent({ name: 'DashboardMobileHeader' });
-      header.vm.$emit('settings-click');
-      await flushPromises();
-
-      expect(pushSpy).toHaveBeenCalledWith({ name: 'dashboard-settings' });
+      const text = wrapper.text();
+      expect(text).not.toMatch(/бюджет/i);
+      expect(text).not.toContain('Расходы за месяц');
+      expect(text).not.toContain('Подписки');
+      expect(text).not.toContain('Криптопортфель');
+      expect(wrapper.find('[data-testid="widget-budget"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="portfolio-invite"]').exists()).toBe(false);
     });
   });
 });

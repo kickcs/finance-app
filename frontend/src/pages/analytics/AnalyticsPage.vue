@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted, useTemplateRef } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  ref,
+  watch,
+  onMounted,
+  onUnmounted,
+  useTemplateRef,
+} from 'vue';
 import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import { AppHeader } from '@/widgets/header';
 import {
   AnalyticsSummaryCard,
+  AnalyticsBudgetRow,
   CategoryBreakdown,
   TrendsSection,
   SpendingPaceChart,
@@ -12,7 +21,7 @@ import {
 } from '@/widgets/analytics';
 import { PageContainer, UCard, EmptyState, UIcon } from '@/shared/ui';
 import { useDailyStats, transactionQueryKeys } from '@/entities/transaction';
-import { useBudget } from '@/entities/budget';
+import { useBudget, elapsedShare } from '@/entities/budget';
 import { useAccounts } from '@/entities/account';
 import { hasCryptoBalances, useBalanceValuation } from '@/entities/crypto';
 import { toLocalISODate } from '@/shared/lib/date';
@@ -25,6 +34,8 @@ import {
   mapCategoryStats,
   type PeriodScale,
 } from '@/features/analytics-filters';
+// Не из barrel'а: он тянет SetBudgetSheet, а шторка грузится лениво ниже.
+import { useBudgetSheet } from '@/features/set-budget/model/useBudgetSheet';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
@@ -133,10 +144,20 @@ const showIncomplete = computed(
 );
 
 // --- Spending Pace (Month scale only, for viewed month) ---
-const { daysRemaining: financialDaysRemaining } = useFinancialPeriod();
-const { budget, isLoading: budgetLoading } = useBudget(userId);
+const { daysRemaining: financialDaysRemaining, totalDays: financialTotalDays } =
+  useFinancialPeriod();
+const budgetQuery = useBudget(userId);
+const { budget, isLoading: budgetLoading, isSaving: budgetSaving } = budgetQuery;
 
 const showPace = computed(() => scale.value === 'month' && (!!budget.value || budgetLoading.value));
+
+/**
+ * План считается от всего периода: у текущего месяца `dateRange` кончается
+ * сегодняшним днём, и `daysInPeriod` — это прошедшие дни, а не длина месяца.
+ */
+const paceTotalDays = computed(() =>
+  scale.value === 'month' && isCurrentPeriod.value ? financialTotalDays.value : daysInPeriod.value,
+);
 
 const paceTodayIndex = computed(() => {
   if (!isCurrentPeriod.value) return daysInPeriod.value;
@@ -171,8 +192,9 @@ const paceEntries = computed(() => {
   if (paceRaw.value.length === 0) return [];
 
   const amount = paceBudgetAmount.value;
-  const days = daysInPeriod.value;
-  const todayIdx = paceTodayIndex.value;
+  const days = paceTotalDays.value;
+  // У прошлого периода индекс «сегодня» равен его длине — цикл заходил на день за концом.
+  const lastIdx = Math.min(paceTodayIndex.value, days - 1);
 
   const expenseMap = new Map<string, number>();
   for (const e of paceRaw.value) {
@@ -183,7 +205,7 @@ const paceEntries = computed(() => {
   const result: { day: number; actual: number; ideal: number; date: string }[] = [];
   const start = new Date(dateRange.value.startDate + 'T00:00:00');
 
-  for (let i = 0; i <= todayIdx; i++) {
+  for (let i = 0; i <= lastIdx; i++) {
     const d = new Date(start);
     d.setDate(d.getDate() + i);
     const ds = toLocalISODate(d);
@@ -191,7 +213,7 @@ const paceEntries = computed(() => {
     result.push({
       day: i + 1,
       actual: cum,
-      ideal: amount > 0 ? (amount / days) * (i + 1) : 0,
+      ideal: amount > 0 ? amount * elapsedShare(i + 1, days) : 0,
       date: ds,
     });
   }
@@ -207,6 +229,11 @@ const summaryBudgetAmount = computed(() =>
   scale.value === 'month' && paceBudgetAmount.value > 0 ? paceBudgetAmount.value : undefined,
 );
 
+/** Доля периода к концу сегодняшнего дня — та же, что у точки «сегодня» на графике темпа. */
+const summaryElapsedShare = computed(() =>
+  elapsedShare(paceTodayIndex.value + 1, paceTotalDays.value),
+);
+
 /**
  * Остаток дней считается по показанному периоду, а не по финансовому месяцу:
  * прежде карточка с этим числом рисовалась только на масштабе «Месяц», теперь
@@ -218,6 +245,45 @@ const summaryDaysRemaining = computed(() => {
   if (scale.value === 'month') return financialDaysRemaining.value;
   return Math.max(0, daysInPeriod.value - paceTodayIndex.value - 1);
 });
+
+// --- Budget sheet ---
+// Бюджет задаётся на текущий финансовый месяц — на прошлых и на других масштабах строки нет.
+const showBudgetRow = computed(
+  () => scale.value === 'month' && isCurrentPeriod.value && !budgetLoading.value,
+);
+
+const {
+  isOpen: isBudgetSheetOpen,
+  isOverride: isBudgetOverride,
+  open: openBudgetSheet,
+  save: saveBudget,
+  reset: resetBudget,
+} = useBudgetSheet(budgetQuery);
+
+const SetBudgetSheet = defineAsyncComponent(
+  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
+);
+// Чанк шторки грузится по первому тапу; дальше она остаётся смонтированной,
+// иначе v-if срезал бы анимацию закрытия.
+const budgetSheetMounted = ref(false);
+
+/**
+ * «Как в прошлом месяце»: расход прошлого периода страница уже грузит для
+ * сравнения. С фильтром по счетам он неполный, и подсказка соврала бы.
+ */
+const budgetSuggestion = computed(() =>
+  showBudgetRow.value &&
+  filters.value.selectedAccountIds.length === 0 &&
+  !prevLoading.value &&
+  prevExpense.value > 0
+    ? prevExpense.value
+    : undefined,
+);
+
+function handleEditBudget() {
+  budgetSheetMounted.value = true;
+  openBudgetSheet();
+}
 
 // --- Categories ---
 const categoryType = ref<'expense' | 'income'>('expense');
@@ -436,13 +502,20 @@ onMounted(() => {
 
       <Transition :name="transitionName" mode="out-in">
         <div :key="transitionKey" class="space-y-3">
-          <UCard v-if="hasNoData" variant="bordered" class="py-8">
-            <EmptyState
-              icon="trending_up"
-              title="Нет транзакций"
-              description="Нет данных за выбранный период"
-            />
-          </UCard>
+          <template v-if="hasNoData">
+            <UCard variant="bordered" class="py-8">
+              <EmptyState
+                icon="trending_up"
+                title="Нет транзакций"
+                description="Нет данных за выбранный период"
+              />
+            </UCard>
+
+            <!-- Без операций карточки сводки нет, а задать бюджет на текущий месяц всё равно нужно. -->
+            <UCard v-if="showBudgetRow" padding="none" class="px-4 py-1">
+              <AnalyticsBudgetRow :budget="budget?.budget ?? null" @edit="handleEditBudget" />
+            </UCard>
+          </template>
 
           <template v-else>
             <AnalyticsSummaryCard
@@ -451,6 +524,7 @@ onMounted(() => {
               :available-balance="availableBalance"
               :days-in-period="daysInPeriod"
               :days-remaining="summaryDaysRemaining"
+              :elapsed-share="summaryElapsedShare"
               :currency="currency"
               :budget-amount="summaryBudgetAmount"
               :comparison-percent="comparisonPercent"
@@ -459,7 +533,11 @@ onMounted(() => {
                 filters.selectedAccountIds.length > 0 ? 'По выбранным счетам' : undefined
               "
               :loading="analyticsLoading"
-            />
+            >
+              <template v-if="showBudgetRow" #footer>
+                <AnalyticsBudgetRow :budget="budget?.budget ?? null" @edit="handleEditBudget" />
+              </template>
+            </AnalyticsSummaryCard>
 
             <p
               v-if="showIncomplete"
@@ -474,7 +552,7 @@ onMounted(() => {
               v-if="showPace || paceLoading"
               :entries="paceEntries"
               :budget-amount="paceBudgetAmount"
-              :total-days="daysInPeriod"
+              :total-days="paceTotalDays"
               :today-index="paceTodayIndex"
               :currency="currency"
               :loading="paceLoading"
@@ -516,6 +594,17 @@ onMounted(() => {
       @update:open="isAccountSheetOpen = $event"
       @toggle="toggleAccount"
       @clear="clearAccountFilters"
+    />
+
+    <SetBudgetSheet
+      v-if="budgetSheetMounted"
+      v-model="isBudgetSheetOpen"
+      :current-amount="budget?.budget?.amount"
+      :is-override="isBudgetOverride"
+      :is-saving="budgetSaving"
+      :suggested-amount="budgetSuggestion"
+      @save="saveBudget"
+      @reset="resetBudget"
     />
   </PageContainer>
 </template>

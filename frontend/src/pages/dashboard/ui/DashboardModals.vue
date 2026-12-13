@@ -19,6 +19,7 @@ const props = defineProps<{
   expenseCategories: Category[];
   editingAction: QuickAction | null;
   budget: BudgetCurrentResponse | null;
+  isBudgetOverride: boolean;
   budgetSaving: boolean;
 }>();
 const emit = defineEmits<{
@@ -85,7 +86,7 @@ watchEffect(() => {
     v-if="opened.budget"
     :model-value="showBudgetSheet"
     :current-amount="budget?.budget?.amount"
-    :is-override="budget?.budget?.isDefault === false"
+    :is-override="isBudgetOverride"
     :is-saving="budgetSaving"
     @update:model-value="emit('update:showBudgetSheet', $event)"
     @save="emit('budget-save', $event)"

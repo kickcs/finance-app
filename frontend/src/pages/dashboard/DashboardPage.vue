@@ -15,6 +15,7 @@ const {
   isHidden,
   showInstallModal,
   showBudgetSheet,
+  isBudgetOverride,
   showFinancialPeriodModal,
   showSettingsDot,
   isScrolledPastBalance,
@@ -22,12 +23,14 @@ const {
   handleSettingsClick,
   handleBudgetSave,
   handleBudgetReset,
+  toggleHidden,
   quickActions,
   data,
   nav,
 } = useDashboardPage({ settingsHint: false });
 
-const { totalBalance, currency, accounts, expenseCategories, budget, budgetSaving } = data;
+const { totalBalance, currency, accounts, expenseCategories, budgetQuery } = data;
+const { budget, isSaving: budgetSaving } = budgetQuery;
 const { showQuickActionModal, editingAction, handleSave, handleDelete } = quickActions;
 
 // Скролл-контейнер приходит из PageContainer — десктопная страница берёт его
@@ -54,12 +57,13 @@ watch(
         @profile-click="nav.toProfile"
         @settings-click="handleSettingsClick"
         @balance-click="nav.toAccounts"
+        @toggle-hidden="toggleHidden"
       />
     </template>
 
     <main data-testid="dashboard-main" class="relative z-10 pt-3 pb-28">
       <!-- Скрытый баннер оставляет только комментарий v-if — пустая обёртка не даёт отступа. -->
-      <div class="mb-6 empty:hidden">
+      <div class="mb-1 empty:hidden">
         <InstallPwaBanner @install="showInstallModal = true" />
       </div>
 
@@ -75,6 +79,7 @@ watch(
       :expense-categories="expenseCategories"
       :editing-action="editingAction"
       :budget="budget"
+      :is-budget-override="isBudgetOverride"
       :budget-saving="budgetSaving"
       @quick-action-save="handleSave"
       @quick-action-delete="handleDelete"
