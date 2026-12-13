@@ -6,7 +6,6 @@ import { InstallPwaBanner } from '@/features/install-pwa';
 import { useDashboardPage } from './model/useDashboardPage';
 
 import DashboardMobileHeader from './ui/DashboardMobileHeader.vue';
-import DashboardCompactView from './ui/DashboardCompactView.vue';
 import DashboardStandardMobile from './ui/DashboardStandardMobile.vue';
 import DashboardModals from './ui/DashboardModals.vue';
 
@@ -14,24 +13,19 @@ const {
   greeting,
   userName,
   isHidden,
-  isCompactMode,
   showInstallModal,
   showBudgetSheet,
   showFinancialPeriodModal,
   showSettingsDot,
-  showSettingsHint,
-  settingsHintConfig,
   isScrolledPastBalance,
   setScrollContainer,
   handleSettingsClick,
-  dismissSettingsHint,
-  handleSettingsHintAction,
   handleBudgetSave,
   handleBudgetReset,
   quickActions,
   data,
   nav,
-} = useDashboardPage();
+} = useDashboardPage({ settingsHint: false });
 
 const { totalBalance, currency, accounts, expenseCategories, budget, budgetSaving } = data;
 const { showQuickActionModal, editingAction, handleSave, handleDelete } = quickActions;
@@ -57,23 +51,19 @@ watch(
         :is-hidden="isHidden"
         :is-scrolled-past-balance="isScrolledPastBalance"
         :show-settings-dot="showSettingsDot"
-        :show-settings-hint="showSettingsHint"
-        :settings-hint-config="settingsHintConfig"
         @profile-click="nav.toProfile"
         @settings-click="handleSettingsClick"
         @balance-click="nav.toAccounts"
-        @hint-dismiss="dismissSettingsHint"
-        @hint-action="handleSettingsHintAction"
       />
     </template>
 
     <main data-testid="dashboard-main" class="relative z-10 pt-3 pb-28">
-      <div class="mb-6">
+      <!-- Скрытый баннер оставляет только комментарий v-if — пустая обёртка не даёт отступа. -->
+      <div class="mb-6 empty:hidden">
         <InstallPwaBanner @install="showInstallModal = true" />
       </div>
 
-      <DashboardCompactView v-if="isCompactMode" />
-      <DashboardStandardMobile v-else />
+      <DashboardStandardMobile />
     </main>
 
     <DashboardModals

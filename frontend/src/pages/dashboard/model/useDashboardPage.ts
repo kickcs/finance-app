@@ -15,7 +15,6 @@ import { usePwaUpdateToast } from '@/shared/lib/composables/usePwaUpdate';
 import { useFeatureHints } from '@/features/feature-hints';
 import { getGreeting } from '@/shared/lib/format/greeting';
 import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
-import { useHaptics } from '@/shared/lib/haptics';
 import { useToast } from '@/shared/ui';
 
 import { useDashboardData } from './useDashboardData';
@@ -24,6 +23,11 @@ import { useDashboardNavigation } from './useDashboardNavigation';
 import { provideDashboardContext } from './dashboardContext';
 
 const BALANCE_SCROLL_THRESHOLD = 80;
+
+interface UseDashboardPageOptions {
+  /** Всплывающая подсказка про настройки главной; на телефоне её нет. */
+  settingsHint?: boolean;
+}
 
 /**
  * Вся логика Главной, общая для мобильной и десктопной страниц: провайдит
@@ -34,7 +38,7 @@ const BALANCE_SCROLL_THRESHOLD = 80;
  * извне, это DOM-узел скролл-контейнера: у мобильной страницы это
  * `PageContainer`, у десктопной — `DesktopPage`.
  */
-export function useDashboardPage() {
+export function useDashboardPage({ settingsHint = true }: UseDashboardPageOptions = {}) {
   const {
     isDotDismissed,
     dismissDot,
@@ -60,7 +64,8 @@ export function useDashboardPage() {
 
   onMounted(() => {
     incrementCounter('dashboard_visits');
-    if (shouldShowHint('dashboard-settings')) {
+    // Без флага таймер не запускаем: markHintShown съел бы сессионный лимит подсказок.
+    if (settingsHint && shouldShowHint('dashboard-settings')) {
       showSettingsHintDelayed();
     }
   });
@@ -77,8 +82,6 @@ export function useDashboardPage() {
   usePwaUpdateToast();
 
   const isHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
-  const isCompactMode = useLocalStorage(STORAGE_KEYS.DASHBOARD_COMPACT_MODE, false);
-  const { trigger: triggerHaptic } = useHaptics();
 
   // Скролл-контейнер приходит извне: у мобильной страницы это PageContainer,
   // у десктопной — DesktopPage. Обе связывают его через setScrollContainer.
@@ -95,15 +98,6 @@ export function useDashboardPage() {
       isScrolledPastBalance.value = scrolled;
     }
   });
-
-  function toggleCompactMode() {
-    triggerHaptic('selection');
-    isCompactMode.value = !isCompactMode.value;
-    const scrollEl = scrollContainerRef.value;
-    if (scrollEl instanceof HTMLElement) {
-      scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }
 
   async function handleRefresh() {
     const uid = data.userId.value;
@@ -212,7 +206,6 @@ export function useDashboardPage() {
     categoryMap: quickActions.categoryMap,
     userId: data.userId,
     isHidden,
-    isCompactMode,
     convert: data.convert,
     widgetOrder: data.widgetOrder,
     hiddenWidgets: data.hiddenWidgets,
@@ -230,7 +223,6 @@ export function useDashboardPage() {
     onRefresh: handleRefresh,
     nav,
     toggleHidden,
-    toggleCompactMode,
     openBudgetSheet: () => {
       showBudgetSheet.value = true;
     },
@@ -248,7 +240,6 @@ export function useDashboardPage() {
     greeting,
     userName: data.userName,
     isHidden,
-    isCompactMode,
     showInstallModal,
     showBudgetSheet,
     showFinancialPeriodModal,

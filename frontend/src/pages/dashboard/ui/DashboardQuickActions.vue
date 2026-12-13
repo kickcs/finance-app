@@ -5,7 +5,7 @@ import { formatNumberWithSpaces } from '@/shared/lib/format/currency';
 import { useQuickActionLongPress } from '@/features/configure-quick-action';
 import { DEFAULT_QUICK_ACTION_CATEGORY } from '@/entities/quick-action';
 import { useDashboardContext } from '../model/dashboardContext';
-import { quickActionFillStyle, quickActionBadgeStyle } from './compact/constants';
+import { quickActionFillStyle, quickActionBadgeStyle } from '@/shared/lib/utils/quickActionStyle';
 
 const {
   quickActionSlots,

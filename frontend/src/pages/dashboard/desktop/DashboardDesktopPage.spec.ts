@@ -44,15 +44,6 @@ describe('десктопная Главная', () => {
     expect(wrapper.html()).not.toContain('pb-28');
   });
 
-  it('игнорирует компактный режим: он мобильная оптимизация', async () => {
-    localStorage.setItem('dashboard_compact_mode', 'true');
-    const wrapper = mountPage();
-    await flushPromises();
-
-    expect(wrapper.find('[data-testid="dashboard-desktop-main"]').exists()).toBe(true);
-    localStorage.removeItem('dashboard_compact_mode');
-  });
-
   describe('настройка hiddenWidgets', () => {
     it('прячет секцию «Счета» в основной колонке, когда accounts выключен в настройках', async () => {
       server.use(
