@@ -474,6 +474,7 @@ router.beforeEach((to, from) => {
   // «вглубь», которого нет. Оставляем мгновенную смену.
   if (useIsDesktop().value) {
     transitionName.value = 'none';
+    forcedTransition = null;
     return;
   }
 
@@ -491,6 +492,9 @@ router.beforeEach((to, from) => {
   if (forcedTransition) {
     transitionName.value = forcedTransition;
     forcedTransition = null;
+    // router.back() сам вызывает popstate — его след не должен достаться следующему переходу.
+    isPopStateNavigation = false;
+    popStateTimestamp = 0;
     return;
   }
 
@@ -530,16 +534,21 @@ router.afterEach(() => {
   if (isPageTransitioning.value) armPageTransitionGuard();
 });
 
-// Export function for components to trigger slide-back animation
+// Переход, заказанный кодом: главнее popstate-проверки, которая иначе гасит анимацию кнопки «назад».
+let forcedTransition: typeof transitionName.value | null = null;
+
+/** Есть ли запись позади: `history.state.back` сам расставляет vue-router. */
+const hasBackEntry = () => Boolean(window.history.state?.back);
+
+/** Кнопка «назад» в приложении — со слайдом, в отличие от системного жеста. */
 export function navigateBack() {
-  transitionName.value = 'slide-back';
+  // Без записи позади router.back() ничего не сделает, и заказ достался бы чужому переходу.
+  if (hasBackEntry()) forcedTransition = 'slide-back';
   router.back();
 }
 
 // Явный переход «назад» на конкретный роут (replace) — для экранов, куда
 // могли попасть без истории (TMA открывает инбокс через replace).
-let forcedTransition: typeof transitionName.value | null = null;
-
 export function navigateBackTo(to: RouteLocationRaw) {
   forcedTransition = 'slide-back';
   router.replace(to);
@@ -549,11 +558,9 @@ export function navigateBackTo(to: RouteLocationRaw) {
  * Возврат с фолбэком: страницы, до которых можно дойти без истории (deep link,
  * push-уведомление, TMA-старт через `replace`), не могут просто звать
  * `router.back()` — он молча ничего не делает, и пользователь застревает.
- * `history.state.back` — признак, который сам расставляет vue-router на
- * каждой записи истории.
  */
 export function goBackOr(fallback: RouteLocationRaw) {
-  if (window.history.state?.back) {
+  if (hasBackEntry()) {
     navigateBack();
   } else {
     navigateBackTo(fallback);

@@ -8,9 +8,12 @@ import { cn } from '@/shared/lib/utils';
 import { describeAccountLine } from '../../model/accountLine';
 import { useDashboardContext } from '../../model/dashboardContext';
 import HomeLine from './HomeLine.vue';
+import './homeEntrance.css';
 
 defineProps<{
   showAccounts: boolean;
+  /** Первый вход за сессию: число поднимается, счета прописываются сверху вниз. */
+  entrance?: boolean;
 }>();
 
 // Портфель нужен только владельцам криптовалюты — его чанк грузится, когда строка показана.
@@ -80,20 +83,25 @@ function openAccount(account: AccountWithBalances) {
       type="button"
       data-testid="home-balance"
       :aria-label="`Баланс ${isHidden ? 'скрыт' : `${heroNumber} ${unit}`}, открыть счета`"
-      class="flex max-w-full items-baseline gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      :class="
+        cn(
+          'flex max-w-full items-baseline gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          entrance && 'home-entrance-hero',
+        )
+      "
       @click="nav.toAccounts"
     >
       <span
         v-if="unitFirst"
-        class="text-body-lg font-medium text-text-secondary-light dark:text-text-secondary-dark"
+        class="text-body-lg leading-none font-medium text-text-secondary-light dark:text-text-secondary-dark"
       >
         {{ unit }}
       </span>
       <span
         :class="
           cn(
-            'min-w-0 truncate font-bold leading-none tracking-[-0.03em] tabular-nums text-text-primary-light dark:text-text-primary-dark',
             heroSizeClass,
+            'min-w-0 truncate font-bold leading-none tracking-[-0.03em] tabular-nums text-text-primary-light dark:text-text-primary-dark',
           )
         "
       >
@@ -101,7 +109,7 @@ function openAccount(account: AccountWithBalances) {
       </span>
       <span
         v-if="!unitFirst"
-        class="shrink-0 text-h3 font-medium text-text-secondary-light dark:text-text-secondary-dark"
+        class="shrink-0 text-h3 leading-none font-medium text-text-secondary-light dark:text-text-secondary-dark"
       >
         {{ unit }}
       </span>
@@ -129,7 +137,7 @@ function openAccount(account: AccountWithBalances) {
       </button>
 
       <template v-else>
-        <ul data-testid="home-accounts" class="mt-3.5">
+        <ul data-testid="home-accounts" :class="cn('mt-4', entrance && 'home-entrance-write')">
           <HomeLine
             v-for="line in lines"
             :key="line.account.id"

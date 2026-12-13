@@ -146,12 +146,14 @@ function handleSave() {
         </button>
       </p>
 
-      <BudgetKeypad v-if="!isDesktop" @press="onKey" />
+      <!-- Клавиатура и кнопка — отдельная группа: подсказка не должна липнуть к клавишам. -->
+      <BudgetKeypad v-if="!isDesktop" class="mt-3" @press="onKey" />
 
       <UButton
         variant="primary"
         size="xl"
         full-width
+        :class="cn(!isDesktop && 'mt-1')"
         data-testid="save-btn"
         :loading="isSaving"
         :disabled="!canSave"

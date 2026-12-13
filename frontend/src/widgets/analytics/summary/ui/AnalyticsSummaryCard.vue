@@ -277,7 +277,7 @@ const comparisonClass = computed(() =>
 
       <div
         v-if="$slots.footer"
-        class="mt-3 pt-1 -mb-1 border-t border-border-light dark:border-border-dark"
+        class="mt-3 pt-2 -mb-2 border-t border-border-light dark:border-border-dark"
       >
         <slot name="footer" />
       </div>

@@ -1,0 +1,45 @@
+/* Вход главной целиком: число поднимается, счета прописываются под ним, остальное проявляется,
+   кольца долгов дорастают. Компоненты только ставят классы, когда вход разрешён. */
+.home-entrance-hero {
+  animation: home-entrance-hero 480ms var(--ease-out-quint) backwards;
+}
+
+/* Сверху вниз, как строки записки. */
+.home-entrance-write {
+  animation: home-entrance-write 420ms cubic-bezier(0.65, 0, 0.35, 1) 120ms backwards;
+}
+
+/* Без подъёма: движение на экране одно — у числа. */
+.home-entrance-rest {
+  animation: tail-in 400ms ease-out 220ms backwards;
+}
+
+/* Дуга дорастает от нуля до своей доли: видно, сколько уже вернули. */
+.home-entrance-ring {
+  animation: home-entrance-ring 800ms var(--ease-out-quint) backwards;
+  animation-delay: calc(300ms + var(--ring-index, 0) * 50ms);
+}
+
+@keyframes home-entrance-hero {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* backwards, а не both: оставшийся clip-path срезал бы кольцо фокуса у строк.
+   Кадр to нужен явно — inset() с none не интерполируется. */
+@keyframes home-entrance-write {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes home-entrance-ring {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}

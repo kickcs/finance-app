@@ -23,4 +23,10 @@ describe('cn', () => {
   it('последний из одинаковых отступов побеждает', () => {
     expect(cn('px-2 pb-1 pt-3', 'pt-0')).toBe('px-2 pb-1 pt-0');
   });
+
+  it('leading перед размером шрифта не выбрасывает', () => {
+    expect(cn('leading-none', 'text-h1')).toBe('leading-none text-h1');
+    expect(cn('leading-snug', 'text-sm')).toBe('leading-snug text-sm');
+    expect(cn('leading-none', 'leading-tight')).toBe('leading-tight');
+  });
 });
