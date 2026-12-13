@@ -4,6 +4,7 @@ import { Skeleton } from '@/shared/ui/primitives/skeleton';
 import { DEBT_DIRECTION_COLORS, type DebtDirection } from '@/entities/debt/model/types';
 import { formatMasked, COMPACT_BARE_FORMAT } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
+import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 import { summarizeDebtPeople, type DebtPerson } from '../../model/debtPeople';
 import { useDashboardContext } from '../../model/dashboardContext';
 import './homeEntrance.css';
@@ -66,9 +67,18 @@ function startsTakenGroup(index: number): boolean {
   );
 }
 
+// Кольцо с одним долгом открывает сам долг — его сумма перетекает в экран долга.
+function sharedId(person: DebtPerson): string {
+  return person.debts.length === 1 ? `debt-${person.debts[0].id}` : `person-${person.key}`;
+}
+
 function open(person: DebtPerson) {
-  if (person.debts.length === 1) nav.toDebt(person.debts[0]);
-  else nav.toDebts(person.personName);
+  if (person.debts.length !== 1) {
+    nav.toDebts(person.personName);
+    return;
+  }
+  armSharedElement(sharedId(person));
+  nav.toDebt(person.debts[0]);
 }
 </script>
 
@@ -146,6 +156,7 @@ function open(person: DebtPerson) {
               {{ displayName(person) }}
             </span>
             <span
+              v-shared-element="{ id: sharedId(person), part: 'amount' }"
               :class="cn('text-body-sm font-semibold tabular-nums', TEXT_CLASS[person.direction])"
             >
               {{ amountOf(person) }}

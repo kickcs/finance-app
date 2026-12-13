@@ -9,6 +9,7 @@ import { AppHeader } from '@/widgets/header';
 import { EmptyState, SkeletonListItem, UIcon, UBadge } from '@/shared/ui';
 import { useImportedTransactions } from '@/entities/imported-transaction';
 import { useAccounts } from '@/entities/account';
+import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 import { useInboxSortOrder } from './model/useInboxSortOrder';
 import { groupInboxItemsByDay } from './model/inboxGrouping';
 import ImportInboxItem from './ui/ImportInboxItem.vue';
@@ -29,6 +30,7 @@ const sortedItems = computed(() => sortItems(items.value));
 const groupedItems = computed(() => groupInboxItemsByDay(sortedItems.value));
 
 function openConfirm(id: string) {
+  armSharedElement(`import-${id}`);
   router.push({ name: ROUTE_NAMES.IMPORT_CONFIRM, params: { id } });
 }
 
@@ -105,6 +107,7 @@ function goBack() {
             <ImportInboxItem
               v-for="item in group.items"
               :key="item.id"
+              v-shared-element="{ id: `import-${item.id}`, part: 'card' }"
               :item="item"
               @click="openConfirm(item.id)"
             />

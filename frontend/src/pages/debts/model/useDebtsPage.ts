@@ -21,6 +21,7 @@ import { useExchangeRates, useProfile } from '@/shared/api';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
 import { useHaptics } from '@/shared/lib/haptics';
+import { armSharedElement } from '@/shared/lib/view-transition';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { navigateBack } from '@/app/router';
@@ -224,6 +225,7 @@ export function useDebtsPage() {
     if (isDesktop.value) {
       selectedDebtId.value = debt.id;
     } else {
+      armSharedElement(`debt-${debt.id}`);
       router.push({
         name: ROUTE_NAMES.DEBT_DETAIL,
         params: { id: debt.id },

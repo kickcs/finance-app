@@ -7,6 +7,19 @@ vi.mock('./prefetchTargets', () => ({
   getPrefetchTargets: () => ({ primary: [], secondary: [], load: () => {} }),
 }));
 
+/** Браузер с View Transitions: колбэк обновления зовётся после снимка, анимация заканчивается сразу. */
+function stubViewTransitions() {
+  document.startViewTransition = ((update: () => Promise<void>) => {
+    const updateCallbackDone = Promise.resolve().then(update);
+    return {
+      updateCallbackDone,
+      ready: updateCallbackDone,
+      finished: updateCallbackDone,
+      skipTransition: () => {},
+    };
+  }) as unknown as Document['startViewTransition'];
+}
+
 /** Ждём, пока popstate от `history.back()` доведёт навигацию роутера до конца. */
 function nextNavigation() {
   return new Promise<void>((resolve) => {
@@ -20,12 +33,14 @@ function nextNavigation() {
 describe('переход «назад» на телефоне', () => {
   beforeAll(async () => {
     setIsDesktopForTests(false);
+    stubViewTransitions();
     await router.push('/welcome');
     await router.push('/shared/demo');
   });
 
   afterAll(() => {
     setIsDesktopForTests(null);
+    Reflect.deleteProperty(document, 'startViewTransition');
   });
 
   it('кнопка «назад» в приложении уводит слайдом, хотя router.back() идёт через popstate', async () => {
@@ -37,7 +52,7 @@ describe('переход «назад» на телефоне', () => {
     expect(transitionName.value).toBe('slide-back');
   });
 
-  it('системный жест «назад» идёт без анимации — её даёт сам браузер', async () => {
+  it('системный жест «назад» идёт без перехода — анимацию даёт сам браузер', async () => {
     await router.push('/shared/demo');
 
     const done = nextNavigation();

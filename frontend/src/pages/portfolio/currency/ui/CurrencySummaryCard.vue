@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { UCard } from '@/shared/ui/card';
 import { CurrencyAmount } from '@/shared/ui/amount';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import CryptoIcon from '@/entities/crypto/ui/CryptoIcon.vue';
 import ProfitBadge from '@/entities/crypto/ui/ProfitBadge.vue';
 import { formatUsd, profitTone, PROFIT_TONE_TEXT, type PortfolioPosition } from '@/entities/crypto';
@@ -13,6 +14,7 @@ const props = defineProps<{
   isOpen: boolean;
 }>();
 
+const sharedId = computed(() => `portfolio-${props.position.id}`);
 const realized = computed(() => props.position.realized_usd_profit);
 const realizedTone = computed(() => profitTone(realized.value));
 </script>
@@ -20,9 +22,17 @@ const realizedTone = computed(() => profitTone(realized.value));
 <template>
   <UCard variant="bordered" class="p-5" data-testid="currency-summary">
     <div class="flex items-center gap-3">
-      <CryptoIcon :src="position.icon_url" :symbol="position.symbol" :size="44" />
+      <CryptoIcon
+        v-shared-element="{ id: sharedId, part: 'icon' }"
+        :src="position.icon_url"
+        :symbol="position.symbol"
+        :size="44"
+      />
       <div class="min-w-0 flex-1">
-        <p class="text-h3 font-bold text-text-primary-light dark:text-text-primary-dark">
+        <p
+          v-shared-element="{ id: sharedId, part: 'title' }"
+          class="text-h3 font-bold text-text-primary-light dark:text-text-primary-dark"
+        >
           {{ position.symbol }}
         </p>
         <p class="truncate text-body-sm text-text-secondary-light dark:text-text-secondary-dark">
@@ -35,6 +45,7 @@ const realizedTone = computed(() => profitTone(realized.value));
       <div class="min-w-0">
         <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark">Стоимость</p>
         <p
+          v-shared-element="{ id: sharedId, part: 'amount' }"
           class="text-h2 font-bold tabular-nums text-text-primary-light dark:text-text-primary-dark"
         >
           {{ display.value ?? 'Нет курса' }}

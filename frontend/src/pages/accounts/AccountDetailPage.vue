@@ -37,6 +37,7 @@ import { isHeldCrypto } from '@/features/add-crypto/model/places';
 import { useProfile } from '@/shared/api';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useLazyOverlay } from '@/shared/lib/hooks/useLazyOverlay';
+import { vSharedElement } from '@/shared/lib/view-transition';
 
 // Конвертация нужна редко — чанк шторки грузится при первом открытии.
 const ConversionSheet = defineAsyncComponent(
@@ -47,6 +48,7 @@ const router = useRouter();
 const route = useRoute();
 const { userId } = useCurrentUser();
 const accountId = computed(() => route.params.id as string);
+const sharedId = computed(() => `account-${accountId.value}`);
 
 // Get user currency (profile-first, falls back to localStorage)
 const { currency } = useUserCurrency();
@@ -229,10 +231,11 @@ async function handleAdjustBalance(data: {
       <!-- Account Details -->
       <div v-else class="space-y-6" data-testid="account-detail">
         <!-- Main Card -->
-        <UCard class="p-5" variant="bordered">
+        <UCard v-shared-element="{ id: sharedId, part: 'card' }" class="p-5" variant="bordered">
           <div class="flex items-start gap-4 mb-6">
             <!-- Icon -->
             <div
+              v-shared-element="{ id: sharedId, part: 'icon' }"
               class="w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 shadow-sm"
               :style="{ backgroundColor: `${account.color}15` }"
             >
@@ -242,6 +245,7 @@ async function handleAdjustBalance(data: {
             <!-- Info -->
             <div class="flex-1 min-w-0 pt-1">
               <p
+                v-shared-element="{ id: sharedId, part: 'title' }"
                 class="text-xl font-bold text-text-primary-light dark:text-text-primary-dark line-clamp-2 break-words"
               >
                 {{ account.name }}

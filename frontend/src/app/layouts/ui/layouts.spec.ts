@@ -82,11 +82,24 @@ describe('оболочки приложения', () => {
     expect(wrapper.find('[data-testid="bottom-nav"]').exists()).toBe(false);
   });
 
-  it('на десктопе разделы меняются без слайда', async () => {
+  it('на десктопе разделы сменяются кроссфейдом, а не слайдом', async () => {
     setIsDesktopForTests(true);
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const updateCallbackDone = Promise.resolve().then(update);
+      return {
+        updateCallbackDone,
+        ready: updateCallbackDone,
+        finished: updateCallbackDone,
+        skipTransition: () => {},
+      };
+    }) as unknown as Document['startViewTransition'];
     const { transitionName, router: appRouter } = await import('@/app/router');
-    await appRouter.push('/analytics');
-    expect(transitionName.value).toBe('none');
+    // Первая навигация приложения идёт без перехода — уходить ещё не с чего.
+    await appRouter.push('/shared/a');
+    await appRouter.push('/shared-debts/b');
+    Reflect.deleteProperty(document, 'startViewTransition');
+
+    expect(transitionName.value).toBe('fade');
   });
 
   it('на маршруте-оверлее десктопная оболочка держит фоновую страницу под модалкой', async () => {

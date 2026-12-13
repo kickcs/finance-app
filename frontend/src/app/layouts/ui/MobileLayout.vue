@@ -46,10 +46,13 @@ function handleAddTransaction() {
 <template>
   <AppShell>
     <template #nav-bottom>
+      <!-- `vt-bottom-nav`: в переходе навигация — свой слой поверх страницы; на
+           полноэкранный сценарий уезжает вниз, а не пропадает. Класс — на сам fixed-элемент. -->
       <template v-if="!hideBottomNav">
         <LiquidGlassBottomNav
           v-if="navbarStyle === 'liquid-glass'"
           data-testid="bottom-nav"
+          class="vt-bottom-nav"
           :show-add-dot="showAddDot"
           @add-click="handleAddTransaction"
           @add-dot-dismiss="dismissDot('add-button')"
@@ -60,6 +63,7 @@ function handleAddTransaction() {
           class="shrink-0 border-t border-border-light dark:border-border-dark relative z-40 bg-background-light dark:bg-background-dark"
         >
           <BottomNav
+            class="vt-bottom-nav"
             :show-add-dot="showAddDot"
             @add-click="handleAddTransaction"
             @add-dot-dismiss="dismissDot('add-button')"

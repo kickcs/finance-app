@@ -18,6 +18,7 @@ import {
 } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
+import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 
 import { useAccountsPage } from './model/useAccountsPage';
 import AccountsPortfolioRow from './ui/AccountsPortfolioRow.vue';
@@ -61,6 +62,7 @@ const isScrolled = computed(() => scrollY.value > 8);
 // Мобильный выбор счёта — отдельный маршрут, а не master-detail: URL-выбор
 // нужен только десктопной версии (AccountsDesktopPage.vue).
 function handleAccountClick(account: AccountWithBalances) {
+  armSharedElement(`account-${account.id}`);
   router.push({ name: ROUTE_NAMES.ACCOUNT_DETAIL, params: { id: account.id } });
 }
 
@@ -130,6 +132,7 @@ function handlePortfolioClick() {
                      цифрам прыгать при пересчёте курса. -->
                 <p
                   v-else
+                  v-shared-element="{ id: 'total-balance', part: 'amount' }"
                   class="text-2xl font-bold text-text-primary-light dark:text-text-primary-dark tracking-tight tabular-nums leading-snug break-words"
                 >
                   {{ formatCurrency(totalBalance, currency) }}
@@ -183,6 +186,7 @@ function handlePortfolioClick() {
               >
                 <template #item="{ element: account }">
                   <div
+                    v-shared-element="{ id: `account-${account.id}`, part: 'card' }"
                     class="flex items-stretch rounded-xl overflow-hidden bg-card-light dark:bg-card-dark border border-border-light dark:border-border-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-[background-color,transform] duration-150 active:scale-[0.99]"
                   >
                     <button

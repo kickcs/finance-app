@@ -3,13 +3,13 @@ import { ref } from 'vue';
 import type * as VueUse from '@vueuse/core';
 
 // Композабл читает только `.value` — хватает простого объекта, доступного поднятому vi.mock.
-const transitionName = vi.hoisted(() => ({ value: 'fade' }));
+const transitionName = vi.hoisted(() => ({ value: 'none' }));
 vi.mock('@/app/router', () => ({ transitionName }));
 
 describe('useFirstHomeEntrance', () => {
   beforeEach(() => {
     vi.resetModules();
-    transitionName.value = 'fade';
+    transitionName.value = 'none';
   });
 
   afterEach(() => {
@@ -28,7 +28,14 @@ describe('useFirstHomeEntrance', () => {
     const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
 
     expect(useFirstHomeEntrance().value).toBe(false);
-    transitionName.value = 'fade';
+    transitionName.value = 'none';
+    expect(useFirstHomeEntrance().value).toBe(false);
+  });
+
+  it('не играет вход, когда главная открылась морфом общего элемента', async () => {
+    transitionName.value = 'shared';
+    const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
+
     expect(useFirstHomeEntrance().value).toBe(false);
   });
 

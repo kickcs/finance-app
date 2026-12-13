@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { formatCurrency, isFiatCurrencyCode, COMPACT_FORMAT } from '@/shared/lib/format/currency';
 import { CurrencyAmount } from '@/shared/ui/amount';
+import { vSharedElement } from '@/shared/lib/view-transition';
 import { getCurrencyByCode } from '@/entities/currency';
 import { getAccountTypeLabel } from '../model/account-types';
 import { getCreditCardState, isCreditCard } from '../model/creditCard';
@@ -26,6 +27,8 @@ const props = withDefaults(
 defineEmits<{
   click: [];
 }>();
+
+const sharedId = computed(() => `account-${props.account.id}`);
 
 // Format single balance for display
 const formattedBalance = computed(() => {
@@ -78,6 +81,7 @@ const cardState = computed(() =>
   >
     <!-- Icon -->
     <div
+      v-shared-element="{ id: sharedId, part: 'icon' }"
       class="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center"
       :style="{
         backgroundColor: `${account.color}12`,
@@ -89,7 +93,10 @@ const cardState = computed(() =>
     <!-- Content -->
     <div class="flex-1 text-left min-w-0">
       <div class="flex items-center gap-1.5">
-        <p class="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate">
+        <p
+          v-shared-element="{ id: sharedId, part: 'title' }"
+          class="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate"
+        >
           {{ account.name }}
         </p>
         <span
