@@ -474,6 +474,7 @@ router.beforeEach((to, from) => {
   // «вглубь», которого нет. Оставляем мгновенную смену.
   if (useIsDesktop().value) {
     transitionName.value = 'none';
+    forcedTransition = null;
     return;
   }
 
@@ -491,6 +492,8 @@ router.beforeEach((to, from) => {
   if (forcedTransition) {
     transitionName.value = forcedTransition;
     forcedTransition = null;
+    // router.back() сам вызывает popstate — флаг от него не должен достаться следующему переходу.
+    isPopStateNavigation = false;
     return;
   }
 
@@ -530,16 +533,18 @@ router.afterEach(() => {
   if (isPageTransitioning.value) armPageTransitionGuard();
 });
 
-// Export function for components to trigger slide-back animation
+// Переход, заказанный кодом: главнее popstate-проверки, которая иначе гасит анимацию кнопки «назад».
+let forcedTransition: typeof transitionName.value | null = null;
+
+/** Кнопка «назад» в приложении — со слайдом, в отличие от системного жеста. */
 export function navigateBack() {
-  transitionName.value = 'slide-back';
+  // Без записи позади router.back() ничего не сделает, и заказ достался бы чужому переходу.
+  if (window.history.state?.back) forcedTransition = 'slide-back';
   router.back();
 }
 
 // Явный переход «назад» на конкретный роут (replace) — для экранов, куда
 // могли попасть без истории (TMA открывает инбокс через replace).
-let forcedTransition: typeof transitionName.value | null = null;
-
 export function navigateBackTo(to: RouteLocationRaw) {
   forcedTransition = 'slide-back';
   router.replace(to);

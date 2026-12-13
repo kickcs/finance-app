@@ -11,6 +11,8 @@ import HomeLine from './HomeLine.vue';
 
 defineProps<{
   showAccounts: boolean;
+  /** Первый вход за сессию: число поднимается, счета прописываются сверху вниз. */
+  entrance?: boolean;
 }>();
 
 // Портфель нужен только владельцам криптовалюты — его чанк грузится, когда строка показана.
@@ -80,20 +82,27 @@ function openAccount(account: AccountWithBalances) {
       type="button"
       data-testid="home-balance"
       :aria-label="`Баланс ${isHidden ? 'скрыт' : `${heroNumber} ${unit}`}, открыть счета`"
-      class="flex max-w-full items-baseline gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      :class="
+        cn(
+          'flex max-w-full items-baseline gap-2 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          entrance && 'home-hero',
+        )
+      "
       @click="nav.toAccounts"
     >
+      <!-- Размер шрифта — до leading-none: стоящий после, он вычищается tailwind-merge
+           вместе с leading, и число получало по 12 px пустоты сверху и снизу. -->
       <span
         v-if="unitFirst"
-        class="text-body-lg font-medium text-text-secondary-light dark:text-text-secondary-dark"
+        class="text-body-lg leading-none font-medium text-text-secondary-light dark:text-text-secondary-dark"
       >
         {{ unit }}
       </span>
       <span
         :class="
           cn(
-            'min-w-0 truncate font-bold leading-none tracking-[-0.03em] tabular-nums text-text-primary-light dark:text-text-primary-dark',
             heroSizeClass,
+            'min-w-0 truncate font-bold leading-none tracking-[-0.03em] tabular-nums text-text-primary-light dark:text-text-primary-dark',
           )
         "
       >
@@ -101,7 +110,7 @@ function openAccount(account: AccountWithBalances) {
       </span>
       <span
         v-if="!unitFirst"
-        class="shrink-0 text-h3 font-medium text-text-secondary-light dark:text-text-secondary-dark"
+        class="shrink-0 text-h3 leading-none font-medium text-text-secondary-light dark:text-text-secondary-dark"
       >
         {{ unit }}
       </span>
@@ -129,7 +138,7 @@ function openAccount(account: AccountWithBalances) {
       </button>
 
       <template v-else>
-        <ul data-testid="home-accounts" class="mt-3.5">
+        <ul data-testid="home-accounts" :class="cn('mt-4', entrance && 'home-write')">
           <HomeLine
             v-for="line in lines"
             :key="line.account.id"
@@ -159,3 +168,39 @@ function openAccount(account: AccountWithBalances) {
     </template>
   </div>
 </template>
+
+<style scoped>
+.home-hero {
+  animation: home-hero 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Счета прописываются сверху вниз вслед за числом — как строки записки. */
+.home-write {
+  animation: home-write 420ms cubic-bezier(0.65, 0, 0.35, 1) 120ms backwards;
+}
+
+@keyframes home-hero {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* backwards, а не both: оставшийся clip-path срезал бы кольцо фокуса у строк.
+   Кадр to нужен явно — inset() с none не интерполируется. */
+@keyframes home-write {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero,
+  .home-write {
+    animation: none;
+  }
+}
+</style>

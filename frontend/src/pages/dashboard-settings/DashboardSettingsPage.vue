@@ -106,10 +106,10 @@ function isAccountVisible(accountId: string) {
   <div class="h-full flex flex-col relative bg-background-light dark:bg-background-dark">
     <AppHeader title="Настройка главной" show-back @back="navigateBack" />
 
-    <main class="flex-1 overflow-y-auto px-4 pt-6 pb-28 space-y-8">
+    <main class="flex-1 overflow-y-auto px-5 pt-6 pb-28 space-y-8">
       <!-- Section 1: Widgets -->
       <section data-testid="widgets-section" class="space-y-2">
-        <div class="px-2">
+        <div class="px-1">
           <h2
             class="text-body-sm font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wide"
           >
@@ -154,7 +154,7 @@ function isAccountVisible(accountId: string) {
         </div>
         <p
           v-if="isDesktop"
-          class="px-2 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark"
+          class="px-1 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark"
         >
           Перетаскивайте виджеты за иконку слева для изменения порядка на главном экране.
         </p>
@@ -166,7 +166,7 @@ function isAccountVisible(accountId: string) {
         data-testid="accounts-section"
         class="space-y-2"
       >
-        <div class="px-2">
+        <div class="px-1">
           <h2
             class="text-body-sm font-medium text-text-secondary-light dark:text-text-secondary-dark uppercase tracking-wide"
           >
@@ -209,7 +209,7 @@ function isAccountVisible(accountId: string) {
             />
           </div>
         </div>
-        <p class="px-2 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark">
+        <p class="px-1 pt-1 text-xs text-text-secondary-light dark:text-text-secondary-dark">
           Отключённые счета не входят в баланс на главной.
         </p>
       </section>

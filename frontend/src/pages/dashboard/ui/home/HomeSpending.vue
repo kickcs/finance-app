@@ -110,7 +110,7 @@ const rows = computed(() =>
       <span
         v-for="figure in figures"
         :key="figure.label"
-        :class="cn('flex items-baseline gap-2.5 py-1 pl-4 pr-1', figure.rowClass)"
+        :class="cn(figure.rowClass, 'flex items-baseline gap-2.5 py-0.5 pl-4 pr-1 leading-snug')"
       >
         <span :class="cn('flex-1 min-w-0 truncate', figure.labelClass)">
           {{ figure.label }}
@@ -135,7 +135,7 @@ const rows = computed(() =>
     </button>
 
     <template v-else>
-      <ul data-testid="home-operations" class="mt-4">
+      <ul data-testid="home-operations" class="mt-3">
         <HomeLine
           v-for="row in rows"
           :key="row.tx.id"
