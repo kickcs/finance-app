@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { useRoute } from 'vue-router';
 import { UInput, UButton, UIcon, ToggleRow } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
 import { sanitizeCurrencyInput, formatCurrency, isPastedInput } from '@/shared/lib/format/currency';
@@ -10,6 +9,7 @@ import { useDebts, DueDateField, DebtDirectionPill } from '@/entities/debt';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
 import type { AccountWithBalances } from '@/entities/account';
+import type { DebtPrefill } from '../model/useDebtForm';
 import { useDebtForm } from '../model/useDebtForm';
 import { DatePickerField } from '@/shared/ui/date-picker';
 import SubmitBar from './SubmitBar.vue';
@@ -23,6 +23,7 @@ const props = defineProps<{
   defaultAccountId?: string | null;
   /** Десктопная модалка: подвал без safe-area и без компенсации `-mx-4`. */
   flush?: boolean;
+  prefill?: DebtPrefill;
 }>();
 
 const emit = defineEmits<{
@@ -50,12 +51,8 @@ const { debts } = useDebts(userId, { status: 'active' });
 const { trigger } = useHaptics();
 const { formData, isValid, isSubmitting, error, createDebt, updateField } = useDebtForm();
 
-// «Дать ещё» из «Записки» приходит с человеком и направлением в адресе.
-const route = useRoute();
-if (typeof route.query.person === 'string') updateField('person_name', route.query.person);
-if (route.query.debtType === 'given' || route.query.debtType === 'taken') {
-  updateField('debt_type', route.query.debtType);
-}
+if (props.prefill?.person_name) updateField('person_name', props.prefill.person_name);
+if (props.prefill?.debt_type) updateField('debt_type', props.prefill.debt_type);
 
 // Карточка суммы — единственный редактор суммы и валюты долга; своя модель
 // подтягивается за ней, а обратный ход идёт через `update:currency` при смене

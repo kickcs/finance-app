@@ -1,14 +1,14 @@
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { goBackOr } from '@/app/router';
 import { useAccounts } from '@/entities/account';
 import {
   getDebtDisplayName,
   getDebtSplit,
   sortDebtsOldestFirst,
+  sumByCurrency,
   useDebts,
-  useInfiniteDebts,
   type Debt,
   type DebtDirection,
   type MutualPosition,
@@ -24,21 +24,6 @@ import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { armSharedElement } from '@/shared/lib/view-transition';
-
-export interface CurrencyAmount {
-  currency: string;
-  amount: number;
-}
-
-/** Суммы по валютам в порядке первого появления: у старшего долга валюта главная. */
-function sumByCurrency(debts: Debt[], pick: (debt: Debt) => number): CurrencyAmount[] {
-  const sums = new Map<string, number>();
-  for (const debt of debts) {
-    const currency = debt.currency || DEFAULT_CURRENCY;
-    sums.set(currency, (sums.get(currency) ?? 0) + pick(debt));
-  }
-  return [...sums].map(([currency, amount]) => ({ currency, amount }));
-}
 
 /**
  * «Записка»: все долги одного человека в одну сторону и что с ними можно сделать.
@@ -62,10 +47,8 @@ export function useDebtPersonPage() {
 
   // Тот же ключ, что у главной: с колец экран рисуется из кэша, без заглушки.
   const { debts: active, isPending: activePending } = useDebts(userId, { status: 'active' });
-  const closedQuery = useInfiniteDebts(
-    userId,
-    computed(() => ({ status: 'closed' as const, personName: personName.value })),
-  );
+  // Весь список, а не первая страница: счётчик закрытых и история не должны обрываться.
+  const { debts: closed, isPending: closedPending } = useDebts(userId, { status: 'closed' });
 
   const personDebts = computed(() =>
     active.value.filter((d) => !d.is_closed && getDebtDisplayName(d) === personName.value),
@@ -75,23 +58,27 @@ export function useDebtPersonPage() {
   );
   const counterDebts = computed(() => personDebts.value.filter((d) => d.debt_type === other.value));
   const closedDebts = computed(() =>
-    closedQuery.groups.value
-      .flatMap((g) => g.debts)
-      .filter((d) => d.debt_type === direction.value && getDebtDisplayName(d) === personName.value),
+    closed.value.filter(
+      (d) => d.debt_type === direction.value && getDebtDisplayName(d) === personName.value,
+    ),
   );
 
   /** Пустой экран — только когда спросить больше некого: ни открытых, ни закрытых. */
   const isLoading = computed(
     () =>
       debts.value.length === 0 &&
-      (activePending.value || (counterDebts.value.length === 0 && closedQuery.isLoading.value)),
+      (activePending.value || (counterDebts.value.length === 0 && closedPending.value)),
   );
   const isSettled = computed(() => !isLoading.value && debts.value.length === 0);
   const isNotFound = computed(
     () => isSettled.value && closedDebts.value.length === 0 && counterDebts.value.length === 0,
   );
 
-  const isPrivate = computed(() => personDebts.value.some((d) => d.is_private));
+  // По всем долгам человека: у закрытой записки маска не должна слетать.
+  const isPrivate = computed(
+    () =>
+      personDebts.value.some((d) => d.is_private) || closedDebts.value.some((d) => d.is_private),
+  );
   const displayName = computed(() => (isPrivate.value ? '•••' : personName.value));
   const feminine = computed(() => isFeminineName(personName.value));
   const owes = computed(() => (feminine.value ? 'должна' : 'должен'));
@@ -107,7 +94,7 @@ export function useDebtPersonPage() {
     return isSettled.value ? `Вы больше ничего не должны ${dative}` : `Вы должны ${dative}`;
   });
 
-  const remaining = computed(() => sumByCurrency(debts.value, (d) => d.remaining_amount));
+  const remaining = computed(() => sumByCurrency(debts.value));
 
   /** Полоса в одной валюте: разные валюты сводим к валюте пользователя. */
   const progress = computed(() => {
@@ -142,14 +129,8 @@ export function useDebtPersonPage() {
 
   /** Встречные долги по валютам: зачесть можно только в одной валюте. */
   const mutual = computed<MutualPosition[]>(() => {
-    const mine = sumByCurrency(debts.value, (d) => d.remaining_amount);
-    const theirs = new Map(
-      sumByCurrency(counterDebts.value, (d) => d.remaining_amount).map((c) => [
-        c.currency,
-        c.amount,
-      ]),
-    );
-    return mine.flatMap(({ currency, amount }) => {
+    const theirs = new Map(sumByCurrency(counterDebts.value).map((c) => [c.currency, c.amount]));
+    return remaining.value.flatMap(({ currency, amount }) => {
       const counter = theirs.get(currency);
       if (!counter) return [];
       const given = direction.value === 'given' ? amount : counter;
@@ -158,7 +139,7 @@ export function useDebtPersonPage() {
     });
   });
   /** Встречный долг без пары в той же валюте — просто строка, без «Зачесть». */
-  const counter = computed(() => sumByCurrency(counterDebts.value, (d) => d.remaining_amount));
+  const counter = computed(() => sumByCurrency(counterDebts.value));
 
   const counterLabel = computed(() => {
     if (direction.value === 'given') return `Вы тоже должны ${feminine.value ? 'ей' : 'ему'}`;

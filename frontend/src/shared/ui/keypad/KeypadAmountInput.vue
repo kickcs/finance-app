@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { cn } from '@/shared/lib/utils';
+import { formatKeypadDraft } from './keypad';
 
 /**
  * Сумма героем для шторок с `AmountKeypad` — та же механика `useAmountInput`, что у
@@ -17,6 +18,8 @@ const props = withDefaults(
      * системную клавиатуру, а шторка по высоте содержимого под неё не подстраивается.
      */
     keypad?: boolean;
+    /** Черновик из `useKeypadAmount`: с клавиатуры набирают «12,», которого в числе нет. */
+    draft?: string;
     label?: string;
   }>(),
   { autofocus: false, keypad: false, label: 'Сумма' },
@@ -37,9 +40,15 @@ const {
   onChange: (value) => (amount.value = value),
 });
 
+const shownAmount = computed(() =>
+  props.keypad && props.draft !== undefined ? formatKeypadDraft(props.draft) : displayAmount.value,
+);
+// Начатая «0,» уже набрана — гасить её серым как пустую сумму незачем.
+const isEmpty = computed(() => !amount.value && !(props.keypad && props.draft));
+
 // Суммы в сумах — семь-восемь цифр; длиннее на крупном кегле в шторку не влезает.
 const sizeClass = computed(() =>
-  displayAmount.value.replace(/\D/g, '').length <= 8 ? 'text-display' : 'text-h1',
+  shownAmount.value.replace(/\D/g, '').length <= 8 ? 'text-display' : 'text-h1',
 );
 </script>
 
@@ -67,13 +76,13 @@ const sizeClass = computed(() =>
           cn(
             'keypad-amount font-bold leading-none tracking-tight tabular-nums',
             sizeClass,
-            amount
-              ? 'text-text-primary-light dark:text-text-primary-dark'
-              : 'text-text-tertiary-light dark:text-text-tertiary-dark',
+            isEmpty
+              ? 'text-text-tertiary-light dark:text-text-tertiary-dark'
+              : 'text-text-primary-light dark:text-text-primary-dark',
           )
         "
       >
-        {{ displayAmount }}
+        {{ shownAmount }}
       </span>
 
       <!-- С клавиатурой на экране фокуса нет, но курсор всё равно горит: сумма набирается сюда. -->

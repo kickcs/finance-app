@@ -258,29 +258,18 @@ export function useDebtsPage() {
   }
 
   // --- Расчёт с человеком из фильтра ---
-  // Одна сторона — пара кнопок, как в «Записке». Встречные сначала сводит зачёт.
+  // Встречные в одной валюте сначала сводит «Зачесть» на карточке зачёта; потом пара
+  // кнопок — для стороны, куда склоняется нетто, как в «Записке».
   const personSettleDebts = computed(() => {
-    if (!personFilter.value || statusFilter.value !== 'active') return [];
-    const open = allDebtsFromGroups.value.filter((d) => !d.is_closed);
-    const sides = new Set(open.map((d) => d.debt_type));
-    return sides.size === 1 ? open : [];
+    const person = filteredPerson.value;
+    if (!person || statusFilter.value !== 'active' || person.mutual.length > 0) return [];
+    return person.debts.filter((d) => !d.is_closed && d.debt_type === person.direction);
   });
   const personSettle = useDebtSettleFlow({ debts: personSettleDebts });
 
-  // Всё у человека закрыто — фильтр снимаем, а не показываем «Вы без долгов!» под его именем.
-  // Пока грузится новый фильтр, список тоже пуст — это не расчёт.
-  watch(allDebtsFromGroups, (list, prev) => {
-    const settledNow = prev.length > 0 && list.length === 0;
-    if (
-      settledNow &&
-      !debtsLoading.value &&
-      personFilter.value &&
-      statusFilter.value === 'active' &&
-      !currencyFilter.value
-    ) {
-      clearFilter();
-    }
-  });
+  function showClosed() {
+    statusFilter.value = 'closed';
+  }
 
   async function handleRefresh() {
     await refetch();
@@ -340,6 +329,7 @@ export function useDebtsPage() {
     handlePersonClick,
     handleAddDebt,
     clearFilter,
+    showClosed,
     openOffset,
     handleOffset,
     handleRefresh,

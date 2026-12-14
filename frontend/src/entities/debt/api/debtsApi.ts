@@ -65,28 +65,31 @@ export interface OffsetResult {
   debts: Debt[];
 }
 
-/** Что считает предпросмотр «Закрыть все»: только долги и сумма, без счёта, переплаты и даты. */
-export interface CloseAllPreviewInput {
+/** Отработка вместо денег: по счетам ничего не идёт, переплаты не бывает. */
+export interface WorkOffInput {
+  settle_with_work?: boolean;
+  /** Что отработано — заметка в описание записей. */
+  work_note?: string;
+  /** Категория работы: с ней отработка видна в аналитике. */
+  work_category_id?: string;
+}
+
+/** Что считает предпросмотр `close-all`: только долги и сумма, без счёта, переплаты и даты. */
+export interface CloseAllPreviewInput extends Pick<WorkOffInput, 'settle_with_work'> {
   debt_ids: string[];
   /** Без суммы платится весь остаток после зачёта. */
   payment_amount?: number;
   forgive_remainder?: boolean;
-  /** Долги гасятся работой: деньги по счетам не идут, переплаты не бывает. */
-  settle_with_work?: boolean;
 }
 
-/** Исполнение «Закрыть все»: вход предпросмотра плюс счёт, переплата и дата. */
-export interface CloseAllInput extends CloseAllPreviewInput {
+/** Исполнение `close-all`: вход предпросмотра плюс счёт, переплата, дата и отработка. */
+export interface CloseAllInput extends CloseAllPreviewInput, WorkOffInput {
   /** Счёт платежей и переплаты. */
   account_id: string;
   /** Обязательна для исполнения, если сумма больше остатка. */
   excess_category_id?: string;
   /** ISO-дата записей. По умолчанию — сейчас. */
   date?: string;
-  /** Что отработано — заметка в описание записей. */
-  work_note?: string;
-  /** Категория работы: с ней отработка пишется парой и видна в аналитике. */
-  work_category_id?: string;
 }
 
 export interface CloseAllResult {
@@ -251,8 +254,8 @@ export const debtsApi = {
   },
 
   /**
-   * «Закрыть все» одним расчётом: зачёт встречных долгов, затем платежи по
-   * остатку. Сервер проводит всё в одной транзакции — при отказе не записано ничего.
+   * Расчёт по нескольким долгам одним запросом: при отказе не записано ничего,
+   * а общий `settlement_id` позволяет отменить его целиком.
    */
   async closeAll(input: CloseAllInput): Promise<CloseAllResult> {
     const data = await http.post<CloseAllBackendResponse>('/debts/close-all', {

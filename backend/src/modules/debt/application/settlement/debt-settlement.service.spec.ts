@@ -10,7 +10,10 @@ import { DataSource } from 'typeorm';
 import { DebtSettlementService } from './debt-settlement.service';
 import { OffsetDebtsCommand } from '../commands/offset-debts/offset-debts.command';
 import { PayDebtCommand } from '../commands/pay-debt/pay-debt.command';
-import { CloseAllDebtsCommand } from '../commands/close-all-debts/close-all-debts.command';
+import {
+  CloseAllDebtsCommand,
+  type CloseAllDebtsInput,
+} from '../commands/close-all-debts/close-all-debts.command';
 import { DEBT_REPOSITORY } from '../../domain/repositories';
 import { Debt } from '../../domain/aggregates/debt';
 import type { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
@@ -657,25 +660,22 @@ describe('DebtSettlementService', () => {
       );
     });
 
-    function closeAll(overrides: Partial<CloseAllDebtsCommand> = {}) {
+    function closeAll(overrides: Partial<CloseAllDebtsInput> = {}) {
       return service.closeAll(
-        new CloseAllDebtsCommand(
-          'user-1',
-          ['d-new', 'd-old'],
-          'acc-pay',
-          DATE,
-          overrides.paymentAmount ?? 150,
-          false,
-          undefined,
-          overrides.settleWithWork ?? true,
-          overrides.workNote,
-          overrides.workCategoryId,
-        ),
+        new CloseAllDebtsCommand('user-1', {
+          debtIds: ['d-new', 'd-old'],
+          accountId: 'acc-pay',
+          date: DATE,
+          paymentAmount: 150,
+          forgiveRemainder: false,
+          work: {},
+          ...overrides,
+        }),
       );
     }
 
     it('сумма работы гасит долги старыми первыми отметками отработки одного расчёта', async () => {
-      const result = await closeAll({ workNote: 'ремонт' });
+      const result = await closeAll({ work: { note: 'ремонт' } });
 
       expect(older.isClosed).toBe(true);
       expect(newer.remainingAmountValue).toBe(150);
@@ -691,7 +691,7 @@ describe('DebtSettlementService', () => {
     });
 
     it('с категорией каждая доля пишется парой: трата по категории и возврат', async () => {
-      await closeAll({ paymentAmount: 300, workCategoryId: 'cat-repair' });
+      await closeAll({ paymentAmount: 300, work: { categoryId: 'cat-repair' } });
 
       const categories = [0, 1, 2, 3].map((nth) => txArg(nth).categoryId);
       expect(categories).toEqual([

@@ -4,7 +4,12 @@ import type { Debt } from '../../domain/aggregates/debt';
 import type { IDebtRepository } from '../../domain/repositories';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
 import { loadOwnedDebt } from './debt-lock';
-import { displayName, type PaymentPlan, type SettlementDebt } from './settlement-plan';
+import {
+  displayName,
+  type PaymentPlan,
+  type SettlementDebt,
+  type WorkOff,
+} from './settlement-plan';
 import type { SettlementWriter } from './settlement-writer';
 
 export interface DebtPaymentInput {
@@ -14,9 +19,7 @@ export interface DebtPaymentInput {
   accountId: string;
   date: Date;
   excessCategoryId?: string;
-  settleWithWork?: boolean;
-  workNote?: string;
-  workCategoryId?: string;
+  work?: WorkOff;
 }
 
 export interface DebtPaymentRecords {
@@ -62,8 +65,10 @@ export async function writeDebtPayment(
   input: DebtPaymentInput,
 ): Promise<DebtPaymentRecords> {
   const { manager, userId } = writer;
-  const { debt, plan, accountId, date, excessCategoryId, workNote, workCategoryId } = input;
-  const settleWithWork = input.settleWithWork ?? false;
+  const { debt, plan, accountId, date, excessCategoryId, work } = input;
+  const settleWithWork = !!work;
+  const workCategoryId = work?.categoryId;
+  const workNote = work?.note;
   const { actualPayment, excess, forgiven, willClose } = plan;
 
   const isGiven = debt.debtTypeValue === 'given';

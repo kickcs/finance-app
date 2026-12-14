@@ -1,4 +1,4 @@
-import { getDebtTitle, sortDebtsOldestFirst, type Debt } from '@/entities/debt';
+import { quoteDebtTitle, sortDebtsOldestFirst, type Debt } from '@/entities/debt';
 import { formatMasked } from '@/shared/lib/format/currency';
 import { pluralize } from '@/shared/lib/format/pluralize';
 
@@ -11,7 +11,7 @@ export interface PaymentHintInput {
   byWork?: boolean;
 }
 
-/** Сколько гасится в каждом долге — старые первыми, как распределит сервер (`sortOldestFirst`). */
+/** Сколько гасится в каждом долге: старые первыми, иначе подсказка разойдётся с записанным. */
 export function allocatePayment(
   debts: Debt[],
   amount: number,
@@ -22,12 +22,6 @@ export function allocatePayment(
     budget -= paid;
     return { debt, paid, closes: paid >= debt.remaining_amount };
   });
-}
-
-/** Название долга в кавычках; длинный комментарий в одну строку подсказки не влезет. */
-function quoted(debt: Debt): string {
-  const title = getDebtTitle(debt);
-  return `«${title.length > 24 ? `${title.slice(0, 23).trimEnd()}…` : title}»`;
 }
 
 /** Одна строка под суммой: куда пойдут деньги и что останется. */
@@ -44,7 +38,7 @@ export function buildPaymentHint({ debts, amount, direction, byWork }: PaymentHi
   const [first] = rows;
 
   if (amount <= 0) {
-    return single ? `Остаток ${money(total)}` : `Пойдёт сначала в ${quoted(first.debt)}`;
+    return single ? `Остаток ${money(total)}` : `Пойдёт сначала в ${quoteDebtTitle(first.debt)}`;
   }
   if (amount > total && !byWork) {
     const kind = direction === 'given' ? 'доходом' : 'расходом';
@@ -52,14 +46,14 @@ export function buildPaymentHint({ debts, amount, direction, byWork }: PaymentHi
   }
   if (amount >= total) return single ? 'Это весь долг, он закроется' : 'Закроет все долги';
   if (single) return `Останется ${money(left)}`;
-  if (!first.closes) return `В ${quoted(first.debt)}, останется ${money(left)}`;
+  if (!first.closes) return `В ${quoteDebtTitle(first.debt)}, останется ${money(left)}`;
 
   const closed = rows.filter((row) => row.closes && row.paid > 0);
   const what =
     closed.length === 1
-      ? quoted(closed[0].debt)
+      ? quoteDebtTitle(closed[0].debt)
       : closed.length === 2
-        ? `${quoted(closed[0].debt)} и ${quoted(closed[1].debt)}`
+        ? `${quoteDebtTitle(closed[0].debt)} и ${quoteDebtTitle(closed[1].debt)}`
         : `${closed.length} ${pluralize(closed.length, 'долг', 'долга', 'долгов')}`;
   return `Закроет ${what}, останется ${money(left)}`;
 }

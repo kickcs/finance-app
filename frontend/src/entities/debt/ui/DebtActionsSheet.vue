@@ -2,7 +2,8 @@
 import { UOverlay } from '@/shared/ui/overlay';
 import { UIcon, UToggle } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
-import type { Debt } from '../model/types';
+import { getDebtDisplayName, type Debt } from '../model/types';
+import { FORGIVE_LABEL, workOffLabel } from '../lib/settleLabels';
 
 /**
  * Действия долга одной шторкой вместо выпадающего меню.
@@ -46,11 +47,16 @@ function handleReopen() {
   emit('reopen');
 }
 
-function pick(action: 'forgive' | 'work') {
+function handleForgive() {
   trigger('selection');
   emit('update:modelValue', false);
-  if (action === 'forgive') emit('forgive');
-  else emit('work');
+  emit('forgive');
+}
+
+function handleWork() {
+  trigger('selection');
+  emit('update:modelValue', false);
+  emit('work');
 }
 
 function handleDelete() {
@@ -74,7 +80,7 @@ function handleDelete() {
           type="button"
           data-testid="forgive-debt-btn"
           class="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-light dark:hover:bg-surface-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          @click="pick('forgive')"
+          @click="handleForgive"
         >
           <UIcon
             name="volunteer_activism"
@@ -83,7 +89,7 @@ function handleDelete() {
           />
           <span class="min-w-0">
             <span class="block text-body-sm text-text-primary-light dark:text-text-primary-dark">
-              Простить остаток
+              {{ FORGIVE_LABEL }}
             </span>
             <span class="block text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
               Долг закроется без денег
@@ -94,7 +100,7 @@ function handleDelete() {
           type="button"
           data-testid="work-debt-btn"
           class="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-light dark:hover:bg-surface-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          @click="pick('work')"
+          @click="handleWork"
         >
           <UIcon
             name="handyman"
@@ -103,7 +109,7 @@ function handleDelete() {
           />
           <span class="min-w-0">
             <span class="block text-body-sm text-text-primary-light dark:text-text-primary-dark">
-              Отработал вместо денег
+              {{ workOffLabel(debt.debt_type, getDebtDisplayName(debt)) }}
             </span>
             <span class="block text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
               Работа в счёт долга

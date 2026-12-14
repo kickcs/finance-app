@@ -16,6 +16,14 @@ export function displayName(debt: { personName: string | null; name: string }): 
 
 const WORK_EXCESS_ERROR = 'Отработка не может превышать остаток долга';
 
+/** Долг гасится работой, а не деньгами. Нет объекта — обычный платёж деньгами. */
+export interface WorkOff {
+  /** Что именно отработано — попадает в описание отметки. */
+  note?: string;
+  /** Категория работы: с ней отработка пишется парой «трата + возврат» и видна в аналитике. */
+  categoryId?: string;
+}
+
 export interface SettlementDebt {
   id: string;
   debtType: 'given' | 'taken';
@@ -46,12 +54,10 @@ export function planPayment(input: {
   remaining: number;
   amount: number;
   forgiveRemainder: boolean;
-  settleWithWork: boolean;
   excessCategoryId?: string;
-  workCategoryId?: string;
+  work?: WorkOff;
 }): PaymentPlan {
-  const { remaining, amount, forgiveRemainder, settleWithWork, excessCategoryId, workCategoryId } =
-    input;
+  const { remaining, amount, forgiveRemainder, excessCategoryId, work } = input;
 
   if (amount < 0) throw new BadRequestException('Некорректная сумма платежа');
   if (amount === 0 && !forgiveRemainder) {
@@ -65,12 +71,12 @@ export function planPayment(input: {
   }
   // Отработка гасит ровно то, что человек должен: «переработки» здесь нет —
   // лишние деньги можно записать доходом, лишний труд записывать некуда.
-  if (settleWithWork && excess > 0) {
+  if (work && excess > 0) {
     throw new BadRequestException(WORK_EXCESS_ERROR);
   }
   // Категория работы — обычная категория пользователя. Долговая на её месте
   // сломала бы аналитику: возврат посчитался бы дважды.
-  if (workCategoryId && ALL_DEBT_CATEGORY_IDS.includes(workCategoryId)) {
+  if (work?.categoryId && ALL_DEBT_CATEGORY_IDS.includes(work.categoryId)) {
     throw new BadRequestException('Некорректная категория работы');
   }
 

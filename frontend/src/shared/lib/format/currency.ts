@@ -86,6 +86,12 @@ export const COMPACT_FORMAT = { compact: true } as const;
  */
 export const COMPACT_BARE_FORMAT = { compact: true, showSymbol: false } as const;
 
+/** Знаков после запятой у суммы в валюте: у фиата как в `formatCurrency`, у криптовалюты — 8. */
+export function currencyDecimals(currencyCode: string): number {
+  if (!isFiatCurrencyCode(currencyCode)) return NON_FIAT_DECIMALS;
+  return (CURRENCIES[currencyCode] ?? CURRENCIES.USD).decimals;
+}
+
 /**
  * Тикеры криптовалют по ключу валюты: сам ключ выводится из id каталога и человеку ничего не
  * говорит. Реактивно, чтобы суммы, нарисованные до загрузки справочника, сменили подпись.

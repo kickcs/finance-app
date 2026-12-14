@@ -134,12 +134,9 @@ describe('SettleDebtsSheet', () => {
 
     await submit().trigger('click');
     const [payload] = wrapper!.emitted('confirm')![0] as [Record<string, unknown>];
-    expect(payload).toMatchObject({
-      amount: 1_200_000,
-      accountId: 'acc-1',
-      settleWithWork: false,
-      excessCategoryId: undefined,
-    });
+    expect(payload).toMatchObject({ payment_amount: 1_200_000, account_id: 'acc-1' });
+    expect(payload).not.toHaveProperty('settle_with_work');
+    expect(payload).not.toHaveProperty('excess_category_id');
     expect((payload.debts as { id: string }[]).map((d) => d.id).sort()).toEqual(['a', 'b']);
   });
 
@@ -177,7 +174,7 @@ describe('SettleDebtsSheet', () => {
       expect(text('settle-account')).toBe('на счёт Карта ›');
       await press('1', '000');
       await submit().trigger('click');
-      expect(wrapper!.emitted('confirm')![0][0]).toMatchObject({ accountId: 'acc-2' });
+      expect(wrapper!.emitted('confirm')![0][0]).toMatchObject({ account_id: 'acc-2' });
     });
   });
 
@@ -189,9 +186,9 @@ describe('SettleDebtsSheet', () => {
     expect(submit().text().replace(/\s/g, ' ')).toBe('Засчитать 500 000');
     await submit().trigger('click');
     expect(wrapper!.emitted('confirm')![0][0]).toMatchObject({
-      amount: 500_000,
-      settleWithWork: true,
-      workNote: 'Ремонт',
+      payment_amount: 500_000,
+      settle_with_work: true,
+      work_note: 'Ремонт',
     });
   });
 
@@ -219,5 +216,25 @@ describe('SettleDebtsSheet', () => {
     await submit().trigger('click');
     const payload = wrapper!.emitted('confirm')![0][0] as { debts: { id: string }[] };
     expect(payload.debts.map((d) => d.id)).toEqual(['u']);
+  });
+
+  it('долг в долларах: вместо «000» запятая, и центы уходят в сумме', async () => {
+    const usd = makeDebt({
+      id: 'u',
+      person_name: 'Ахмед',
+      currency: 'USD',
+      total_amount: 100,
+      remaining_amount: 100,
+    });
+    await open({ debts: [usd] });
+    expect(wrapper!.find('[data-testid="keypad-key-000"]').exists()).toBe(false);
+
+    await press('1', '2', 'decimal');
+    expect(text('keypad-amount-display')).toBe('12,');
+    await press('5', '0');
+    expect(text('keypad-amount-display')).toBe('12,50');
+
+    await submit().trigger('click');
+    expect(wrapper!.emitted('confirm')![0][0]).toMatchObject({ payment_amount: 12.5 });
   });
 });

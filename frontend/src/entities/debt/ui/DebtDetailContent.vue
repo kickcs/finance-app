@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UButton, UCard } from '@/shared/ui';
+import { UCard } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
-import { pastVerb } from '@/shared/lib/format/personName';
 import DebtPaymentTimeline from './DebtPaymentTimeline.vue';
 import DebtHero from './DebtHero.vue';
+import DebtSettleButtons from './DebtSettleButtons.vue';
 import { getDebtDisplayName, isDebtOverdue } from '../model/types';
 import type { Debt, Transaction } from '@/shared/api/database.types';
 import type { AccountWithBalances } from '@/entities/account';
@@ -20,11 +20,6 @@ const props = defineProps<{
 
 // Всё, кроме оплаты, живёт в шапке хоста (страница или панель) и её шторке действий
 const emit = defineEmits<{ 'pay-all': []; 'pay-part': [] }>();
-
-/** Глагол в роде человека: «Вернула всё», а за себя — «Отдал всё», как в «Записке». */
-const payVerb = computed(() =>
-  props.debt.debt_type === 'given' ? pastVerb(getDebtDisplayName(props.debt), 'Вернул') : 'Отдал',
-);
 
 const linkedAccount = computed(() => {
   if (!props.debt.account_id) return null;
@@ -42,28 +37,15 @@ const hasMeta = computed(() => !!props.debt.next_payment_date || !!linkedAccount
     <DebtHero :debt="debt" />
 
     <!-- «Редактировать» и «Ещё» переехали в шапку страницы -->
-    <div v-if="!debt.is_closed" class="grid grid-cols-2 gap-2">
-      <UButton
-        variant="primary"
-        size="lg"
-        full-width
-        data-testid="pay-all-btn"
-        :disabled="isSettling"
-        @click="emit('pay-all')"
-      >
-        {{ payVerb }} всё
-      </UButton>
-      <UButton
-        variant="secondary"
-        size="lg"
-        full-width
-        data-testid="pay-part-btn"
-        :disabled="isSettling"
-        @click="emit('pay-part')"
-      >
-        {{ payVerb }} часть
-      </UButton>
-    </div>
+    <DebtSettleButtons
+      v-if="!debt.is_closed"
+      :direction="debt.debt_type"
+      :person-name="getDebtDisplayName(debt)"
+      :disabled="isSettling"
+      size="lg"
+      @all="emit('pay-all')"
+      @part="emit('pay-part')"
+    />
 
     <div v-if="debt.description" class="px-1">
       <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark mb-1">

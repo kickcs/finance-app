@@ -8,22 +8,20 @@ import {
   foldWorkOffRecords,
   getDebtTitle,
   useDebtsTransactions,
+  type CurrencySum,
   type Debt,
-  type DebtDirection,
 } from '@/entities/debt';
 import { formatMasked } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
-import type { CurrencyAmount } from '../model/useDebtPersonPage';
 
-/** Возвраты по долгам человека (и недавно закрытым), новые сверху, и вход в закрытые. */
+/** Платежи по долгам человека (и закрытым), новые сверху, и вход в закрытые. */
 const props = defineProps<{
   modelValue: boolean;
   debts: Debt[];
-  direction: DebtDirection;
   accounts: AccountWithBalances[];
   closedCount: number;
-  closedTotal: CurrencyAmount[];
+  closedTotal: CurrencySum[];
   hidden: boolean;
 }>();
 
@@ -56,10 +54,8 @@ const records = computed(() => {
 
 const accountName = (id: string | null) => props.accounts.find((a) => a.id === id)?.name ?? null;
 
-function whatOf(byWork: boolean, note: string | null): string {
-  if (byWork) return note?.trim() ? `Отработка: ${note.trim()}` : 'Отработка';
-  return props.direction === 'given' ? 'Возврат' : 'Платёж';
-}
+// Описание записи не показываем: в нём настоящее имя, а у приватного долга оно скрыто.
+const recordLabel = (byWork: boolean) => (byWork ? 'Отработка' : 'Платёж');
 
 const money = (amount: number, currency: string | null) =>
   formatMasked(amount, currency || DEFAULT_CURRENCY, props.hidden);
@@ -90,7 +86,7 @@ function openClosed() {
         v-else-if="records.length === 0"
         class="py-4 text-center text-body-sm text-text-tertiary-light dark:text-text-tertiary-dark"
       >
-        {{ direction === 'given' ? 'Возвратов пока не было' : 'Платежей пока не было' }}
+        Платежей пока не было
       </p>
 
       <ul v-else class="divide-y divide-border-light dark:divide-border-dark">
@@ -104,7 +100,7 @@ function openClosed() {
             <span
               class="block truncate text-body-sm text-text-primary-light dark:text-text-primary-dark"
             >
-              {{ whatOf(byWork, tx.description) }}
+              {{ recordLabel(byWork) }}
             </span>
             <span
               class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"

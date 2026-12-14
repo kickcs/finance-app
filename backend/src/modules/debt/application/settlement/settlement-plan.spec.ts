@@ -30,7 +30,7 @@ describe('round2', () => {
 });
 
 describe('planPayment', () => {
-  const base = { amount: 0, forgiveRemainder: false, settleWithWork: false };
+  const base = { amount: 0, forgiveRemainder: false };
 
   describe('рассчитанный план', () => {
     it.each([
@@ -107,7 +107,7 @@ describe('planPayment', () => {
       },
       {
         name: 'отработка на весь остаток',
-        input: { remaining: 300, amount: 300, settleWithWork: true, workCategoryId: 'work' },
+        input: { remaining: 300, amount: 300, work: { categoryId: 'work' } },
         expected: {
           actualPayment: 300,
           excess: 0,
@@ -167,7 +167,7 @@ describe('planPayment', () => {
         input: {
           remaining: 300,
           amount: 350,
-          settleWithWork: true,
+          work: {},
           excessCategoryId: 'cat-excess',
         },
         message: 'Отработка не может превышать остаток долга',
@@ -177,8 +177,7 @@ describe('planPayment', () => {
         input: {
           remaining: 300,
           amount: 100,
-          settleWithWork: true,
-          workCategoryId: 'debt_return_to_me',
+          work: { categoryId: 'debt_return_to_me' },
         },
         message: 'Некорректная категория работы',
       },

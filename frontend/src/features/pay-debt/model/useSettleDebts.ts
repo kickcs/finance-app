@@ -1,59 +1,54 @@
 import { ref } from 'vue';
 import {
-  applyDebtUpdate,
-  debtQueryKeys,
   debtsApi,
-  getDebtTitle,
+  quoteDebtTitle,
+  sumByCurrency,
   type CloseAllInput,
   type CloseAllResult,
+  type CurrencySum,
   type Debt,
+  type WorkOffInput,
 } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { getServerErrorMessage } from '@/shared/api/http';
+import { getServerErrorMessage, HttpError } from '@/shared/api/http';
 import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useToast } from '@/shared/ui';
+import { commitCloseAll } from './commitCloseAll';
 
 /** Сколько живёт тост с «Отменить»: дольше обычного, чтобы успеть передумать. */
 const UNDO_WINDOW_MS = 6000;
 
-export interface SettlePartSubmit {
-  amount: number;
-  accountId: string;
-  /** Обязательна, если сумма больше остатка (кроме отработки). */
-  excessCategoryId?: string;
-  settleWithWork?: boolean;
-  workNote?: string;
-  workCategoryId?: string;
+/** Что набрано в шторке: сумма обязательна, переплата и отработка — по случаю. */
+export interface SettlePartSubmit
+  extends Pick<CloseAllInput, 'account_id' | 'excess_category_id'>, WorkOffInput {
+  payment_amount: number;
 }
+
+/**
+ * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано; без
+ * ответа (обрыв сети) запись могла пройти.
+ */
+export type SettleOutcome = { ok: true; result: CloseAllResult } | { ok: false; rejected: boolean };
+
+/** Набранное в шторке вместе с долгами, которые оно гасит. */
+export type SettleRequest = { debts: Debt[] } & SettlePartSubmit;
 
 /** Суммы по валютам одной строкой: у человека бывают долги в разных валютах. */
-export function formatSettledAmounts(
-  amounts: ReadonlyMap<string, number>,
-  hidden: boolean,
-): string {
+export function formatSettledAmounts(amounts: CurrencySum[], hidden: boolean): string {
   if (hidden) return MASKED_AMOUNT;
-  const single = amounts.size === 1;
-  return [...amounts]
-    .map(([currency, amount]) => formatCurrency(amount, currency, { showSymbol: !single }))
+  const single = amounts.length === 1;
+  return amounts
+    .map(({ currency, amount }) => formatCurrency(amount, currency, { showSymbol: !single }))
     .join(' + ');
-}
-
-function remainingByCurrency(debts: Debt[]): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const debt of debts) {
-    const currency = debt.currency || DEFAULT_CURRENCY;
-    map.set(currency, (map.get(currency) ?? 0) + debt.remaining_amount);
-  }
-  return map;
 }
 
 /**
  * Расчёты по долгам одной стороны человека: «вернул всё», «вернул часть», «простить»,
- * «отработал». Все идут через `close-all` — один расчёт с общим `settlement_id`, поэтому
- * «Отменить» в тосте снимает его целиком, сколько бы долгов он ни задел.
+ * «отработал». Все идут одним расчётом с общим `settlement_id`, поэтому «Отменить» в
+ * тосте снимает его целиком, сколько бы долгов он ни задел.
  */
 export function useSettleDebts(userId: () => string | null) {
   const { toast } = useToast();
@@ -80,18 +75,12 @@ export function useSettleDebts(userId: () => string | null) {
   async function run(
     input: CloseAllInput,
     describe: (result: CloseAllResult) => string,
-  ): Promise<CloseAllResult | null> {
+  ): Promise<SettleOutcome> {
     const uid = userId();
-    if (!uid || isSettling.value) return null;
+    if (!uid || isSettling.value) return { ok: false, rejected: true };
     isSettling.value = true;
     try {
-      // Летящий ответ списка, посланный до расчёта, не должен лечь поверх новых остатков.
-      await queryClient.cancelQueries({ queryKey: debtQueryKeys.all });
-      const result = await debtsApi.closeAll(input);
-      // Кэш правится одним шагом по ответу: правка до ответа мигала пустым экраном.
-      for (const debt of result.debts) applyDebtUpdate(queryClient, debt.id, debt);
-      invalidateDebtRelated(queryClient, uid).catch(() => {});
-
+      const result = await commitCloseAll(uid, input);
       trigger('success');
       toast({
         title: describe(result),
@@ -99,16 +88,15 @@ export function useSettleDebts(userId: () => string | null) {
         duration: UNDO_WINDOW_MS,
         action: { label: 'Отменить', onClick: () => void undo(result.settlement_id) },
       });
-      return result;
+      return { ok: true, result };
     } catch (e) {
       toast({
         title: 'Не удалось записать',
         description: getServerErrorMessage(e),
         variant: 'error',
       });
-      // Ответ мог оборваться уже после записи — состояние спрашиваем у сервера.
-      await invalidateDebtRelated(queryClient, uid).catch(() => {});
-      return null;
+      // 502–504 отдаёт прокси, не дождавшись сервера, — это тоже «без ответа».
+      return { ok: false, rejected: e instanceof HttpError && e.status < 502 };
     } finally {
       isSettling.value = false;
     }
@@ -117,9 +105,9 @@ export function useSettleDebts(userId: () => string | null) {
   const isHidden = (debts: Debt[]) => debts.some((d) => d.is_private);
   const closedOnly = (result: CloseAllResult) => result.debts.filter((d) => d.is_closed);
 
-  /** Весь остаток каждого долга; разные валюты сервер гасит «каждый целиком». */
+  /** Весь остаток каждого долга: суммы не шлём, поэтому разные валюты гасятся вместе. */
   function payAll(debts: Debt[], accountId: string, accountName: string) {
-    const amounts = formatSettledAmounts(remainingByCurrency(debts), isHidden(debts));
+    const amounts = formatSettledAmounts(sumByCurrency(debts), isHidden(debts));
     const where = debts[0]?.debt_type === 'taken' ? 'со счёта' : 'на';
     const head = debts.length === 1 ? 'Долг закрыт' : 'Долги закрыты';
     return run(
@@ -133,32 +121,21 @@ export function useSettleDebts(userId: () => string | null) {
     const currency = debts[0]?.currency || DEFAULT_CURRENCY;
     const amountText = isHidden(debts)
       ? MASKED_AMOUNT
-      : formatCurrency(submit.amount, currency, { showSymbol: false });
-    return run(
-      {
-        debt_ids: debts.map((d) => d.id),
-        account_id: submit.accountId,
-        payment_amount: submit.amount,
-        excess_category_id: submit.excessCategoryId,
-        settle_with_work: submit.settleWithWork || undefined,
-        work_note: submit.workNote,
-        work_category_id: submit.workCategoryId,
-      },
-      (result) => {
-        const closed = closedOnly(result);
-        if (closed.length === result.debts.length && closed.length > 1) return 'Долги закрыты';
-        if (closed.length === 1) return `Закрыли ${quoted(closed[0])}`;
-        if (closed.length > 1) return `Закрыли долгов: ${closed.length}`;
-        return submit.settleWithWork
-          ? `Засчитали отработку ${amountText}`
-          : `Записали возврат ${amountText}`;
-      },
-    );
+      : formatCurrency(submit.payment_amount, currency, { showSymbol: false });
+    return run({ debt_ids: debts.map((d) => d.id), ...submit }, (result) => {
+      const closed = closedOnly(result);
+      if (closed.length === result.debts.length && closed.length > 1) return 'Долги закрыты';
+      if (closed.length === 1) return `Закрыли ${quoteDebtTitle(closed[0])}`;
+      if (closed.length > 1) return `Закрыли долгов: ${closed.length}`;
+      return submit.settle_with_work
+        ? `Засчитали отработку ${amountText}`
+        : `Записали платёж ${amountText}`;
+    });
   }
 
   /** Прощение всего остатка без денег: нулевая сумма с `forgive_remainder`. */
   function forgiveAll(debts: Debt[], accountId: string) {
-    const amounts = formatSettledAmounts(remainingByCurrency(debts), isHidden(debts));
+    const amounts = formatSettledAmounts(sumByCurrency(debts), isHidden(debts));
     const title =
       debts[0]?.debt_type === 'taken' ? `Вам простили ${amounts}` : `Простили ${amounts}`;
     return run(
@@ -172,9 +149,5 @@ export function useSettleDebts(userId: () => string | null) {
     );
   }
 
-  return { isSettling, payAll, payPart, forgiveAll, undo };
-}
-
-function quoted(debt: Debt): string {
-  return `«${getDebtTitle(debt)}»`;
+  return { isSettling, payAll, payPart, forgiveAll };
 }

@@ -37,6 +37,7 @@ const {
   isSheetOpen,
   sheetMode,
   accountId,
+  draft,
   debts: openDebts,
   forgive,
   openWork,
@@ -83,6 +84,7 @@ const {
     :direction="debt.debt_type"
     :accounts="accounts"
     :account-id="accountId"
+    :draft="draft"
     @confirm="submitPart"
   />
 

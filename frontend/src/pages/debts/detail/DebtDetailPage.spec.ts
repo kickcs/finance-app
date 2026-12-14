@@ -315,8 +315,8 @@ describe('DebtDetailPage', () => {
 
     it('shows «Вернул всё» and «Вернул часть» instead of a single payment button', async () => {
       const wrapper = await renderPage(mockGivenDebtResponse.id);
-      expect(wrapper.find('[data-testid="pay-all-btn"]').text()).toBe('Вернул всё');
-      expect(wrapper.find('[data-testid="pay-part-btn"]').text()).toBe('Вернул часть');
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Вернул всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Вернул часть');
       expect(wrapper.find('[data-testid="payment-btn"]').exists()).toBe(false);
     });
 
@@ -329,8 +329,8 @@ describe('DebtDetailPage', () => {
         ),
       );
       const wrapper = await renderPage(mockGivenDebtResponse.id);
-      expect(wrapper.find('[data-testid="pay-all-btn"]').text()).toBe('Вернула всё');
-      expect(wrapper.find('[data-testid="pay-part-btn"]').text()).toBe('Вернула часть');
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Вернула всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Вернула часть');
     });
 
     it('shows delete button inside the "more" menu', async () => {
@@ -385,8 +385,8 @@ describe('DebtDetailPage', () => {
 
     it('speaks for the user on a taken debt: «Отдал всё» / «Отдал часть»', async () => {
       const wrapper = await renderPage(mockTakenDebtResponse.id);
-      expect(wrapper.find('[data-testid="pay-all-btn"]').text()).toBe('Отдал всё');
-      expect(wrapper.find('[data-testid="pay-part-btn"]').text()).toBe('Отдал часть');
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Отдал всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Отдал часть');
     });
   });
 
@@ -414,8 +414,8 @@ describe('DebtDetailPage', () => {
 
     it('does NOT show the pay-all / pay-part buttons', async () => {
       const wrapper = await renderPage(mockClosedDebtResponse.id);
-      expect(wrapper.find('[data-testid="pay-all-btn"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="pay-part-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="settle-part-btn"]').exists()).toBe(false);
     });
 
     it('offers neither forgiving nor working off in the actions sheet', async () => {
@@ -722,7 +722,7 @@ describe('DebtDetailPage', () => {
 
       // Кэш правит singleton приложения — на нём и смотрим, что экран обновился.
       const wrapper = await renderPage(mockGivenDebtResponse.id, { queryClient: appQueryClient });
-      await wrapper.find('[data-testid="pay-all-btn"]').trigger('click');
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
       await flushPromises();
 
@@ -733,7 +733,7 @@ describe('DebtDetailPage', () => {
 
       expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
       expect(wrapper.text()).toContain('Погашен');
-      expect(wrapper.find('[data-testid="pay-all-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
 
       const toast = openToast('undo');
       expect(toast?.title).toContain('Долг закрыт');
@@ -753,7 +753,7 @@ describe('DebtDetailPage', () => {
       );
 
       const wrapper = await renderPage(mockGivenDebtResponse.id);
-      await wrapper.find('[data-testid="pay-all-btn"]').trigger('click');
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
 
       openToast('undo')!.action!.onClick();
@@ -773,14 +773,14 @@ describe('DebtDetailPage', () => {
       );
 
       const wrapper = await renderPage(mockGivenDebtResponse.id);
-      await wrapper.find('[data-testid="pay-all-btn"]').trigger('click');
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
       await flushPromises();
 
       expect(openToast('undo')).toBeUndefined();
       expect(openToast('error')?.title).toBe('Не удалось записать');
       expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
-      const payAll = wrapper.find<HTMLButtonElement>('[data-testid="pay-all-btn"]');
+      const payAll = wrapper.find<HTMLButtonElement>('[data-testid="settle-all-btn"]');
       expect(payAll.exists()).toBe(true);
       expect(payAll.element.disabled).toBe(false);
     });
@@ -792,7 +792,7 @@ describe('DebtDetailPage', () => {
       const wrapper = await renderPage(mockGivenDebtResponse.id);
       expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
 
-      await wrapper.find('[data-testid="pay-part-btn"]').trigger('click');
+      await wrapper.find('[data-testid="settle-part-btn"]').trigger('click');
       await flushPromises();
 
       expect(findInBody('[data-testid="settle-sheet"]')).not.toBeNull();
@@ -809,7 +809,7 @@ describe('DebtDetailPage', () => {
       ]);
       expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
       expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
-      expect(openToast('undo')?.title).toContain('Записали возврат');
+      expect(openToast('undo')?.title).toContain('Записали платёж');
     });
 
     it('«Простить остаток» from the actions sheet forgives through close-all with zero amount', async () => {

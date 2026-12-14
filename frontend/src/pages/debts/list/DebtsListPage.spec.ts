@@ -136,6 +136,7 @@ describe('DebtsListPage', () => {
     // монтируется на нём, и остальным его состояние доставаться не должно.
     appQueryClient.clear();
     dismissAll();
+    setIsDesktopForTests(null);
     await flushPromises();
   });
 
@@ -724,7 +725,7 @@ describe('DebtsListPage', () => {
       expect(toast?.action?.label).toBe('Отменить');
     });
 
-    it('drops the person filter once everything with the person is settled', async () => {
+    it('keeps the person filter once everything is settled and offers closed debts or all people', async () => {
       settlingServer(alexeiDebts);
       // Кэш после расчёта правит клиент приложения — страница должна смотреть в него же.
       const { wrapper, router } = await renderPage({ person: 'Алексей' }, appQueryClient);
@@ -733,7 +734,46 @@ describe('DebtsListPage', () => {
       await flushPromises();
       await flushPromises();
 
+      // Фильтр остаётся: «Отменить» в тосте вернёт долги туда, где на них смотрят.
+      expect(router.currentRoute.value.query.person).toBe('Алексей');
+      expect(wrapper.find('[data-testid="empty-state-person"]').text()).toContain(
+        'Алексей: открытых долгов нет',
+      );
+      expect(wrapper.find('[data-testid="empty-state"]').exists()).toBe(false);
+
+      await wrapper.find('[data-testid="empty-state-person-reset"]').trigger('click');
+      await flushPromises();
       expect(router.currentRoute.value.query.person).toBeUndefined();
+    });
+
+    it('mutual debts in one currency: offset first, no settle pair yet', async () => {
+      const takenFromAlexei = { ...mockTakenDebtResponse, personName: 'Алексей' };
+      settlingServer([...alexeiDebts, takenFromAlexei]);
+      setIsDesktopForTests(true);
+      const { wrapper } = await renderPage({ person: 'Алексей' });
+
+      expect(wrapper.find('[data-testid="offset-debts-btn"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
+    });
+
+    it('mutual debts in different currencies: the pair settles the side the balance leans to', async () => {
+      // Встречный долг мелкий — нетто склоняется к «вам должны».
+      const takenFromAlexei = {
+        ...mockTakenDebtResponse,
+        personName: 'Алексей',
+        currency: 'USD',
+        totalAmount: 1,
+        remainingAmount: 1,
+      };
+      const bodies = settlingServer([...alexeiDebts, takenFromAlexei]);
+      setIsDesktopForTests(true);
+      const { wrapper } = await renderPage({ person: 'Алексей' });
+
+      expect(wrapper.find('[data-testid="offset-debts-btn"]').exists()).toBe(false);
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
+      await flushPromises();
+
+      expect(bodies[0]?.debtIds).toEqual(['debt-1', 'debt-5']);
     });
 
     it('«Отменить» in the toast reverses the settlement', async () => {
@@ -975,7 +1015,7 @@ describe('DebtsListPage', () => {
 
       const panel = wrapper.findComponent({ name: 'DebtDetailPanel' });
       expect(panel.find('[data-testid="payment-btn"]').exists()).toBe(false);
-      await panel.find('[data-testid="pay-all-btn"]').trigger('click');
+      await panel.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
       await flushPromises();
       await flushPromises();
@@ -988,7 +1028,7 @@ describe('DebtsListPage', () => {
       const after = wrapper.findComponent({ name: 'DebtDetailPanel' });
       expect(after.exists()).toBe(true);
       expect(after.text()).toContain('Погашен');
-      expect(after.find('[data-testid="pay-all-btn"]').exists()).toBe(false);
+      expect(after.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
     });
 
     it('«Вернул часть» in the panel opens the settle sheet for the selected debt', async () => {
@@ -1000,7 +1040,7 @@ describe('DebtsListPage', () => {
       await flushPromises();
       await wrapper
         .findComponent({ name: 'DebtDetailPanel' })
-        .find('[data-testid="pay-part-btn"]')
+        .find('[data-testid="settle-part-btn"]')
         .trigger('click');
       await flushPromises();
 

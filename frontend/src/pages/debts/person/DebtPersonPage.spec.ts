@@ -6,7 +6,6 @@ import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-uti
 import { server } from '@/test/mocks/server';
 import { makeDebt } from '@/test/fixtures/debt';
 import {
-  buildPaginatedDebtsResponse,
   closeAllResultResponse,
   settleMockDebts,
   type CloseAllBody,
@@ -14,6 +13,7 @@ import {
 } from '@/test/mocks/handlers/debts';
 import { debtQueryKeys, type Debt } from '@/entities/debt';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
+import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { hasSharedElement } from '@/shared/lib/view-transition';
 import DebtPersonPage from './DebtPersonPage.vue';
 
@@ -121,6 +121,11 @@ async function render({ cached = [tickets, laptop, counter] as Debt[] | null } =
   return { wrapper, router };
 }
 
+/** Открытые и закрытые долги приходят разными запросами — по `status` в адресе. */
+function byStatus<T>(request: Request, active: T[], closed: T[]): T[] {
+  return new URL(request.url).searchParams.get('status') === 'closed' ? closed : active;
+}
+
 const text = (testId: string) =>
   wrapper!.get(`[data-testid="${testId}"]`).text().replace(/\s+/g, ' ').trim();
 
@@ -128,8 +133,9 @@ beforeEach(() => {
   toastSpy.mockClear();
   setIsDesktopForTests(false);
   server.use(
-    http.get('*/api/debts', () => HttpResponse.json([tickets, laptop, counter].map(toResponse))),
-    http.get('*/api/debts/paginated', () => HttpResponse.json(buildPaginatedDebtsResponse([]))),
+    http.get('*/api/debts', ({ request }) =>
+      HttpResponse.json(byStatus(request, [tickets, laptop, counter].map(toResponse), [])),
+    ),
   );
 });
 
@@ -213,8 +219,8 @@ describe('DebtPersonPage', () => {
     await render();
     await flushPromises();
 
-    expect(text('person-note-pay-all')).toBe('Вернул всё');
-    await wrapper!.get('[data-testid="person-note-pay-all"]').trigger('click');
+    expect(text('settle-all-btn')).toBe('Вернул всё');
+    await wrapper!.get('[data-testid="settle-all-btn"]').trigger('click');
     await flushPromises();
 
     expect(closeBody).toMatchObject({ debtIds: ['a', 'b'], accountId: 'acc-1' });
@@ -233,16 +239,15 @@ describe('DebtPersonPage', () => {
   it('всё закрыто — «больше ничего не должен» и одна кнопка «Дать ещё»', async () => {
     const closedTickets = { ...tickets, is_closed: true, remaining_amount: 0 };
     server.use(
-      http.get('*/api/debts', () => HttpResponse.json([])),
-      http.get('*/api/debts/paginated', () =>
-        HttpResponse.json(buildPaginatedDebtsResponse([toResponse(closedTickets)])),
+      http.get('*/api/debts', ({ request }) =>
+        HttpResponse.json(byStatus(request, [], [toResponse(closedTickets)])),
       ),
     );
     const { router } = await render({ cached: [] });
     await flushPromises();
 
     expect(text('person-note-headline')).toBe('Алексей больше ничего не должен');
-    expect(wrapper!.find('[data-testid="person-note-pay-all"]').exists()).toBe(false);
+    expect(wrapper!.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
     await wrapper!.get('[data-testid="person-note-add"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.name).toBe('new-transaction');
@@ -251,6 +256,107 @@ describe('DebtPersonPage', () => {
       person: 'Алексей',
       debtType: 'given',
     });
+  });
+
+  it('закрытые приватные долги держат маску и в «больше ничего не должен»', async () => {
+    const closedSecret = { ...tickets, is_closed: true, remaining_amount: 0, is_private: true };
+    server.use(
+      http.get('*/api/debts', ({ request }) =>
+        HttpResponse.json(byStatus(request, [], [toResponse(closedSecret)])),
+      ),
+    );
+    await render({ cached: [] });
+    await flushPromises();
+
+    expect(text('person-note-headline')).toBe('••• больше ничего не должен');
+  });
+
+  it('история пишет «Платёж» и «Отработка», а не описание записи с настоящим именем', async () => {
+    const row = (over: Record<string, unknown>) => ({
+      ...mockTransactionResponse,
+      debtId: 'a',
+      type: 'income',
+      isInformational: false,
+      ...over,
+    });
+    server.use(
+      http.get('*/api/transactions', ({ request }) => {
+        const debtId = new URL(request.url).searchParams.get('debtId');
+        const data =
+          debtId === 'a'
+            ? [
+                row({
+                  id: 'p1',
+                  categoryId: 'debt_return_to_me',
+                  description: 'Возврат долга: Алексей',
+                }),
+                row({
+                  id: 'w1',
+                  categoryId: 'debt_worked_off',
+                  isInformational: true,
+                  description: 'Отработка долга: Алексей — ремонт',
+                }),
+              ]
+            : [];
+        return HttpResponse.json({ data, nextCursor: null, hasMore: false });
+      }),
+    );
+    await render();
+    await flushPromises();
+
+    await wrapper!.get('[data-testid="person-note-history-btn"]').trigger('click');
+    await flushPromises();
+
+    const rows = wrapper!.findAll('[data-testid="person-note-history-row"]').map((r) => r.text());
+    expect(rows.some((t) => t.startsWith('Платёж'))).toBe(true);
+    expect(rows.some((t) => t.startsWith('Отработка'))).toBe(true);
+    expect(rows.join(' ')).not.toContain('Отработка долга');
+    expect(rows.join(' ')).not.toContain('Алексей');
+  });
+
+  it('неудачная запись части возвращает шторку с набранной суммой, повтор — только по нажатию', async () => {
+    let calls = 0;
+    server.use(
+      http.post('*/api/debts/close-all', () => {
+        calls += 1;
+        return HttpResponse.json({ message: 'boom' }, { status: 500 });
+      }),
+    );
+    await render();
+    await flushPromises();
+
+    await wrapper!.get('[data-testid="settle-part-btn"]').trigger('click');
+    await flushPromises();
+    for (const key of ['4', '0', '000']) {
+      await wrapper!.get(`[data-testid="keypad-key-${key}"]`).trigger('click');
+    }
+    await wrapper!.get('[data-testid="settle-submit"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    expect(calls).toBe(1);
+    expect(wrapper!.find('[data-testid="settle-sheet"]').exists()).toBe(true);
+    expect(text('keypad-amount-display').replace(/\s/g, '')).toBe('40000');
+  });
+
+  it('без ответа сервера черновик не держим: платёж мог записаться', async () => {
+    server.use(http.post('*/api/debts/close-all', () => HttpResponse.error()));
+    await render();
+    await flushPromises();
+
+    await wrapper!.get('[data-testid="settle-part-btn"]').trigger('click');
+    await flushPromises();
+    for (const key of ['4', '0', '000']) {
+      await wrapper!.get(`[data-testid="keypad-key-${key}"]`).trigger('click');
+    }
+    await wrapper!.get('[data-testid="settle-submit"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    expect(wrapper!.find('[data-testid="settle-sheet"]').exists()).toBe(false);
+    await wrapper!.get('[data-testid="settle-part-btn"]').trigger('click');
+    await flushPromises();
+    expect(text('keypad-amount-display').replace(/\s/g, '')).toBe('0');
   });
 
   it('тап по долгу открывает его экран', async () => {

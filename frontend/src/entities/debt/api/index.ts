@@ -4,6 +4,7 @@ export {
   type CloseAllResult,
   type CloseAllPreviewInput,
   type OffsetResult,
+  type WorkOffInput,
 } from './debtsApi';
 export { useDebts, type UseDebtsOptions } from './useDebts';
 export { useDebtMutations } from './useDebtMutations';

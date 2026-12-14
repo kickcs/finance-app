@@ -86,18 +86,17 @@ export class DebtsController {
     @Body() dto: CloseAllDebtsDto,
   ): Promise<unknown> {
     return this.commandBus.execute(
-      new CloseAllDebtsCommand(
-        userId,
-        dto.debtIds,
-        dto.accountId,
-        dto.date ? new Date(dto.date) : new Date(),
-        dto.paymentAmount,
-        dto.forgiveRemainder ?? false,
-        dto.excessCategoryId,
-        dto.settleWithWork ?? false,
-        dto.workNote,
-        dto.workCategoryId,
-      ),
+      new CloseAllDebtsCommand(userId, {
+        debtIds: dto.debtIds,
+        accountId: dto.accountId,
+        date: dto.date ? new Date(dto.date) : new Date(),
+        paymentAmount: dto.paymentAmount,
+        forgiveRemainder: dto.forgiveRemainder ?? false,
+        excessCategoryId: dto.excessCategoryId,
+        work: dto.settleWithWork
+          ? { note: dto.workNote, categoryId: dto.workCategoryId }
+          : undefined,
+      }),
     );
   }
 

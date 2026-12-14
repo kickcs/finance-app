@@ -8,6 +8,7 @@ import {
   DebtsSummaryCard,
   PersonDebtRow,
   MutualDebtCard,
+  DebtSettleButtons,
 } from '@/entities/debt';
 import { OffsetDebtsModal } from '@/features/offset-debts';
 import { SettleDebtsSheet } from '@/features/pay-debt';
@@ -28,7 +29,6 @@ import {
   PullToRefresh,
 } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
-import { pastVerb } from '@/shared/lib/format/personName';
 import { useDebtsPage } from '../model/useDebtsPage';
 
 const { trigger } = useHaptics();
@@ -70,6 +70,7 @@ const {
   handlePersonClick,
   handleAddDebt,
   clearFilter,
+  showClosed,
   closeDetail,
   openOffset,
   handleOffset,
@@ -88,14 +89,12 @@ const {
   isSheetOpen: isSettleSheetOpen,
   sheetMode,
   accountId: settleAccountId,
+  draft: settleDraft,
   settleAll,
   openPart,
   submitPart,
 } = personSettle;
 const settleDirection = computed(() => settleDebts.value[0]?.debt_type ?? 'given');
-const settleVerb = computed(() =>
-  settleDirection.value === 'given' ? pastVerb(personFilter.value ?? '', 'Вернул') : 'Отдал',
-);
 
 /**
  * Единственный скроллер страницы живёт внутри MasterDetailLayout и отдаётся
@@ -301,31 +300,42 @@ useIntersectionObserver(
                       "
                       @click="handleDebtClick(debt)"
                     />
-                    <div v-if="settleDebts.length > 1" class="mt-3 grid grid-cols-2 gap-2">
-                      <UButton
-                        variant="primary"
-                        full-width
-                        data-testid="settle-all-btn"
-                        :disabled="isSettling"
-                        @click="settleAll"
-                      >
-                        {{ settleVerb }} всё
-                      </UButton>
-                      <UButton
-                        variant="secondary"
-                        full-width
-                        data-testid="settle-part-btn"
-                        :disabled="isSettling"
-                        @click="openPart"
-                      >
-                        {{ settleVerb }} часть
-                      </UButton>
-                    </div>
+                    <DebtSettleButtons
+                      v-if="settleDebts.length > 1"
+                      class="mt-3"
+                      :direction="settleDirection"
+                      :person-name="personFilter ?? ''"
+                      :disabled="isSettling"
+                      @all="settleAll"
+                      @part="openPart"
+                    />
                   </div>
 
                   <!-- Empty State: filtered by currency -->
                   <UCard v-else-if="currencyFilter" data-testid="empty-state-filtered" class="py-4">
                     <EmptyState v-bind="currencyFilterEmptyProps" />
+                  </UCard>
+
+                  <!-- Всё с человеком закрыто: фильтр не снимаем, иначе «Отменить» вернуло
+                       бы долги в список, который пользователь уже не видит -->
+                  <UCard v-else-if="personFilter" data-testid="empty-state-person" class="py-4">
+                    <EmptyState
+                      icon="check_circle"
+                      :title="`${personFilter}: открытых долгов нет`"
+                      description="Всё закрыто — история осталась в закрытых"
+                      icon-bg-class="bg-success/10 text-success"
+                      :action="{ label: 'Закрытые долги', onClick: showClosed }"
+                    />
+                    <div class="-mt-6 pb-2 text-center">
+                      <button
+                        type="button"
+                        data-testid="empty-state-person-reset"
+                        class="rounded-lg px-2 py-1 text-body-sm text-text-secondary-light transition-colors hover:text-text-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-secondary-dark dark:hover:text-text-primary-dark"
+                        @click="clearFilter"
+                      >
+                        Все люди
+                      </button>
+                    </div>
                   </UCard>
 
                   <!-- Empty State: no debts at all -->
@@ -407,6 +417,7 @@ useIntersectionObserver(
       :direction="settleDirection"
       :accounts="accounts"
       :account-id="settleAccountId"
+      :draft="settleDraft"
       @confirm="submitPart"
     />
     <OffsetDebtsModal

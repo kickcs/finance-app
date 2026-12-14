@@ -9,10 +9,10 @@ import {
   IsString,
   IsUUID,
   Max,
-  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsSettleWithWork, IsWorkCategoryId, IsWorkNote } from './work-off.validators';
 
 /** Предпросмотр считает план по долгам и сумме: счёт, переплата и дата нужны только исполнению. */
 export class PreviewCloseAllDto {
@@ -34,9 +34,7 @@ export class PreviewCloseAllDto {
   @IsBoolean()
   forgiveRemainder?: boolean;
 
-  /** Отработка: долги гасятся работой, деньги по счетам не двигаются. */
-  @IsOptional()
-  @IsBoolean()
+  @IsSettleWithWork()
   settleWithWork?: boolean;
 }
 
@@ -53,14 +51,9 @@ export class CloseAllDebtsDto extends PreviewCloseAllDto {
   @IsDateString()
   date?: string;
 
-  /** Что отработано — короткая заметка в описание отметок. */
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
+  @IsWorkNote()
   workNote?: string;
 
-  /** Категория работы: с ней отработка попадает в аналитику тратой/доходом. */
-  @IsOptional()
-  @IsString()
+  @IsWorkCategoryId()
   workCategoryId?: string;
 }

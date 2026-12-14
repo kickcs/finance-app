@@ -39,7 +39,7 @@ async function mountModal(
 }
 
 const SHARED_NOTE =
-  'Если долг закрывали вместе с другими — через «Закрыть все» или зачёт, — вернутся и они.';
+  'Если долг закрывали вместе с другими — одним платежом по нескольким долгам или зачётом, — вернутся и они.';
 
 const closedDebt = makeDebt({ is_closed: true, close_transaction_id: 'tx-1', person_name: 'Азиз' });
 

@@ -5,3 +5,4 @@ export {
   type PayDebtResultDto,
 } from './debt-settlement.service';
 export type { CloseAllPreviewDto, CloseAllResultDto } from './close-all';
+export type { WorkOff } from './settlement-plan';

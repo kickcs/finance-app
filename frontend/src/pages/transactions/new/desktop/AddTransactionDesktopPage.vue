@@ -36,6 +36,7 @@ const {
   expenseCategories,
   incomeCategories,
   defaultAccountId,
+  debtPrefill,
   userCurrency,
   formData,
   isValid,
@@ -88,6 +89,7 @@ const {
       :income-categories="incomeCategories"
       :user-currency="userCurrency"
       :default-account-id="defaultAccountId"
+      :debt-prefill="debtPrefill"
       :is-submitting="isSubmitting"
       :is-valid="isValid"
       :error="validationError"

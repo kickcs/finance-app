@@ -2,12 +2,11 @@
 import { computed } from 'vue';
 import { AppHeader } from '@/widgets/header';
 import { UButton, UIcon, NotFoundState, Skeleton } from '@/shared/ui';
-import { DebtProgressMeter } from '@/entities/debt';
+import { DebtProgressMeter, DebtSettleButtons } from '@/entities/debt';
 import { OffsetDebtsModal } from '@/features/offset-debts';
 import { SettleDebtsSheet } from '@/features/pay-debt';
 import { ShareDebtsDrawer } from '@/features/share-debts';
 import { formatMasked } from '@/shared/lib/format/currency';
-import { pastVerb } from '@/shared/lib/format/personName';
 import { vSharedElement } from '@/shared/lib/view-transition';
 import { cn } from '@/shared/lib/utils';
 import { useDebtPersonPage } from './model/useDebtPersonPage';
@@ -54,12 +53,17 @@ const {
   openClosed,
   goBack,
 } = page;
-const { isSettling, isSheetOpen, sheetMode, accountId, settleAll, forgive, openPart, openWork } =
-  settle;
-
-const verb = computed(() =>
-  direction.value === 'given' ? pastVerb(personName.value, 'Вернул') : 'Отдал',
-);
+const {
+  isSettling,
+  isSheetOpen,
+  sheetMode,
+  accountId,
+  draft,
+  settleAll,
+  forgive,
+  openPart,
+  openWork,
+} = settle;
 
 const money = (amount: number, currency: string) =>
   formatMasked(amount, currency, isPrivate.value, { showSymbol: false });
@@ -237,33 +241,21 @@ const counterText = computed(() => {
       >
         {{ direction === 'given' ? 'Дать ещё' : 'Взять ещё' }}
       </UButton>
-      <div v-else class="grid grid-cols-2 gap-2">
-        <UButton
-          variant="primary"
-          size="lg"
-          full-width
-          data-testid="person-note-pay-all"
-          :disabled="isSettling"
-          @click="settleAll"
-        >
-          {{ verb }} всё
-        </UButton>
-        <UButton
-          variant="secondary"
-          size="lg"
-          full-width
-          data-testid="person-note-pay-part"
-          :disabled="isSettling"
-          @click="openPart"
-        >
-          {{ verb }} часть
-        </UButton>
-      </div>
+      <DebtSettleButtons
+        v-else
+        :direction="direction"
+        :person-name="personName"
+        :disabled="isSettling"
+        size="lg"
+        @all="settleAll"
+        @part="openPart"
+      />
     </footer>
 
     <PersonNoteMenuSheet
       v-model="isMenuOpen"
       :direction="direction"
+      :person-name="personName"
       :settled="isSettled"
       :can-share="!!sharePayload && sharePayload.debts.length > 0"
       @forgive="forgive"
@@ -275,7 +267,6 @@ const counterText = computed(() => {
     <PersonNoteHistorySheet
       v-model="isHistoryOpen"
       :debts="[...debts, ...closedDebts]"
-      :direction="direction"
       :accounts="accounts"
       :closed-count="closedDebts.length"
       :closed-total="closedTotal"
@@ -291,6 +282,7 @@ const counterText = computed(() => {
       :direction="direction"
       :accounts="accounts"
       :account-id="accountId"
+      :draft="draft"
       @confirm="settle.submitPart"
     />
 

@@ -3,18 +3,12 @@ import { computed, ref, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UButton } from '@/shared/ui/button';
 import { UTabs } from '@/shared/ui/tabs';
-import {
-  AmountKeypad,
-  KeypadAmountInput,
-  applyKeypadKey,
-  type KeypadKey,
-} from '@/shared/ui/keypad';
+import { AmountKeypad, KeypadAmountInput, useKeypadAmount } from '@/shared/ui/keypad';
 import { AccountSelector, type AccountWithBalances } from '@/entities/account';
 import {
   WorkOffField,
   sortDebtsOldestFirst,
   useDebtCategoryOptions,
-  useDebtPaymentForm,
   type Debt,
 } from '@/entities/debt';
 import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
@@ -24,7 +18,8 @@ import { useIsDesktop } from '@/shared/lib/platform';
 import { useHaptics } from '@/shared/lib/haptics';
 import { buildPaymentHint } from '../model/paymentHint';
 import type { SettleSheetMode } from '../model/useDebtSettleFlow';
-import type { SettlePartSubmit } from '../model/useSettleDebts';
+import type { SettleRequest } from '../model/useSettleDebts';
+import { useSettleForm } from '../model/useSettleForm';
 
 /**
  * «Вернул часть» и «Отработал»: сумма со своей клавиатуры и одна строка о том, куда она
@@ -41,11 +36,13 @@ const props = defineProps<{
   accounts: AccountWithBalances[];
   /** Счёт по умолчанию — его выбирает поток, шторка только даёт сменить. */
   accountId: string | null;
+  /** Черновик неудавшейся записи по этим же долгам — шторка открывается с ним. */
+  draft?: SettleRequest | null;
 }>();
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
-  confirm: [payload: { debts: Debt[] } & SettlePartSubmit];
+  confirm: [payload: SettleRequest];
 }>();
 
 const isDesktop = useIsDesktop();
@@ -58,25 +55,20 @@ const currency = ref(DEFAULT_CURRENCY);
 const currencyTabs = computed(() => currencies.value.map((c) => ({ id: c, label: c })));
 
 /** Разные валюты одной суммой не гасятся — работаем с долгами выбранной. */
-const scoped = computed(() =>
+const currencyDebts = computed(() =>
   props.debts.filter((d) => (d.currency || DEFAULT_CURRENCY) === currency.value),
 );
-const total = computed(() => scoped.value.reduce((sum, d) => sum + d.remaining_amount, 0));
+const total = computed(() => currencyDebts.value.reduce((sum, d) => sum + d.remaining_amount, 0));
 
 const { excessCategories, workCategories } = useDebtCategoryOptions(() => props.direction);
-const {
-  paymentAmount,
-  settleWithWork,
-  workNote,
-  workCategoryId,
-  excessCategoryId,
-  isOverpayment,
-  reset,
-} = useDebtPaymentForm({
-  remainingAmount: total,
-  debtType: () => props.direction,
-  excessCategories,
-});
+const isWork = computed(() => props.mode === 'work');
+const { paymentAmount, workNote, workCategoryId, excessCategoryId, isOverpayment, fill } =
+  useSettleForm({
+    total,
+    direction: () => props.direction,
+    excessCategories,
+    byWork: isWork,
+  });
 
 const selectedAccountId = ref<string | null>(null);
 const isPickingAccount = ref(false);
@@ -85,10 +77,10 @@ watch(
   () => props.modelValue,
   (open) => {
     if (!open) return;
-    currency.value = currencies.value[0] ?? DEFAULT_CURRENCY;
-    reset(0);
-    settleWithWork.value = props.mode === 'work';
-    selectedAccountId.value = props.accountId;
+    const draft = props.draft;
+    currency.value = draft?.debts[0]?.currency || currencies.value[0] || DEFAULT_CURRENCY;
+    fill(draft);
+    selectedAccountId.value = draft?.account_id ?? props.accountId;
     isPickingAccount.value = false;
   },
   { immediate: true },
@@ -102,9 +94,12 @@ watch(
   },
 );
 
-watch(currency, () => (paymentAmount.value = 0));
+// Сумма одной валюты в другой ничего не значит — при смене валюты начинаем с нуля.
+function selectCurrency(next: string) {
+  currency.value = next;
+  paymentAmount.value = 0;
+}
 
-const isWork = computed(() => props.mode === 'work');
 const currencySymbol = computed(() => getCurrencySymbol(currency.value));
 const accountName = computed(
   () => props.accounts.find((a) => a.id === selectedAccountId.value)?.name ?? null,
@@ -120,7 +115,7 @@ const question = computed(() => {
 
 const hint = computed(() =>
   buildPaymentHint({
-    debts: scoped.value,
+    debts: currencyDebts.value,
     amount: paymentAmount.value,
     direction: props.direction,
     byWork: isWork.value,
@@ -131,7 +126,8 @@ const closesEverything = computed(() => paymentAmount.value >= total.value && to
 
 const submitLabel = computed(() => {
   if (paymentAmount.value <= 0) return 'Записать';
-  if (closesEverything.value) return scoped.value.length > 1 ? 'Закрыть долги' : 'Закрыть долг';
+  if (closesEverything.value)
+    return currencyDebts.value.length > 1 ? 'Закрыть долги' : 'Закрыть долг';
   const amount = formatCurrency(paymentAmount.value, currency.value, { showSymbol: false });
   return `${isWork.value ? 'Засчитать' : 'Записать'} ${amount}`;
 });
@@ -143,9 +139,7 @@ const canSubmit = computed(
     (!isOverpayment.value || isWork.value || !!excessCategoryId.value),
 );
 
-function onKey(key: KeypadKey) {
-  paymentAmount.value = applyKeypadKey(paymentAmount.value, key);
-}
+const { draft: keypadDraft, fractionDigits, press } = useKeypadAmount(paymentAmount, currency);
 
 function pickAccount(id: string) {
   trigger('selection');
@@ -155,15 +149,19 @@ function pickAccount(id: string) {
 
 function submit() {
   if (!canSubmit.value || !selectedAccountId.value) return;
-  emit('confirm', {
-    debts: scoped.value,
-    amount: paymentAmount.value,
-    accountId: selectedAccountId.value,
-    excessCategoryId: isOverpayment.value && !isWork.value ? excessCategoryId.value : undefined,
-    settleWithWork: isWork.value,
-    workNote: isWork.value ? workNote.value.trim() || undefined : undefined,
-    workCategoryId: isWork.value ? (workCategoryId.value ?? undefined) : undefined,
-  });
+  const request: SettleRequest = {
+    debts: currencyDebts.value,
+    payment_amount: paymentAmount.value,
+    account_id: selectedAccountId.value,
+  };
+  if (isWork.value) {
+    request.settle_with_work = true;
+    request.work_note = workNote.value.trim() || undefined;
+    request.work_category_id = workCategoryId.value ?? undefined;
+  } else if (isOverpayment.value) {
+    request.excess_category_id = excessCategoryId.value;
+  }
+  emit('confirm', request);
 }
 </script>
 
@@ -176,7 +174,13 @@ function submit() {
   >
     <div data-testid="settle-sheet" class="flex flex-col gap-2.5">
       <div v-if="currencies.length > 1" class="flex justify-center">
-        <UTabs v-model="currency" :items="currencyTabs" size="sm" data-testid="settle-currency" />
+        <UTabs
+          :model-value="currency"
+          :items="currencyTabs"
+          size="sm"
+          data-testid="settle-currency"
+          @update:model-value="selectCurrency"
+        />
       </div>
 
       <KeypadAmountInput
@@ -185,6 +189,7 @@ function submit() {
         :currency-symbol="currencySymbol"
         :autofocus="modelValue"
         :keypad="!isDesktop"
+        :draft="keypadDraft"
         label="Сумма"
       />
 
@@ -229,7 +234,7 @@ function submit() {
         Сначала заведите счёт
       </p>
 
-      <AmountKeypad v-if="!isDesktop" class="mt-1" @press="onKey" />
+      <AmountKeypad v-if="!isDesktop" class="mt-1" :decimal="fractionDigits > 0" @press="press" />
 
       <UButton
         variant="primary"
