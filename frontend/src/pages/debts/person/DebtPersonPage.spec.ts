@@ -314,12 +314,12 @@ describe('DebtPersonPage', () => {
     expect(rows.join(' ')).not.toContain('Алексей');
   });
 
-  it('неудачная запись части возвращает шторку с набранной суммой, повтор — только по нажатию', async () => {
+  it('отказ сервера на запись части возвращает шторку с набранной суммой, повтор — только по нажатию', async () => {
     let calls = 0;
     server.use(
       http.post('*/api/debts/close-all', () => {
         calls += 1;
-        return HttpResponse.json({ message: 'boom' }, { status: 500 });
+        return HttpResponse.json({ message: 'Счёт не найден' }, { status: 400 });
       }),
     );
     await render();

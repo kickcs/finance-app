@@ -28,10 +28,14 @@ export interface SettlePartSubmit
 }
 
 /**
- * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано; без
- * ответа (обрыв сети) запись могла пройти.
+ * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано.
  */
 export type SettleOutcome = { ok: true; result: CloseAllResult } | { ok: false; rejected: boolean };
+
+/** Отказ — только 4xx: после 5xx и обрыва сети запись могла пройти, повтор задвоит платёж. */
+export function wasRejected(e: unknown): boolean {
+  return e instanceof HttpError && e.status >= 400 && e.status < 500;
+}
 
 /** Набранное в шторке вместе с долгами, которые оно гасит. */
 export type SettleRequest = { debts: Debt[] } & SettlePartSubmit;
@@ -95,8 +99,7 @@ export function useSettleDebts(userId: () => string | null) {
         description: getServerErrorMessage(e),
         variant: 'error',
       });
-      // 502–504 отдаёт прокси, не дождавшись сервера, — это тоже «без ответа».
-      return { ok: false, rejected: e instanceof HttpError && e.status < 502 };
+      return { ok: false, rejected: wasRejected(e) };
     } finally {
       isSettling.value = false;
     }
