@@ -10,7 +10,12 @@ import { getPrefetchTargets } from './prefetchTargets';
 import { ROUTE_NAMES } from './routeNames';
 import { installPageTransitions, requestBackTransition } from './viewTransition';
 
-export { transitionName, isPageTransitioning, type PageTransition } from './viewTransition';
+export {
+  transitionName,
+  isPageTransitioning,
+  finishCssSlide,
+  type PageTransition,
+} from './viewTransition';
 
 declare module 'vue-router' {
   interface RouteMeta {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type Ref } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
+import { finishCssSlide, transitionName } from '@/app/router';
 import BackgroundRouteView from './BackgroundRouteView.vue';
 
 const props = defineProps<{
@@ -13,6 +14,9 @@ const props = defineProps<{
 }>();
 
 const isDemo = inject<Ref<boolean>>('isDemo', ref(false));
+
+/** Слайды играет `<Transition>`; морф и кроссфейд — View Transitions, страница меняется мгновенно. */
+const isCssSlide = computed(() => transitionName.value.startsWith('slide'));
 
 const route = useRoute();
 const router = useRouter();
@@ -92,9 +96,11 @@ const backgroundLocation = computed<RouteLocationNormalizedLoaded>(() => {
         >
           <!-- `vt-page` — область страницы для View Transition (router/viewTransition.ts):
                навигация вокруг неё в снимок страницы не попадает и стоит на месте. -->
-          <div :key="backgroundLocation.path" class="vt-page w-full h-full flex flex-col">
-            <component :is="BackgroundComponent" />
-          </div>
+          <Transition :name="transitionName" :css="isCssSlide" @after-enter="finishCssSlide">
+            <div :key="backgroundLocation.path" class="vt-page w-full h-full flex flex-col">
+              <component :is="BackgroundComponent" />
+            </div>
+          </Transition>
         </BackgroundRouteView>
 
         <!-- Оверлейная страница поверх фона — только на десктопе и только на

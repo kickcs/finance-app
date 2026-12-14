@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { defineComponent, h, onMounted, onUnmounted, ref } from 'vue';
+import { defineComponent, h, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders, createTestRouter, mockUser } from '@/test/test-utils';
@@ -100,6 +100,43 @@ describe('оболочки приложения', () => {
     Reflect.deleteProperty(document, 'startViewTransition');
 
     expect(transitionName.value).toBe('fade');
+  });
+
+  it('слайд играет CSS-переход: уходящая страница остаётся на экране со своим маршрутом', async () => {
+    setIsDesktopForTests(false);
+    const { default: MobileLayout } = await import('./MobileLayout.vue');
+    const { transitionName } = await import('@/app/router');
+    const DebtStub = defineComponent({
+      setup() {
+        const pageRoute = useRoute();
+        return () =>
+          h('div', { 'data-testid': 'debt' }, `долг ${pageRoute.params.id ?? 'не найден'}`);
+      },
+    });
+    const router = createTestRouter([
+      { path: '/', component: Stub },
+      { path: '/debts/:id', component: DebtStub },
+    ]);
+    await router.push('/debts/42');
+    const wrapper = renderWithProviders(MobileLayout, {
+      router,
+      provideAuth: { user: mockUser },
+      global: { stubs: { transition: false } },
+    });
+    await flushPromises();
+
+    transitionName.value = 'slide-back';
+    try {
+      await router.push('/');
+      await nextTick();
+      await nextTick();
+      const pages = wrapper.findAll('.vt-page');
+      expect(pages.map((page) => page.classes('slide-back-leave-active'))).toEqual([true, false]);
+      // Vue гасит эффекты уходящей страницы сразу, DOM живёт до конца слайда — новый id она не видит.
+      expect(pages[0].text()).toBe('долг 42');
+    } finally {
+      transitionName.value = 'none';
+    }
   });
 
   it('на маршруте-оверлее десктопная оболочка держит фоновую страницу под модалкой', async () => {

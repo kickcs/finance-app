@@ -13,6 +13,7 @@ import {
 } from '@/shared/lib/view-transition';
 import { setIsDesktopForTests } from '@/shared/lib/platform/useIsDesktop';
 import {
+  finishCssSlide,
   installPageTransitions,
   isPageTransitioning,
   requestBackTransition,
@@ -145,6 +146,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await finishTransitions();
+  finishCssSlide();
   mountedElements.splice(0).forEach(unmountShared);
   takeArmedSharedElement();
   Reflect.deleteProperty(document, 'startViewTransition');
@@ -152,11 +154,52 @@ afterEach(async () => {
 });
 
 describe('переходы между страницами', () => {
-  it('без View Transitions страница меняется мгновенно', async () => {
+  it('слайд внутри оболочки играет CSS-переход AppShell, флаг снимает конец въезда', async () => {
+    supportViewTransitions();
     const router = makeRouter();
     await router.push('/list');
     await router.push('/detail/1');
+    await flushPromises();
 
+    expect(startViewTransition).not.toHaveBeenCalled();
+    expect(transitionName.value).toBe('slide-forward');
+    expect(pageTransitionAttr()).toBeUndefined();
+    expect(isPageTransitioning.value).toBe(true);
+
+    finishCssSlide();
+    expect(isPageTransitioning.value).toBe(false);
+  });
+
+  it('конец въезда прошлой страницы не снимает флаг навигации, что ещё грузится', async () => {
+    const router = makeRouter();
+    await router.push('/list');
+    await router.push('/detail/1');
+    let release!: () => void;
+    router.beforeEach((to) =>
+      to.path === '/detail/2' ? new Promise<void>((resolve) => (release = resolve)) : undefined,
+    );
+
+    const navigation = router.push('/detail/2');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    finishCssSlide();
+    expect(isPageTransitioning.value).toBe(true);
+
+    release();
+    await navigation;
+    finishCssSlide();
+    expect(isPageTransitioning.value).toBe(false);
+  });
+
+  it('без View Transitions слайд в оболочке остаётся, а вне её и морф — нет', async () => {
+    const router = makeRouter();
+    await router.push('/list');
+    mountShared({ id: 'debt-1', part: 'card' });
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+    expect(transitionName.value).toBe('slide-forward');
+    finishCssSlide();
+
+    await router.push('/welcome');
     expect(transitionName.value).toBe('none');
     expect(isPageTransitioning.value).toBe(false);
     expect(pageTransitionAttr()).toBeUndefined();
@@ -182,23 +225,23 @@ describe('переходы между страницами', () => {
     expect(isPageTransitioning.value).toBe(false);
   });
 
-  it('вперёд: навигация ждёт снимка старой страницы, атрибут вида живёт до конца анимации', async () => {
+  it('вне оболочки: навигация ждёт снимка старой страницы, атрибут вида живёт до конца анимации', async () => {
     supportViewTransitions();
     const router = makeRouter();
-    await router.push('/list');
+    await router.push('/welcome');
 
     autoCapture = false;
-    const navigation = router.push('/detail/1');
+    const navigation = router.push('/list');
     await vi.waitFor(() => expect(startViewTransition).toHaveBeenCalledOnce());
     // Старая страница ещё на месте, пока браузер её не снял.
-    expect(router.currentRoute.value.path).toBe('/list');
+    expect(router.currentRoute.value.path).toBe('/welcome');
     expect(pageTransitionAttr()).toBe('slide-forward');
-    expect(document.documentElement.dataset.pageScope).toBe('shell');
+    expect(document.documentElement.dataset.pageScope).toBe('document');
 
     transitions[0].capture();
     await navigation;
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/detail/1');
+    expect(router.currentRoute.value.path).toBe('/list');
     expect(transitionName.value).toBe('slide-forward');
     expect(isPageTransitioning.value).toBe(true);
 
@@ -207,15 +250,6 @@ describe('переходы между страницами', () => {
     expect(pageTransitionAttr()).toBeUndefined();
     expect(document.documentElement.dataset.pageScope).toBeUndefined();
     expect(isPageTransitioning.value).toBe(false);
-  });
-
-  it('страница вне оболочки уезжает вместе со всем экраном', async () => {
-    supportViewTransitions();
-    const router = makeRouter();
-    await router.push('/welcome');
-    await router.push('/list');
-
-    expect(document.documentElement.dataset.pageScope).toBe('document');
   });
 
   it('вкладки нижней навигации меняются коротким сдвигом по направлению', async () => {
@@ -230,15 +264,15 @@ describe('переходы между страницами', () => {
   it('сорванная навигация пропускает переход и снимает флаг', async () => {
     supportViewTransitions();
     const router = makeRouter();
-    await router.push('/list');
-    router.beforeResolve((to) => to.path !== '/detail/1');
+    await router.push('/welcome');
+    router.beforeResolve((to) => to.path !== '/list');
 
-    await router.push('/detail/1');
+    await router.push('/list');
     await flushPromises();
 
     expect(startViewTransition).toHaveBeenCalledOnce();
     expect(transitions[0].skipTransition).toHaveBeenCalled();
-    expect(router.currentRoute.value.path).toBe('/list');
+    expect(router.currentRoute.value.path).toBe('/welcome');
     expect(isPageTransitioning.value).toBe(false);
     expect(pageTransitionAttr()).toBeUndefined();
   });
@@ -246,10 +280,10 @@ describe('переходы между страницами', () => {
   it('новая навигация до снимка отменяет прежнюю вместе с её переходом', async () => {
     supportViewTransitions();
     const router = makeRouter();
-    await router.push('/list');
+    await router.push('/welcome');
 
     autoCapture = false;
-    const first = router.push('/detail/1');
+    const first = router.push('/list');
     await vi.waitFor(() => expect(startViewTransition).toHaveBeenCalledOnce());
     const second = router.push('/detail/2');
     await vi.waitFor(() => expect(startViewTransition).toHaveBeenCalledTimes(2));
@@ -265,11 +299,11 @@ describe('переходы между страницами', () => {
   it('смена одного query не обрывает идущую анимацию страницы', async () => {
     supportViewTransitions();
     const router = makeRouter();
+    await router.push('/welcome');
     await router.push('/list');
-    await router.push('/detail/1');
     await flushPromises();
 
-    await router.replace('/detail/1?tab=history');
+    await router.replace('/list?tab=history');
     await flushPromises();
 
     expect(transitions[0].skipTransition).not.toHaveBeenCalled();

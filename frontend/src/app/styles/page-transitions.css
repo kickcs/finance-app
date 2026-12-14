@@ -1,0 +1,118 @@
+/* Слайды страниц внутри оболочки — `<Transition>` в AppShell (движок — app/router/viewTransition.ts).
+   Только transform и opacity, чтобы слайд не ждал главный поток. */
+
+.slide-forward-enter-active,
+.slide-forward-leave-active,
+.slide-back-enter-active,
+.slide-back-leave-active,
+.slide-tab-forward-enter-active,
+.slide-tab-forward-leave-active,
+.slide-tab-backward-enter-active,
+.slide-tab-backward-leave-active {
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* ---- Вперёд: новая въезжает справа поверх, старая отступает на 15% и гаснет ---- */
+
+.slide-forward-enter-active {
+  transition: transform 0.26s var(--vt-ease);
+  z-index: 10;
+}
+
+.slide-forward-leave-active {
+  transition:
+    transform 0.26s var(--vt-ease),
+    opacity 0.2s var(--vt-ease);
+  z-index: 5;
+}
+
+.slide-forward-enter-from {
+  transform: translateX(100%);
+}
+
+.slide-forward-leave-to {
+  transform: translateX(-15%);
+  opacity: 0;
+}
+
+/* ---- Назад: зеркально, уходящая страница сверху ---- */
+
+.slide-back-enter-active {
+  transition:
+    transform 0.26s var(--vt-ease),
+    opacity 0.26s var(--vt-ease);
+  z-index: 5;
+}
+
+.slide-back-leave-active {
+  transition: transform 0.26s var(--vt-ease);
+  z-index: 10;
+}
+
+.slide-back-enter-from {
+  transform: translateX(-25%);
+  opacity: 0.6;
+}
+
+.slide-back-leave-to {
+  transform: translateX(100%);
+}
+
+/* ---- Вкладки нижней навигации: короткий сдвиг на 40px с проявлением ---- */
+
+.slide-tab-forward-enter-active,
+.slide-tab-backward-enter-active {
+  transition:
+    transform 0.35s var(--vt-ease) 0.05s,
+    opacity 0.35s var(--vt-ease) 0.05s;
+}
+
+.slide-tab-forward-leave-active,
+.slide-tab-backward-leave-active {
+  transition:
+    transform 0.25s var(--vt-ease),
+    opacity 0.2s var(--vt-ease);
+}
+
+.slide-tab-forward-enter-from {
+  transform: translateX(40px);
+  opacity: 0;
+}
+
+.slide-tab-forward-leave-to {
+  transform: translateX(-40px) scale(0.98);
+  opacity: 0;
+}
+
+.slide-tab-backward-enter-from {
+  transform: translateX(-40px);
+  opacity: 0;
+}
+
+.slide-tab-backward-leave-to {
+  transform: translateX(40px) scale(0.98);
+  opacity: 0;
+}
+
+/* ---- Стеклянная навигация уезжает вниз на полноэкранный сценарий ---- */
+
+.nav-slide-enter-active,
+.nav-slide-leave-active {
+  transition: transform 0.26s var(--vt-ease);
+}
+
+/* Висит на 1rem выше края — уводим с запасом под тень. */
+.nav-slide-enter-from,
+.nav-slide-leave-to {
+  transform: translateY(calc(100% + 2rem));
+}
+
+/* Искажение стекла перерисовывается в каждом кадре движения — на время слайда оно не нужно. */
+.nav-slide-enter-active .glass__warp,
+.nav-slide-leave-active .glass__warp {
+  filter: none !important;
+}
