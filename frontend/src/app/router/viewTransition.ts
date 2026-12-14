@@ -21,8 +21,10 @@ import {
   waitForSharedTarget,
 } from '@/shared/lib/view-transition';
 
-// Переходы страниц на View Transitions: старт в `beforeResolve` (чанк уже загружен), снимок новой
-// страницы — из `afterEach`, когда Vue её дорисовал. Анимации — в app/styles/view-transitions.css.
+// Слайды внутри оболочки — CSS-переходы AppShell (app/styles/page-transitions.css): на iPhone
+// они плавнее View Transitions. Морф общего элемента, десктопный кроссфейд и переходы вне
+// оболочки — View Transitions: старт в `beforeResolve` (чанк уже загружен), снимок новой
+// страницы — из `afterEach`.
 
 export type PageTransition =
   | 'slide-forward'
@@ -33,7 +35,7 @@ export type PageTransition =
   | 'shared'
   | 'none';
 
-/** Переход текущей навигации; `none` — мгновенная смена, в том числе там, где View Transitions нет. */
+/** Переход текущей навигации; `none` — мгновенная смена. */
 export const transitionName = ref<PageTransition>('none');
 
 /**
@@ -87,11 +89,12 @@ export function requestBackTransition(): void {
 
 let reducedMotion: ReturnType<typeof usePreferredReducedMotion> | null = null;
 
-function canAnimate(): boolean {
-  if (typeof document.startViewTransition !== 'function') return false;
+function prefersMotion(): boolean {
   reducedMotion ??= usePreferredReducedMotion();
   return reducedMotion.value !== 'reduce';
 }
+
+const hasViewTransitions = () => typeof document.startViewTransition === 'function';
 
 /** Смена одного query или hash — та же страница: ни своего перехода, ни обрыва идущего. */
 const isSamePage = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
@@ -99,6 +102,9 @@ const isSamePage = (to: RouteLocationNormalized, from: RouteLocationNormalized) 
 
 /** Страница внутри AppShell: у неё своя область `.vt-page`, навигация вокруг остаётся на месте. */
 const isShellRoute = (route: RouteLocationNormalized) => route.matched.length > 1;
+
+const isShellPair = (to: RouteLocationNormalized, from: RouteLocationNormalized) =>
+  isShellRoute(to) && isShellRoute(from);
 
 function pickTransition(
   to: RouteLocationNormalized,
@@ -112,14 +118,16 @@ function pickTransition(
   popStatePending = false;
   popStateAt = 0;
 
-  if (!from.matched.length || !canAnimate()) return 'none';
+  if (!from.matched.length || !prefersMotion()) return 'none';
 
   if (useIsDesktop().value) {
     // Модалка-маршрут (UOverlay) анимируется сама.
-    if (to.meta.desktopOverlay || from.meta.desktopOverlay) return 'none';
+    if (to.meta.desktopOverlay || from.meta.desktopOverlay || !hasViewTransitions()) return 'none';
     return systemBack && !inAppBack ? 'none' : 'fade';
   }
 
+  // Вне оболочки слайд двигает весь экран — это умеют только View Transitions.
+  if (!isShellPair(to, from) && !hasViewTransitions()) return 'none';
   if (inAppBack) return 'slide-back';
   if (systemBack) return 'none';
 
@@ -143,7 +151,7 @@ function pickSharedElement(
   lastShared = null;
   // Слайды бывают только на телефоне: на десктопе взведённый id просто сгорает.
   const kind = transitionName.value;
-  if (!kind.startsWith('slide')) return null;
+  if (!kind.startsWith('slide') || !hasViewTransitions()) return null;
 
   if (armed && hasSharedElement(armed)) {
     lastShared = { id: armed, fromFullPath: from.fullPath, toFullPath: to.fullPath };
@@ -169,6 +177,16 @@ interface RunningTransition {
 }
 
 let running: RunningTransition | null = null;
+
+/** Навигация, чей слайд играет AppShell на CSS: флаг перехода снимает конец въезда, а не `finished`. */
+let cssSlideTo: RouteLocationNormalized | null = null;
+
+/** Конец въезда страницы в AppShell. Въезд прошлой навигации флаг новой не трогает. */
+export function finishCssSlide(): void {
+  if (!cssSlideTo) return;
+  cssSlideTo = null;
+  finishPageTransition();
+}
 
 function settle(entry: RunningTransition) {
   if (running === entry) running = null;
@@ -229,6 +247,7 @@ export function installPageTransitions(router: Router): void {
 
     // Новая навигация обрывает недоигранный переход: его снимки застыли бы поверх новой страницы.
     if (running) stop(running);
+    cssSlideTo = null;
     transitionName.value = kind;
     if (kind === 'none') finishPageTransition();
     else beginPageTransition();
@@ -242,6 +261,10 @@ export function installPageTransitions(router: Router): void {
     const sharedId = pickSharedElement(to, from, armed);
     const kind = transitionName.value;
     if (kind === 'none') return;
+    if (!sharedId && kind.startsWith('slide') && isShellPair(to, from)) {
+      cssSlideTo = to;
+      return;
+    }
     await startPageTransition(to, from, sharedId ? 'shared' : kind, sharedId);
   });
 
@@ -254,6 +277,8 @@ export function installPageTransitions(router: Router): void {
     const entry = running?.to === to ? running : null;
 
     if (failure) {
+      // Сорванная навигация страницу не меняет — конца въезда не будет. Дубль и вытесненная — чужие.
+      if (cssSlideTo === to) cssSlideTo = null;
       if (entry) stop(entry);
       else if (isNavigationFailure(failure, NavigationFailureType.aborted)) finishPageTransition();
       return;

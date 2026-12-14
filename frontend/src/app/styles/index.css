@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './view-transitions.css';
+@import './page-transitions.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
