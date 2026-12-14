@@ -111,12 +111,12 @@ function handlePortfolioClick() {
         <div class="px-5 pt-6 pb-[calc(7rem+var(--safe-area-inset-bottom))] space-y-6">
           <!-- Total Balance Card -->
           <UCard class="p-5 overflow-hidden relative" variant="bordered">
-            <!-- Background decoration -->
+            <!-- Background decoration: градиент вместо blur() — фильтр WebKit пересчитывает в каждом снимке перехода -->
             <div
-              class="absolute -right-6 -top-6 w-32 h-32 bg-primary/5 rounded-full blur-2xl pointer-events-none"
+              class="absolute -right-16 -top-16 size-52 bg-radial-[closest-side] from-primary/5 to-transparent pointer-events-none"
             />
             <div
-              class="absolute -left-6 -bottom-6 w-24 h-24 bg-primary/5 rounded-full blur-xl pointer-events-none"
+              class="absolute -left-12 -bottom-12 size-36 bg-radial-[closest-side] from-primary/5 to-transparent pointer-events-none"
             />
 
             <div class="relative flex items-center justify-between gap-4">
