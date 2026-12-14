@@ -7,8 +7,9 @@ import { useDebtDetailContext } from '../model/useDebtDetail';
  * Тело экрана долга без обрамления: отступы и шапку каждый хост ставит свои,
  * а содержимое у страницы и десктопной панели одно и то же.
  */
-const { debt, isLoading, transactions, transactionsLoading, accounts, openPayment } =
+const { debt, isLoading, transactions, transactionsLoading, accounts, settle } =
   useDebtDetailContext();
+const { isSettling, settleAll, openPart } = settle;
 </script>
 
 <template>
@@ -24,6 +25,8 @@ const { debt, isLoading, transactions, transactionsLoading, accounts, openPaymen
     :transactions="transactions"
     :accounts="accounts"
     :transactions-loading="transactionsLoading"
-    @payment="openPayment"
+    :is-settling="isSettling"
+    @pay-all="settleAll"
+    @pay-part="openPart"
   />
 </template>

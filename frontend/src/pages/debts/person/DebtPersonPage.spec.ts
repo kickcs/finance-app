@@ -1,0 +1,263 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
+import { QueryClient } from '@tanstack/vue-query';
+import { http, HttpResponse, delay } from 'msw';
+import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import { server } from '@/test/mocks/server';
+import { makeDebt } from '@/test/fixtures/debt';
+import {
+  buildPaginatedDebtsResponse,
+  closeAllResultResponse,
+  settleMockDebts,
+  type CloseAllBody,
+  type MockDebtResponse,
+} from '@/test/mocks/handlers/debts';
+import { debtQueryKeys, type Debt } from '@/entities/debt';
+import { setIsDesktopForTests } from '@/shared/lib/platform';
+import { hasSharedElement } from '@/shared/lib/view-transition';
+import DebtPersonPage from './DebtPersonPage.vue';
+
+const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
+vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useToast: () => ({ toast: toastSpy }),
+}));
+
+/** Шторки не открываются в этих тестах — заглушка держит их пустыми. */
+const OverlayStub = {
+  name: 'UOverlay',
+  props: ['modelValue', 'title', 'desktop', 'maxHeight', 'fill'],
+  template: '<div v-if="modelValue"><slot /><slot name="footer" /></div>',
+};
+
+const tickets = makeDebt({
+  id: 'a',
+  person_name: 'Алексей',
+  description: 'На билеты',
+  total_amount: 1_000_000,
+  remaining_amount: 1_000_000,
+  account_id: 'acc-1',
+  created_at: '2026-01-01T00:00:00.000Z',
+});
+const laptop = makeDebt({
+  id: 'b',
+  person_name: 'Алексей',
+  description: 'Ноутбук',
+  total_amount: 2_400_000,
+  remaining_amount: 1_900_000,
+  account_id: 'acc-1',
+  created_at: '2026-02-01T00:00:00.000Z',
+});
+const counter = makeDebt({
+  id: 'c',
+  person_name: 'Алексей',
+  debt_type: 'taken',
+  total_amount: 200_000,
+  remaining_amount: 200_000,
+  created_at: '2026-03-01T00:00:00.000Z',
+});
+
+/** Ответ бэкенда для того же долга: фоновые перезапросы должны вернуть то же самое. */
+function toResponse(d: Debt): MockDebtResponse {
+  return {
+    id: d.id,
+    userId: d.user_id,
+    name: d.name,
+    totalAmount: d.total_amount,
+    remainingAmount: d.remaining_amount,
+    monthlyPayment: null,
+    nextPaymentDate: d.next_payment_date,
+    createdAt: d.created_at,
+    debtType: d.debt_type,
+    personName: d.person_name ?? '',
+    accountId: d.account_id ?? '',
+    transactionId: d.transaction_id,
+    closeTransactionId: null,
+    isClosed: d.is_closed,
+    currency: d.currency,
+    sourceTransactionId: null,
+    description: d.description,
+    closedAt: null,
+    forgivenAmount: d.forgiven_amount ?? 0,
+    isPrivate: d.is_private,
+    feeAmount: 0,
+  };
+}
+
+const routes = [
+  { path: '/debts', name: 'debts-list', component: { template: '<div />' } },
+  { path: '/debts/person/:person', name: 'debt-person', component: DebtPersonPage },
+  { path: '/debts/:id', name: 'debt-detail', component: { template: '<div />' } },
+  { path: '/transactions/new', name: 'new-transaction', component: { template: '<div />' } },
+];
+
+let wrapper: ReturnType<typeof renderWithProviders> | null = null;
+
+async function render({ cached = [tickets, laptop, counter] as Debt[] | null } = {}) {
+  // Кэш живёт, пока тест не кончится: иначе gcTime 0 снёс бы его до монтирования.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
+  });
+  if (cached) queryClient.setQueryData(debtQueryKeys.list(mockUser.id, 'active'), cached);
+
+  const router = createTestRouter(routes);
+  await router.push({
+    name: 'debt-person',
+    params: { person: 'Алексей' },
+    query: { direction: 'given' },
+  });
+  wrapper = renderWithProviders(DebtPersonPage, {
+    router,
+    queryClient,
+    provideAuth: { user: mockUser },
+    attachTo: document.body,
+    global: {
+      stubs: {
+        UOverlay: OverlayStub,
+        AppHeader: { template: '<div><slot name="actions" /></div>' },
+      },
+    },
+  });
+  return { wrapper, router };
+}
+
+const text = (testId: string) =>
+  wrapper!.get(`[data-testid="${testId}"]`).text().replace(/\s+/g, ' ').trim();
+
+beforeEach(() => {
+  toastSpy.mockClear();
+  setIsDesktopForTests(false);
+  server.use(
+    http.get('*/api/debts', () => HttpResponse.json([tickets, laptop, counter].map(toResponse))),
+    http.get('*/api/debts/paginated', () => HttpResponse.json(buildPaginatedDebtsResponse([]))),
+  );
+});
+
+afterEach(async () => {
+  wrapper?.unmount();
+  wrapper = null;
+  setIsDesktopForTests(null);
+  await flushPromises();
+});
+
+describe('DebtPersonPage', () => {
+  it('первый заход рисуется из кэша главной, без заглушки, и цель морфа уже на месте', async () => {
+    await render();
+
+    expect(wrapper!.find('[data-testid="person-note-loading"]').exists()).toBe(false);
+    expect(text('person-note-headline')).toBe('Алексей должен вам');
+    expect(text('person-note-amount')).toBe('2 900 000 UZS');
+    // Тот же id, что у суммы на кольце главной (`person-${personName}_${debtType}`)
+    expect(hasSharedElement('person-Алексей_given')).toBe(true);
+  });
+
+  it('без кэша — короткая заглушка, а не «не найден»', async () => {
+    server.use(
+      http.get('*/api/debts', async () => {
+        await delay(50);
+        return HttpResponse.json([tickets, laptop].map(toResponse));
+      }),
+    );
+    await render({ cached: null });
+    expect(wrapper!.find('[data-testid="person-note-loading"]').exists()).toBe(true);
+    expect(wrapper!.find('[data-testid="not-found"]').exists()).toBe(false);
+
+    await delay(80);
+    await flushPromises();
+    expect(text('person-note-amount')).toBe('2 900 000 UZS');
+  });
+
+  it('человек без долгов — «не найден»', async () => {
+    server.use(http.get('*/api/debts', () => HttpResponse.json([])));
+    await render({ cached: [] });
+    await flushPromises();
+    expect(wrapper!.find('[data-testid="not-found"]').exists()).toBe(true);
+  });
+
+  it('долги — старые первыми, у частично погашенного «из …»; полоса «Вернул X из Y»', async () => {
+    await render();
+    const rows = wrapper!.findAll('[data-testid^="person-debt-"]');
+    expect(rows.map((r) => r.attributes('data-testid'))).toEqual([
+      'person-debt-a',
+      'person-debt-b',
+    ]);
+    expect(rows[1].text().replace(/\s+/g, ' ')).toContain('из 2 400 000');
+    expect(rows[0].text()).not.toContain('из ');
+    expect(text('debt-meter')).toContain('Вернул 500 000 из 3 400 000');
+  });
+
+  it('встречный долг — строкой с «Зачесть»', async () => {
+    await render();
+    expect(text('person-note-counter')).toContain('Вы тоже должны ему 200 000');
+    expect(wrapper!.find('[data-testid="person-note-offset"]').exists()).toBe(true);
+  });
+
+  it('«Вернул всё» сразу закрывает все долги стороны, «Отменить» в тосте снимает расчёт', async () => {
+    let closeBody: CloseAllBody | null = null;
+    let reversed: string | null = null;
+    server.use(
+      http.post('*/api/debts/close-all', async ({ request }) => {
+        closeBody = (await request.json()) as CloseAllBody;
+        return HttpResponse.json(
+          closeAllResultResponse({
+            settlementId: 'settle-42',
+            debts: settleMockDebts([tickets, laptop].map(toResponse), closeBody),
+          }),
+        );
+      }),
+      http.post('*/api/debts/settlements/:id/reverse', ({ params }) => {
+        reversed = params.id as string;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await render();
+    await flushPromises();
+
+    expect(text('person-note-pay-all')).toBe('Вернул всё');
+    await wrapper!.get('[data-testid="person-note-pay-all"]').trigger('click');
+    await flushPromises();
+
+    expect(closeBody).toMatchObject({ debtIds: ['a', 'b'], accountId: 'acc-1' });
+    expect(closeBody!.paymentAmount).toBeUndefined();
+
+    const undoToast = toastSpy.mock.calls
+      .map(([arg]) => arg)
+      .find((arg) => arg.action?.label === 'Отменить');
+    expect(undoToast.title.replace(/\s/g, ' ')).toBe('Долги закрыты, 2 900 000 на «Основной»');
+
+    await undoToast.action.onClick();
+    await flushPromises();
+    expect(reversed).toBe('settle-42');
+  });
+
+  it('всё закрыто — «больше ничего не должен» и одна кнопка «Дать ещё»', async () => {
+    const closedTickets = { ...tickets, is_closed: true, remaining_amount: 0 };
+    server.use(
+      http.get('*/api/debts', () => HttpResponse.json([])),
+      http.get('*/api/debts/paginated', () =>
+        HttpResponse.json(buildPaginatedDebtsResponse([toResponse(closedTickets)])),
+      ),
+    );
+    const { router } = await render({ cached: [] });
+    await flushPromises();
+
+    expect(text('person-note-headline')).toBe('Алексей больше ничего не должен');
+    expect(wrapper!.find('[data-testid="person-note-pay-all"]').exists()).toBe(false);
+    await wrapper!.get('[data-testid="person-note-add"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('new-transaction');
+    expect(router.currentRoute.value.query).toMatchObject({
+      type: 'debt',
+      person: 'Алексей',
+      debtType: 'given',
+    });
+  });
+
+  it('тап по долгу открывает его экран', async () => {
+    const { router } = await render();
+    await wrapper!.get('[data-testid="person-debt-b"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe('debt-detail');
+    expect(router.currentRoute.value.params.id).toBe('b');
+  });
+});

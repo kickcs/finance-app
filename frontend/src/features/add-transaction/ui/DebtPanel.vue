@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { UInput, UButton, UIcon, ToggleRow } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
 import { sanitizeCurrencyInput, formatCurrency, isPastedInput } from '@/shared/lib/format/currency';
@@ -48,6 +49,13 @@ const { people, createPerson } = usePeople(userId);
 const { debts } = useDebts(userId, { status: 'active' });
 const { trigger } = useHaptics();
 const { formData, isValid, isSubmitting, error, createDebt, updateField } = useDebtForm();
+
+// «Дать ещё» из «Записки» приходит с человеком и направлением в адресе.
+const route = useRoute();
+if (typeof route.query.person === 'string') updateField('person_name', route.query.person);
+if (route.query.debtType === 'given' || route.query.debtType === 'taken') {
+  updateField('debt_type', route.query.debtType);
+}
 
 // Карточка суммы — единственный редактор суммы и валюты долга; своя модель
 // подтягивается за ней, а обратный ход идёт через `update:currency` при смене

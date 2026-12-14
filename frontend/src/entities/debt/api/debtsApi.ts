@@ -58,35 +58,6 @@ interface OffsetBackendResponse {
   debts: DebtResponse[];
 }
 
-export interface PayDebtPayload {
-  amount: number;
-  accountId: string;
-  /** ISO-дата записей. По умолчанию — сейчас. */
-  date?: string;
-  forgiveRemainder?: boolean;
-  /** Обязательна, если сумма больше остатка. */
-  excessCategoryId?: string;
-  /** Долг гасится работой: запись информационная, деньги по счетам не идут. */
-  settleWithWork?: boolean;
-  /** Что отработано — короткая заметка в описание записи. */
-  workNote?: string;
-  /** Категория работы: с ней отработка пишется парой и видна в аналитике. */
-  workCategoryId?: string;
-}
-
-export interface PayDebtResult {
-  debt: Debt;
-  /** Запись самого платежа. Null, когда остаток только прощён. */
-  payment_transaction_id: string | null;
-  transaction_ids: string[];
-}
-
-interface PayDebtBackendResponse {
-  debt: DebtResponse;
-  paymentTransactionId: string | null;
-  transactionIds: string[];
-}
-
 export interface OffsetResult {
   person_name: string;
   currency: string;
@@ -100,6 +71,8 @@ export interface CloseAllPreviewInput {
   /** Без суммы платится весь остаток после зачёта. */
   payment_amount?: number;
   forgive_remainder?: boolean;
+  /** Долги гасятся работой: деньги по счетам не идут, переплаты не бывает. */
+  settle_with_work?: boolean;
 }
 
 /** Исполнение «Закрыть все»: вход предпросмотра плюс счёт, переплата и дата. */
@@ -110,42 +83,25 @@ export interface CloseAllInput extends CloseAllPreviewInput {
   excess_category_id?: string;
   /** ISO-дата записей. По умолчанию — сейчас. */
   date?: string;
+  /** Что отработано — заметка в описание записей. */
+  work_note?: string;
+  /** Категория работы: с ней отработка пишется парой и видна в аналитике. */
+  work_category_id?: string;
 }
 
 export interface CloseAllResult {
+  /** Общий id всех записей расчёта: по нему расчёт отменяется целиком. */
+  settlement_id: string;
   /** Все переданные долги после операции — в порядке запроса. */
   debts: Debt[];
   /** Записи платежей в порядке оплаты: без зачёта, переплаты и прощения. */
   payment_transaction_ids: string[];
 }
 
-export interface CloseAllPreviewPayment {
-  debt_id: string;
-  amount: number;
-  forgive: boolean;
-}
-
-export interface CloseAllPreview {
-  offset_amount: number;
-  /** Чья сторона переживёт зачёт; null — зачёта нет. */
-  direction: 'given' | 'taken' | null;
-  /** Остаток после зачёта: то, что покрывают платежи. */
-  net: number;
-  offset_parts: { debt_id: string; amount: number }[];
-  payments: CloseAllPreviewPayment[];
-}
-
 interface CloseAllBackendResponse {
+  settlementId: string;
   debts: DebtResponse[];
   paymentTransactionIds: string[];
-}
-
-interface CloseAllPreviewBackendResponse {
-  offsetAmount: number;
-  direction: 'given' | 'taken' | null;
-  net: number;
-  offsetParts: { debtId: string; amount: number }[];
-  payments: { debtId: string; amount: number; forgive: boolean }[];
 }
 
 function transformDebt(debt: DebtResponse): Debt {
@@ -295,28 +251,6 @@ export const debtsApi = {
   },
 
   /**
-   * Платёж по долгу. Сервер сам считает остаток, решает, закрылся ли долг, и
-   * заводит записи возврата, переплаты и прощения — всё одной транзакцией.
-   */
-  async pay(debtId: string, payload: PayDebtPayload): Promise<PayDebtResult> {
-    const data = await http.post<PayDebtBackendResponse>(`/debts/${debtId}/payments`, {
-      amount: payload.amount,
-      accountId: payload.accountId,
-      date: payload.date,
-      forgiveRemainder: payload.forgiveRemainder ?? false,
-      excessCategoryId: payload.excessCategoryId,
-      settleWithWork: payload.settleWithWork ?? false,
-      workNote: payload.workNote,
-      workCategoryId: payload.workCategoryId,
-    });
-    return {
-      debt: transformDebt(data.debt),
-      payment_transaction_id: data.paymentTransactionId,
-      transaction_ids: data.transactionIds,
-    };
-  },
-
-  /**
    * «Закрыть все» одним расчётом: зачёт встречных долгов, затем платежи по
    * остатку. Сервер проводит всё в одной транзакции — при отказе не записано ничего.
    */
@@ -328,30 +262,14 @@ export const debtsApi = {
       forgiveRemainder: input.forgive_remainder,
       excessCategoryId: input.excess_category_id,
       date: input.date,
+      settleWithWork: input.settle_with_work,
+      workNote: input.work_note,
+      workCategoryId: input.work_category_id,
     });
     return {
+      settlement_id: data.settlementId,
       debts: data.debts.map(transformDebt),
       payment_transaction_ids: data.paymentTransactionIds,
-    };
-  },
-
-  /** Тот же расчёт, что у `closeAll`, но без записи: шторка показывает его до подтверждения. */
-  async previewCloseAll(input: CloseAllPreviewInput): Promise<CloseAllPreview> {
-    const data = await http.post<CloseAllPreviewBackendResponse>('/debts/close-all/preview', {
-      debtIds: input.debt_ids,
-      paymentAmount: input.payment_amount,
-      forgiveRemainder: input.forgive_remainder,
-    });
-    return {
-      offset_amount: data.offsetAmount,
-      direction: data.direction,
-      net: data.net,
-      offset_parts: data.offsetParts.map((p) => ({ debt_id: p.debtId, amount: p.amount })),
-      payments: data.payments.map((p) => ({
-        debt_id: p.debtId,
-        amount: p.amount,
-        forgive: p.forgive,
-      })),
     };
   },
 
@@ -359,6 +277,11 @@ export const debtsApi = {
   async reopen(id: string): Promise<Debt> {
     const data = await http.post<DebtResponse>(`/debts/${id}/reopen`);
     return transformDebt(data);
+  },
+
+  /** Отменяет расчёт целиком — все его записи и их влияние на долги и счета. */
+  async reverseSettlement(settlementId: string): Promise<void> {
+    await http.post(`/debts/settlements/${settlementId}/reverse`);
   },
 
   async delete(id: string): Promise<void> {

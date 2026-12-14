@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UButton, UIcon, UCard } from '@/shared/ui';
+import { UButton, UCard } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
-import { useHaptics } from '@/shared/lib/haptics';
+import { pastVerb } from '@/shared/lib/format/personName';
 import DebtPaymentTimeline from './DebtPaymentTimeline.vue';
 import DebtHero from './DebtHero.vue';
-import { isDebtOverdue } from '../model/types';
+import { getDebtDisplayName, isDebtOverdue } from '../model/types';
 import type { Debt, Transaction } from '@/shared/api/database.types';
 import type { AccountWithBalances } from '@/entities/account';
 
@@ -14,17 +14,17 @@ const props = defineProps<{
   transactions: Transaction[];
   accounts: AccountWithBalances[];
   transactionsLoading: boolean;
+  /** Расчёт уже летит — вторую оплату того же долга не начинаем. */
+  isSettling?: boolean;
 }>();
 
-// Всё, кроме платежа, живёт в шапке хоста (страница или панель) и её шторке действий
-const emit = defineEmits<{ payment: [] }>();
+// Всё, кроме оплаты, живёт в шапке хоста (страница или панель) и её шторке действий
+const emit = defineEmits<{ 'pay-all': []; 'pay-part': [] }>();
 
-const { trigger } = useHaptics();
-
-function handlePayment() {
-  trigger('selection');
-  emit('payment');
-}
+/** Глагол в роде человека: «Вернула всё», а за себя — «Отдал всё», как в «Записке». */
+const payVerb = computed(() =>
+  props.debt.debt_type === 'given' ? pastVerb(getDebtDisplayName(props.debt), 'Вернул') : 'Отдал',
+);
 
 const linkedAccount = computed(() => {
   if (!props.debt.account_id) return null;
@@ -42,17 +42,28 @@ const hasMeta = computed(() => !!props.debt.next_payment_date || !!linkedAccount
     <DebtHero :debt="debt" />
 
     <!-- «Редактировать» и «Ещё» переехали в шапку страницы -->
-    <UButton
-      v-if="!debt.is_closed"
-      variant="primary"
-      size="lg"
-      full-width
-      data-testid="payment-btn"
-      @click="handlePayment"
-    >
-      <UIcon name="payments" size="sm" class="mr-1.5" />
-      Внести платёж
-    </UButton>
+    <div v-if="!debt.is_closed" class="grid grid-cols-2 gap-2">
+      <UButton
+        variant="primary"
+        size="lg"
+        full-width
+        data-testid="pay-all-btn"
+        :disabled="isSettling"
+        @click="emit('pay-all')"
+      >
+        {{ payVerb }} всё
+      </UButton>
+      <UButton
+        variant="secondary"
+        size="lg"
+        full-width
+        data-testid="pay-part-btn"
+        :disabled="isSettling"
+        @click="emit('pay-part')"
+      >
+        {{ payVerb }} часть
+      </UButton>
+    </div>
 
     <div v-if="debt.description" class="px-1">
       <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark mb-1">

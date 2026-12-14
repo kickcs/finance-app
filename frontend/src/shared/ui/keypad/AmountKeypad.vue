@@ -2,11 +2,11 @@
 import { useTimeoutFn } from '@vueuse/core';
 import { UIcon } from '@/shared/ui/icon';
 import { useHaptics } from '@/shared/lib/haptics';
-import type { BudgetKey } from '../model/keypad';
+import type { KeypadKey } from './keypad';
 
-const emit = defineEmits<{ press: [key: BudgetKey] }>();
+const emit = defineEmits<{ press: [key: KeypadKey] }>();
 
-// «000» вместо точки: бюджет целый и в сумах исчисляется миллионами.
+// «000» вместо точки: суммы целые и в сумах исчисляются миллионами.
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'] as const;
 
 const LONG_PRESS_MS = 500;
@@ -45,12 +45,12 @@ function onBackspaceClick() {
 </script>
 
 <template>
-  <div class="grid grid-cols-3 gap-2" data-testid="budget-keypad">
+  <div class="grid grid-cols-3 gap-2" data-testid="amount-keypad">
     <button
       v-for="key in KEYS"
       :key="key"
       type="button"
-      :data-testid="`budget-key-${key}`"
+      :data-testid="`keypad-key-${key}`"
       :class="KEY_CLASS"
       @click="emit('press', key)"
     >
@@ -58,7 +58,7 @@ function onBackspaceClick() {
     </button>
     <button
       type="button"
-      data-testid="budget-key-backspace"
+      data-testid="keypad-key-backspace"
       aria-label="Стереть, удерживайте, чтобы очистить"
       :class="KEY_CLASS"
       @pointerdown="onBackspaceDown"

@@ -9,6 +9,7 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { CurrentUser } from '../../../../common';
@@ -29,6 +30,7 @@ import {
   ReopenDebtCommand,
   OffsetDebtsCommand,
   PayDebtCommand,
+  ReverseSettlementCommand,
 } from '../../application/commands';
 import {
   GetDebtsQuery,
@@ -92,6 +94,9 @@ export class DebtsController {
         dto.paymentAmount,
         dto.forgiveRemainder ?? false,
         dto.excessCategoryId,
+        dto.settleWithWork ?? false,
+        dto.workNote,
+        dto.workCategoryId,
       ),
     );
   }
@@ -108,8 +113,19 @@ export class DebtsController {
         dto.debtIds,
         dto.paymentAmount,
         dto.forgiveRemainder ?? false,
+        dto.settleWithWork ?? false,
       ),
     );
+  }
+
+  /** «Отменить» в тосте после платежа: снимает весь расчёт, сколько бы долгов он ни задел. */
+  @Post('settlements/:settlementId/reverse')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async reverseSettlement(
+    @CurrentUser('sub') userId: string,
+    @Param('settlementId', ParseUUIDPipe) settlementId: string,
+  ): Promise<void> {
+    await this.commandBus.execute(new ReverseSettlementCommand(settlementId, userId));
   }
 
   @Get(':id')

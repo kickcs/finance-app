@@ -55,19 +55,25 @@ export function applyDebtRemove(queryClient: QueryClient, debtId: string): void 
   applyToInfiniteCaches(queryClient, debtId, null);
 }
 
-/**
- * Expected end state of a debt after paying `amount` towards it
- * (optionally forgiving the remainder). Shared by the single-payment
- * and close-all flows so both predict the same optimistic state.
- */
-export function buildDebtPaymentPatch(debt: Debt, amount: number, forgive: boolean): Partial<Debt> {
-  const willClose = forgive || amount >= debt.remaining_amount;
-  return {
-    remaining_amount: willClose ? 0 : debt.remaining_amount - amount,
-    is_closed: willClose,
-    ...(willClose ? { closed_at: new Date().toISOString() } : {}),
-    ...(forgive ? { forgiven_amount: Math.max(0, debt.remaining_amount - amount) } : {}),
-  };
+/** Долг из любого уже загруженного списка пользователя — плоского или постраничного. */
+export function findCachedDebt(
+  queryClient: QueryClient,
+  userId: string,
+  debtId: string,
+): Debt | null {
+  const lists = queryClient.getQueriesData<Debt[]>({ queryKey: debtQueryKeys.list(userId) });
+  for (const [, data] of lists) {
+    const debt = data?.find((d) => d.id === debtId);
+    if (debt) return debt;
+  }
+  const infinite = queryClient.getQueriesData<InfiniteDebts>({
+    queryKey: [...debtQueryKeys.infinitePrefix(), userId],
+  });
+  for (const [, data] of infinite) {
+    const debt = data && findDebtInPages(data.pages, debtId);
+    if (debt) return debt;
+  }
+  return null;
 }
 
 function applyToListCaches(

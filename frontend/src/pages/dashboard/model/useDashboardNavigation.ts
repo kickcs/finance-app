@@ -1,7 +1,7 @@
 import { useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import type { AccountWithBalances } from '@/entities/account';
-import type { Debt } from '@/entities/debt';
+import type { Debt, DebtDirection } from '@/entities/debt';
 
 export function useDashboardNavigation() {
   const router = useRouter();
@@ -21,6 +21,8 @@ export function useDashboardNavigation() {
       ),
     toHistory: () => router.push({ name: ROUTE_NAMES.HISTORY }),
     toDebt: (debt: Debt) => router.push({ name: ROUTE_NAMES.DEBT_DETAIL, params: { id: debt.id } }),
+    toDebtPerson: (person: string, direction: DebtDirection) =>
+      router.push({ name: ROUTE_NAMES.DEBT_PERSON, params: { person }, query: { direction } }),
     toNewDebt: () => router.push({ name: ROUTE_NAMES.DEBTS_LIST }),
     // Человек открывается целиком, в обе стороны: встречные долги сводятся одним расчётом.
     toDebts: (person?: string) =>

@@ -109,7 +109,8 @@ export async function closeAllDebts(
   deps: SettlementDeps,
   input: CloseAllDebtsCommand,
 ): Promise<CloseAllResultDto> {
-  const { userId, accountId, date, excessCategoryId } = input;
+  const { userId, accountId, date, excessCategoryId, settleWithWork, workNote, workCategoryId } =
+    input;
 
   return deps.dataSource.transaction(async (manager) => {
     const known = await lockDebts(deps.debtRepository, manager, userId, input.debtIds);
@@ -130,8 +131,9 @@ export async function closeAllDebts(
           remaining: remainingAfterOffset(toSettlementDebt(debt), offsetById),
           amount: payment.amount,
           forgiveRemainder: payment.forgive,
-          settleWithWork: false,
+          settleWithWork,
           excessCategoryId: payment.withExcess ? excessCategoryId : undefined,
+          workCategoryId,
         }),
       };
     });
@@ -147,6 +149,9 @@ export async function closeAllDebts(
         accountId,
         date,
         excessCategoryId,
+        settleWithWork,
+        workNote,
+        workCategoryId,
       });
       if (written.paymentTransactionId) paymentTransactionIds.push(written.paymentTransactionId);
     }

@@ -10,7 +10,7 @@ import {
   MutualDebtCard,
 } from '@/entities/debt';
 import { OffsetDebtsModal } from '@/features/offset-debts';
-import { CloseAllDebtsDrawer } from '@/features/pay-debt';
+import { SettleDebtsSheet } from '@/features/pay-debt';
 import { ShareDebtsDrawer } from '@/features/share-debts';
 import DebtDetailPanel from '../detail/DebtDetailPanel.vue';
 import DebtDetailOverlays from '../detail/DebtDetailOverlays.vue';
@@ -28,6 +28,7 @@ import {
   PullToRefresh,
 } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
+import { pastVerb } from '@/shared/lib/format/personName';
 import { useDebtsPage } from '../model/useDebtsPage';
 
 const { trigger } = useHaptics();
@@ -62,11 +63,7 @@ const {
   showOffsetModal,
   offsetPosition,
   isOffsetting,
-  showCloseAllDrawer,
-  closeAllPersonName,
-  closeAllDebtsForPerson,
-  canCloseAll,
-  isClosing,
+  personSettle,
   accounts,
   goBack,
   handleDebtClick,
@@ -74,8 +71,6 @@ const {
   handleAddDebt,
   clearFilter,
   closeDetail,
-  openCloseAllForPerson,
-  handleCloseAll,
   openOffset,
   handleOffset,
   handleRefresh,
@@ -86,6 +81,21 @@ const {
   canShare,
   openShare,
 } = useDebtsPage();
+
+const {
+  debts: settleDebts,
+  isSettling,
+  isSheetOpen: isSettleSheetOpen,
+  sheetMode,
+  accountId: settleAccountId,
+  settleAll,
+  openPart,
+  submitPart,
+} = personSettle;
+const settleDirection = computed(() => settleDebts.value[0]?.debt_type ?? 'given');
+const settleVerb = computed(() =>
+  settleDirection.value === 'given' ? pastVerb(personFilter.value ?? '', 'Вернул') : 'Отдал',
+);
 
 /**
  * Единственный скроллер страницы живёт внутри MasterDetailLayout и отдаётся
@@ -291,17 +301,26 @@ useIntersectionObserver(
                       "
                       @click="handleDebtClick(debt)"
                     />
-                    <UButton
-                      v-if="canCloseAll"
-                      variant="secondary"
-                      full-width
-                      class="mt-3"
-                      data-testid="close-all-btn"
-                      @click="(trigger('selection'), openCloseAllForPerson(personFilter))"
-                    >
-                      <UIcon name="check_circle" size="sm" />
-                      Закрыть все долги
-                    </UButton>
+                    <div v-if="settleDebts.length > 1" class="mt-3 grid grid-cols-2 gap-2">
+                      <UButton
+                        variant="primary"
+                        full-width
+                        data-testid="settle-all-btn"
+                        :disabled="isSettling"
+                        @click="settleAll"
+                      >
+                        {{ settleVerb }} всё
+                      </UButton>
+                      <UButton
+                        variant="secondary"
+                        full-width
+                        data-testid="settle-part-btn"
+                        :disabled="isSettling"
+                        @click="openPart"
+                      >
+                        {{ settleVerb }} часть
+                      </UButton>
+                    </div>
                   </div>
 
                   <!-- Empty State: filtered by currency -->
@@ -380,13 +399,15 @@ useIntersectionObserver(
     </MasterDetailLayout>
 
     <!-- Modals -->
-    <CloseAllDebtsDrawer
-      v-model="showCloseAllDrawer"
-      :debts="closeAllDebtsForPerson"
-      :person-name="closeAllPersonName || personFilter || ''"
+    <SettleDebtsSheet
+      v-model="isSettleSheetOpen"
+      :mode="sheetMode"
+      :debts="settleDebts"
+      :person-name="filteredPerson?.hasPrivate ? '•••' : personFilter || ''"
+      :direction="settleDirection"
       :accounts="accounts"
-      :is-closing="isClosing"
-      @confirm="handleCloseAll"
+      :account-id="settleAccountId"
+      @confirm="submitPart"
     />
     <OffsetDebtsModal
       v-model="showOffsetModal"

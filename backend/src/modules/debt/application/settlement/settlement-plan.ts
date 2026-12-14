@@ -14,6 +14,8 @@ export function displayName(debt: { personName: string | null; name: string }): 
   return debt.personName?.trim() || debt.name.trim();
 }
 
+const WORK_EXCESS_ERROR = 'Отработка не может превышать остаток долга';
+
 export interface SettlementDebt {
   id: string;
   debtType: 'given' | 'taken';
@@ -64,7 +66,7 @@ export function planPayment(input: {
   // Отработка гасит ровно то, что человек должен: «переработки» здесь нет —
   // лишние деньги можно записать доходом, лишний труд записывать некуда.
   if (settleWithWork && excess > 0) {
-    throw new BadRequestException('Отработка не может превышать остаток долга');
+    throw new BadRequestException(WORK_EXCESS_ERROR);
   }
   // Категория работы — обычная категория пользователя. Долговая на её месте
   // сломала бы аналитику: возврат посчитался бы дважды.
@@ -157,6 +159,8 @@ export interface CloseAllPayment {
 export interface CloseAllPlanOptions {
   paymentAmount?: number;
   forgiveRemainder: boolean;
+  /** Отработка: переплаты быть не может, как и у одного платежа. */
+  settleWithWork?: boolean;
 }
 
 export interface CloseAllPlan {
@@ -189,6 +193,8 @@ export function planCloseAll(debts: SettlementDebt[], input: CloseAllPlanOptions
   const budgetTotal = paymentAmount ?? totalDebt;
   // Некому принять переплату — деньги не двигаются, поэтому и переплаты нет.
   const excess = survivors.length > 0 ? Math.max(0, round2(budgetTotal - totalDebt)) : 0;
+  // Проверка здесь, а не в платеже: предпросмотр должен отказать так же, как исполнение.
+  if (input.settleWithWork && excess > 0) throw new BadRequestException(WORK_EXCESS_ERROR);
 
   let budget = budgetTotal;
   const payments: CloseAllPayment[] = [];
@@ -228,6 +234,12 @@ export function planCloseAllMixed(
   input: CloseAllPlanOptions,
 ): CloseAllPlan {
   const { paymentAmount, forgiveRemainder } = input;
+  // Работа меряется в одной валюте: «отработал всё» в двух валютах сразу не бывает.
+  if (input.settleWithWork) {
+    throw new BadRequestException(
+      'Отработку по долгам в разных валютах записывают по одному долгу',
+    );
+  }
   const payInFull = paymentAmount === undefined && !forgiveRemainder;
   const forgiveAll = forgiveRemainder && !paymentAmount;
   if (!payInFull && !forgiveAll) {

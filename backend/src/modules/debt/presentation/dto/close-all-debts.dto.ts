@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -32,6 +33,11 @@ export class PreviewCloseAllDto {
   @IsOptional()
   @IsBoolean()
   forgiveRemainder?: boolean;
+
+  /** Отработка: долги гасятся работой, деньги по счетам не двигаются. */
+  @IsOptional()
+  @IsBoolean()
+  settleWithWork?: boolean;
 }
 
 export class CloseAllDebtsDto extends PreviewCloseAllDto {
@@ -46,4 +52,15 @@ export class CloseAllDebtsDto extends PreviewCloseAllDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  /** Что отработано — короткая заметка в описание отметок. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  workNote?: string;
+
+  /** Категория работы: с ней отработка попадает в аналитику тратой/доходом. */
+  @IsOptional()
+  @IsString()
+  workCategoryId?: string;
 }

@@ -40,6 +40,35 @@ describe('CloseAllDebtsDto', () => {
   });
 });
 
+describe('CloseAllDebtsDto: отработка', () => {
+  it('принимает поля отработки, как у платежа по одному долгу', async () => {
+    const { dto, errors } = await parse({
+      ...base,
+      settleWithWork: true,
+      workNote: 'ремонт',
+      workCategoryId: 'cat-1',
+    });
+
+    expect(errors).toEqual([]);
+    expect(dto.settleWithWork).toBe(true);
+  });
+
+  it('заметка длиннее 200 символов отклоняется', async () => {
+    const { errors } = await parse({ ...base, workNote: 'x'.repeat(201) });
+
+    expect(errors.map((e) => e.property)).toEqual(['workNote']);
+  });
+
+  it('предпросмотр знает только сам признак отработки', async () => {
+    expect((await parsePreview({ debtIds: base.debtIds, settleWithWork: true })).errors).toEqual(
+      [],
+    );
+    expect(
+      (await parsePreview({ debtIds: base.debtIds, workNote: 'x' })).errors.map((e) => e.property),
+    ).toEqual(['workNote']);
+  });
+});
+
 describe('PreviewCloseAllDto', () => {
   it('счёт не нужен: предпросмотр принимает долги и сумму без него', async () => {
     const { errors } = await parsePreview({ debtIds: base.debtIds, paymentAmount: 10 });

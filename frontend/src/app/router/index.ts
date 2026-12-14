@@ -185,6 +185,12 @@ export const router = createRouter({
           component: () => import('@/pages/debts/list/DebtsListPage.vue'),
         },
         {
+          // Раньше `debts/:id`, иначе «person» прочитался бы как id долга.
+          path: 'debts/person/:person',
+          name: ROUTE_NAMES.DEBT_PERSON,
+          component: () => import('@/pages/debts/person/DebtPersonPage.vue'),
+        },
+        {
           path: 'debts/:id',
           name: ROUTE_NAMES.DEBT_DETAIL,
           component: () => import('@/pages/debts/detail/DebtDetailPage.vue'),

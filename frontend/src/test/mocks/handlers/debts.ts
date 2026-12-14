@@ -160,61 +160,12 @@ export function findMockDebt(id: string): MockDebtResponse | undefined {
   return mockDebtResponses.find((d) => d.id === id);
 }
 
-export interface PayDebtBody {
-  amount?: number;
-  forgiveRemainder?: boolean;
-  excessCategoryId?: string;
-}
-
-/**
- * Ответ `POST /debts/:id/payments`. Платёж целиком считает сервер, поэтому мок
- * повторяет его арифметику: остаток, закрытие и прощённое выводятся из суммы.
- */
-export function payDebtResult(debt: MockDebtResponse, body: PayDebtBody) {
-  const amount = body.amount ?? 0;
-  const paid = Math.min(amount, debt.remainingAmount);
-  const forgiven = body.forgiveRemainder ? debt.remainingAmount - paid : 0;
-  const remaining = Math.max(0, debt.remainingAmount - paid - forgiven);
-  const isClosed = remaining <= 0;
-
-  const transactionIds: string[] = [];
-  if (paid > 0) transactionIds.push(`tx-payment-${debt.id}`);
-  if (amount > debt.remainingAmount) transactionIds.push(`tx-excess-${debt.id}`);
-  if (forgiven > 0) transactionIds.push(`tx-forgive-${debt.id}`);
-
-  return {
-    debt: {
-      ...debt,
-      remainingAmount: remaining,
-      isClosed,
-      forgivenAmount: debt.forgivenAmount + forgiven,
-      closedAt: isClosed ? new Date().toISOString() : null,
-      closeTransactionId: isClosed ? (transactionIds[0] ?? null) : null,
-    },
-    paymentTransactionId: paid > 0 ? `tx-payment-${debt.id}` : null,
-    transactionIds,
-  };
-}
-
-/**
- * Обработчик платежа: ищет долг по id среди переданных и общих моков. Спеки со
- * своими долгами передают их аргументами, остальным хватает реестра.
- */
-export function payDebtHandler(...extraDebts: MockDebtResponse[]) {
-  return http.post('*/api/debts/:id/payments', async ({ request, params }) => {
-    const id = params.id as string;
-    const body = (await request.json()) as PayDebtBody;
-    const target = extraDebts.find((d) => d.id === id) ?? findMockDebt(id);
-    if (!target) return HttpResponse.json({ message: 'Not found' }, { status: 404 });
-    return HttpResponse.json(payDebtResult(target, body));
-  });
-}
-
-/** Тело `POST /debts/close-all/preview`: долги и сумма, без счёта. */
+/** Часть тела `POST /debts/close-all`, от которой зависит расчёт. */
 export interface CloseAllPreviewBody {
   debtIds: string[];
   paymentAmount?: number;
   forgiveRemainder?: boolean;
+  settleWithWork?: boolean;
 }
 
 /** Тело `POST /debts/close-all`. */
@@ -222,16 +173,8 @@ export interface CloseAllBody extends CloseAllPreviewBody {
   accountId: string;
   excessCategoryId?: string;
   date?: string;
-}
-
-export interface CloseAllPreviewResponse {
-  offsetAmount: number;
-  direction: 'given' | 'taken' | null;
-  net: number;
-  offsetParts: { debtId: string; amount: number }[];
-  payments: { debtId: string; amount: number; forgive: boolean; withExcess: boolean }[];
-  excess: number;
-  totalDebt: number;
+  workNote?: string;
+  workCategoryId?: string;
 }
 
 export interface CloseAllResultResponse {
@@ -240,22 +183,6 @@ export interface CloseAllResultResponse {
   paymentTransactionIds: string[];
   offsetAmount: number;
   excess: number;
-}
-
-/** Ответ предпросмотра «Закрыть все»; незаданное — «ничего не происходит». */
-export function closeAllPreviewResponse(
-  overrides: Partial<CloseAllPreviewResponse> = {},
-): CloseAllPreviewResponse {
-  return {
-    offsetAmount: 0,
-    direction: null,
-    net: 0,
-    offsetParts: [],
-    payments: [],
-    excess: 0,
-    totalDebt: 0,
-    ...overrides,
-  };
 }
 
 /** Ответ исполнения «Закрыть все»; незаданное — пустой расчёт. */
@@ -280,6 +207,26 @@ export function closedDebtResponse(debt: MockDebtResponse): MockDebtResponse {
     isClosed: true,
     closedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Долги после «Закрыть все» тем же порядком, что у сервера: старые первыми, сумма гасит их по
+ * очереди, без суммы — весь остаток, прощение закрывает недоплаченные.
+ */
+export function settleMockDebts(debts: MockDebtResponse[], body: CloseAllPreviewBody) {
+  const sorted = [...debts].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+  let budget = body.paymentAmount ?? sorted.reduce((sum, d) => sum + d.remainingAmount, 0);
+  return sorted.map((debt) => {
+    const paid = Math.min(budget, debt.remainingAmount);
+    budget -= paid;
+    const forgiven = body.forgiveRemainder ? debt.remainingAmount - paid : 0;
+    const remaining = debt.remainingAmount - paid - forgiven;
+    return remaining > 0
+      ? { ...debt, remainingAmount: remaining }
+      : { ...closedDebtResponse(debt), forgivenAmount: debt.forgivenAmount + forgiven };
+  });
 }
 
 export function buildPaginatedDebtsResponse(debts: MockDebtResponse[]) {
@@ -333,37 +280,19 @@ export const debtHandlers = [
     return HttpResponse.json(buildMockDebtResponse(body));
   }),
 
-  payDebtHandler(),
-
-  // Без своих ответов спеки «Закрыть все» получают простейший расчёт: каждый
-  // известный долг оплачивается целиком, зачёта нет.
-  http.post('*/api/debts/close-all/preview', async ({ request }) => {
-    const body = (await request.json()) as CloseAllPreviewBody;
-    const debts = body.debtIds.flatMap((id) => findMockDebt(id) ?? []);
-    const total = debts.reduce((sum, d) => sum + d.remainingAmount, 0);
-    return HttpResponse.json(
-      closeAllPreviewResponse({
-        net: total,
-        totalDebt: total,
-        payments: debts.map((d) => ({
-          debtId: d.id,
-          amount: d.remainingAmount,
-          forgive: false,
-          withExcess: false,
-        })),
-      }),
-    );
-  }),
-
   http.post('*/api/debts/close-all', async ({ request }) => {
     const body = (await request.json()) as CloseAllBody;
     const debts = body.debtIds.flatMap((id) => findMockDebt(id) ?? []);
     return HttpResponse.json(
       closeAllResultResponse({
-        debts: debts.map(closedDebtResponse),
+        debts: settleMockDebts(debts, body),
         paymentTransactionIds: debts.map((d) => `tx-payment-${d.id}`),
       }),
     );
+  }),
+
+  http.post('*/api/debts/settlements/:settlementId/reverse', () => {
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.post('*/api/debts/:id/reopen', ({ params }) => {

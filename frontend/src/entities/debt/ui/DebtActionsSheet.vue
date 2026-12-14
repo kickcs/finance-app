@@ -22,6 +22,8 @@ const emit = defineEmits<{
   share: [];
   delete: [];
   reopen: [];
+  forgive: [];
+  work: [];
   'toggle-private': [value: boolean];
 }>();
 
@@ -44,6 +46,13 @@ function handleReopen() {
   emit('reopen');
 }
 
+function pick(action: 'forgive' | 'work') {
+  trigger('selection');
+  emit('update:modelValue', false);
+  if (action === 'forgive') emit('forgive');
+  else emit('work');
+}
+
 function handleDelete() {
   trigger('selection');
   emit('update:modelValue', false);
@@ -59,6 +68,50 @@ function handleDelete() {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div data-testid="debt-actions-sheet" class="space-y-1">
+      <!-- Редкие способы закрыть долг: основные «всё/часть» стоят кнопками на экране -->
+      <template v-if="!debt.is_closed">
+        <button
+          type="button"
+          data-testid="forgive-debt-btn"
+          class="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-light dark:hover:bg-surface-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          @click="pick('forgive')"
+        >
+          <UIcon
+            name="volunteer_activism"
+            size="sm"
+            class="text-text-tertiary-light dark:text-text-tertiary-dark"
+          />
+          <span class="min-w-0">
+            <span class="block text-body-sm text-text-primary-light dark:text-text-primary-dark">
+              Простить остаток
+            </span>
+            <span class="block text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
+              Долг закроется без денег
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          data-testid="work-debt-btn"
+          class="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors hover:bg-surface-light dark:hover:bg-surface-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          @click="pick('work')"
+        >
+          <UIcon
+            name="handyman"
+            size="sm"
+            class="text-text-tertiary-light dark:text-text-tertiary-dark"
+          />
+          <span class="min-w-0">
+            <span class="block text-body-sm text-text-primary-light dark:text-text-primary-dark">
+              Отработал вместо денег
+            </span>
+            <span class="block text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
+              Работа в счёт долга
+            </span>
+          </span>
+        </button>
+      </template>
+
       <!-- У закрытого делиться нечем, у приватного строка гаснет с причиной:
            переключатель приватности стоит следующей строкой, чинится на месте -->
       <button
