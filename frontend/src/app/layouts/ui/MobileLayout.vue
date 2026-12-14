@@ -1,19 +1,14 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BottomNav from '@/widgets/bottom-nav/ui/BottomNav.vue';
+import LiquidGlassBottomNav from '@/widgets/bottom-nav/ui/LiquidGlassBottomNav.vue';
 import { isPageTransitioning, transitionName } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { isBottomNavSuppressed, useNavbarStyle } from '@/shared/lib/composables';
 import { useFeatureHints } from '@/features/feature-hints';
 import AppShell from './AppShell.vue';
 import { useCryptoTickers } from '../model/useCryptoTickers';
-
-const LiquidGlassBottomNav = defineAsyncComponent({
-  loader: () => import('@/widgets/bottom-nav/ui/LibLiquidGlassBottomNav.vue'),
-  errorComponent: BottomNav,
-  timeout: 10000,
-});
 
 useCryptoTickers();
 
