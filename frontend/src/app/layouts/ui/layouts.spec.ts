@@ -32,11 +32,6 @@ describe('оболочки приложения', () => {
     const { default: MobileLayout } = await import('./MobileLayout.vue');
     const wrapper = mountLayout(MobileLayout);
     await flushPromises();
-    // LiquidGlassBottomNav грузится через defineAsyncComponent реальным
-    // динамическим import — микротасков flushPromises() не хватает, чтобы
-    // дождаться его разрешения, нужно дождаться именно динамические импорты.
-    await vi.dynamicImportSettled();
-    await flushPromises();
 
     expect(wrapper.find('[data-testid="bottom-nav"]').exists()).toBe(true);
     expect(wrapper.find('aside[aria-label="Навигационная панель"]').exists()).toBe(false);

@@ -149,12 +149,6 @@ html[data-page-transition='shared']::view-transition-new(page) {
 
 /* ---- Нижняя навигация ---- */
 
-/* SVG-искажение стекла WebKit пересчитывает на CPU в каждом снимке навигации, а за названной
-   навигацией фона нет и искажать нечего. Inline-стиль библиотеки бьётся только !important. */
-html[data-page-scope='shell'] .vt-bottom-nav .glass__warp {
-  filter: none !important;
-}
-
 /* С обеих сторон — стоит. Показываем только живую новую: два наложенных стекла дали бы двойной тон. */
 ::view-transition-group(bottom-nav),
 ::view-transition-new(bottom-nav) {

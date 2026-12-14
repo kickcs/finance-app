@@ -110,9 +110,3 @@
 .nav-slide-leave-to {
   transform: translateY(calc(100% + 2rem));
 }
-
-/* Искажение стекла перерисовывается в каждом кадре движения — на время слайда оно не нужно. */
-.nav-slide-enter-active .glass__warp,
-.nav-slide-leave-active .glass__warp {
-  filter: none !important;
-}
