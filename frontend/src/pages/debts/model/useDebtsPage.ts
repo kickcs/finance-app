@@ -3,9 +3,7 @@ import { useRouter } from 'vue-router';
 import { useRouteQuery } from '@vueuse/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import {
-  canCloseAllTogether,
   foldGroupsIntoPeople,
-  getDebtDisplayName,
   useDebts,
   useInfiniteDebts,
   type Debt,
@@ -15,12 +13,11 @@ import {
 } from '@/entities/debt';
 import { useAccounts } from '@/entities/account';
 import { useOffsetDebts } from '@/features/offset-debts';
-import { useCloseAllDebts, type CloseAllInputOptions } from '@/features/pay-debt';
+import { useDebtSettleFlow } from '@/features/pay-debt';
 import { buildSharePayload, selectShareableDebts } from '@/features/share-debts';
 import { useExchangeRates, useProfile } from '@/shared/api';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
-import { useHaptics } from '@/shared/lib/haptics';
 import { armSharedElement } from '@/shared/lib/view-transition';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
@@ -40,7 +37,6 @@ export function useDebtsPage() {
   const router = useRouter();
   const isDesktop = useIsDesktop();
   const { userId } = useCurrentUser();
-  const { trigger } = useHaptics();
   const { currency } = useUserCurrency();
   const { convert, isReady: ratesReady } = useExchangeRates(currency);
   const { profile } = useProfile(userId);
@@ -213,8 +209,7 @@ export function useDebtsPage() {
 
   /**
    * Фильтр едет с переходом на экран долга и возвращается оттуда обратно:
-   * закрытый платежом долг уводит на список, и без этого человек оказывался в
-   * общем списке вместо того, из которого пришёл.
+   * удалённый долг уводит на список — тот же, из которого пришли.
    */
   const listQuery = computed(() => ({
     ...(personFilter.value ? { person: personFilter.value } : {}),
@@ -235,16 +230,23 @@ export function useDebtsPage() {
   }
 
   /**
-   * Один долг открываем сразу — промежуточный экран со списком из одной строки
-   * не нужен. У кого долгов несколько, показываем их через серверный фильтр по
-   * имени: так в списке не появляется вложенных раскрывашек.
+   * Один долг открываем сразу. Несколько на телефоне — «Записка» человека, а на
+   * десктопе список фильтруется по имени, и долг открывается в панели рядом.
    */
   function handlePersonClick(person: PersonDebtSummary) {
     if (person.debts.length === 1) {
       handleDebtClick(person.debts[0]);
       return;
     }
-    personFilter.value = person.personName;
+    if (isDesktop.value) {
+      personFilter.value = person.personName;
+      return;
+    }
+    router.push({
+      name: ROUTE_NAMES.DEBT_PERSON,
+      params: { person: person.personName },
+      query: { direction: person.direction },
+    });
   }
 
   function handleAddDebt() {
@@ -255,46 +257,18 @@ export function useDebtsPage() {
     personFilter.value = null;
   }
 
-  // --- Закрыть все долги человека ---
-  const { isClosing, closeAllDebts } = useCloseAllDebts();
-  const showCloseAllDrawer = ref(false);
-  const closeAllPersonName = ref<string | null>(null);
-
-  const closeAllDebtsForPerson = computed(() => {
-    if (!closeAllPersonName.value) return allDebtsFromGroups.value;
-    return allDebtsFromGroups.value.filter(
-      (d) => getDebtDisplayName(d) === closeAllPersonName.value,
-    );
+  // --- Расчёт с человеком из фильтра ---
+  // Встречные в одной валюте сначала сводит «Зачесть» на карточке зачёта; потом пара
+  // кнопок — для стороны, куда склоняется нетто, как в «Записке».
+  const personSettleDebts = computed(() => {
+    const person = filteredPerson.value;
+    if (!person || statusFilter.value !== 'active' || person.mutual.length > 0) return [];
+    return person.debts.filter((d) => !d.is_closed && d.debt_type === person.direction);
   });
+  const personSettle = useDebtSettleFlow({ debts: personSettleDebts });
 
-  // Встречные долги в разных валютах одним расчётом не свести — их закрывают по одному.
-  const canCloseAll = computed(
-    () => allDebtsFromGroups.value.length > 1 && canCloseAllTogether(allDebtsFromGroups.value),
-  );
-
-  function openCloseAllForPerson(personName: string) {
-    closeAllPersonName.value = personName;
-    showCloseAllDrawer.value = true;
-  }
-
-  async function handleCloseAll(
-    accountId: string,
-    options: Omit<CloseAllInputOptions, 'transactionDate'>,
-  ) {
-    if (!userId.value) return;
-    const success = await closeAllDebts(
-      closeAllDebtsForPerson.value,
-      accountId,
-      userId.value,
-      options,
-    );
-    // Шторка закрывается только на успехе, а гаптика нужна обоим исходам.
-    trigger(success ? 'success' : 'error');
-    if (success) {
-      showCloseAllDrawer.value = false;
-      closeAllPersonName.value = null;
-      clearFilter();
-    }
+  function showClosed() {
+    statusFilter.value = 'closed';
   }
 
   async function handleRefresh() {
@@ -329,12 +303,8 @@ export function useDebtsPage() {
     hasNextPage,
     isFetchingNextPage,
 
-    // Закрыть все
-    showCloseAllDrawer,
-    closeAllPersonName,
-    closeAllDebtsForPerson,
-    canCloseAll,
-    isClosing,
+    // Расчёт с человеком
+    personSettle,
     accounts,
 
     // Поделиться
@@ -359,8 +329,7 @@ export function useDebtsPage() {
     handlePersonClick,
     handleAddDebt,
     clearFilter,
-    openCloseAllForPerson,
-    handleCloseAll,
+    showClosed,
     openOffset,
     handleOffset,
     handleRefresh,

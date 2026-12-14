@@ -1,11 +1,10 @@
 export {
   debtsApi,
   type CloseAllInput,
-  type CloseAllPreview,
+  type CloseAllResult,
   type CloseAllPreviewInput,
   type OffsetResult,
-  type PayDebtPayload,
-  type PayDebtResult,
+  type WorkOffInput,
 } from './debtsApi';
 export { useDebts, type UseDebtsOptions } from './useDebts';
 export { useDebtMutations } from './useDebtMutations';
@@ -15,10 +14,10 @@ export {
   restoreDebtCaches,
   applyDebtUpdate,
   applyDebtRemove,
-  buildDebtPaymentPatch,
+  findCachedDebt,
   type DebtCacheSnapshot,
 } from './debtCache';
-export { useDebtTransactions } from './useDebtTransactions';
+export { useDebtTransactions, useDebtsTransactions } from './useDebtTransactions';
 export { useInfiniteDebts } from './useInfiniteDebts';
 export {
   debtShareApi,

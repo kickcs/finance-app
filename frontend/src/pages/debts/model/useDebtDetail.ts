@@ -17,7 +17,7 @@ import {
 } from '@/entities/debt';
 import { useDeleteDebt } from '@/features/delete-debt';
 import { useReopenDebt } from '@/features/reopen-debt';
-import { useDebtPaymentFlow } from '@/features/pay-debt';
+import { useDebtSettleFlow } from '@/features/pay-debt';
 import { useDebtShare } from '@/features/share-debts';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
@@ -29,7 +29,7 @@ export interface UseDebtDetailOptions {
   debt: MaybeRefOrGetter<Debt | null>;
   /** Долг ещё грузится — у панели списка он уже есть, у страницы нет. */
   isLoading?: MaybeRefOrGetter<boolean>;
-  /** Долг ушёл с экрана: закрыт платежом или удалён. */
+  /** Долг удалён. Закрытый платежом остаётся на экране — с «Отменить» в тосте. */
   onGone?: () => void;
 }
 
@@ -75,12 +75,12 @@ export function useDebtDetail(options: UseDebtDetailOptions) {
 
   const { isDeleting, deleteDebt } = useDeleteDebt();
   const { isReopening, reopenDebt } = useReopenDebt();
-  const {
-    isOpen: isPaymentOpen,
-    draft: paymentDraft,
-    open: openPayment,
-    submit: submitPayment,
-  } = useDebtPaymentFlow({ userId, debt, onClosed: () => onGone?.() });
+  const settle = useDebtSettleFlow({
+    debts: () => {
+      const value = toValue(debt);
+      return value ? [value] : [];
+    },
+  });
   const {
     isOpen: isShareOpen,
     payload: sharePayload,
@@ -151,23 +151,21 @@ export function useDebtDetail(options: UseDebtDetailOptions) {
     isEditOpen,
     isDeleteOpen,
     isReopenOpen,
-    isPaymentOpen,
     isShareOpen,
-    paymentDraft,
     sharePayload,
     isDeleting,
     isReopening,
 
     openActions,
     openEdit,
-    openPayment,
     openShare,
     askDelete,
     askReopen,
     confirmDelete,
     confirmReopen,
-    submitPayment,
     togglePrivate,
+
+    settle,
   };
 
   provide(DEBT_DETAIL_KEY, api);

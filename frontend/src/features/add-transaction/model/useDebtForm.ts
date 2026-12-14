@@ -16,6 +16,9 @@ import {
 
 export type DebtFormData = DebtFormFields;
 
+/** С чем открыть панель долга: «Дать ещё» знает человека и направление. */
+export type DebtPrefill = Partial<Pick<DebtFormData, 'person_name' | 'debt_type'>>;
+
 /** Создание долга поверх общей модели формы: она держит поля, здесь — запрос. */
 export function useDebtForm() {
   const { toast } = useToast();

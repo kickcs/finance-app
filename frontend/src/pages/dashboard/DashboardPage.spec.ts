@@ -26,12 +26,19 @@ import { portfolioFixture } from '@/test/fixtures/portfolio';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { toLocalISODate } from '@/shared/lib/date';
+import { armSharedElement } from '@/shared/lib/view-transition';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.hoisted runs before vi.mock hoisting
 // ---------------------------------------------------------------------------
 const { navigateBackMock } = vi.hoisted(() => ({
   navigateBackMock: vi.fn(),
+}));
+
+// Морф в jsdom не играет — проверяем только, что кольцо его заводит.
+vi.mock('@/shared/lib/view-transition', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  armSharedElement: vi.fn(),
 }));
 
 vi.mock('@/app/router', () => ({
@@ -104,6 +111,7 @@ const routes = [
   { path: '/history', component: { template: '<div />' }, name: 'history' },
   { path: '/debts', component: { template: '<div />' }, name: 'debts-list' },
   { path: '/debts/new', component: { template: '<div />' }, name: 'new-debt' },
+  { path: '/debts/person/:person', component: { template: '<div />' }, name: 'debt-person' },
   { path: '/debts/:id', component: { template: '<div />' }, name: 'debt-detail' },
   { path: '/analytics', component: { template: '<div />' }, name: 'analytics' },
   {
@@ -723,15 +731,18 @@ describe('DashboardPage (телефон)', () => {
       expect(router.currentRoute.value.params.id).toBe('debt-2');
     });
 
-    it('человек с несколькими долгами открывает список долгов с фильтром по нему', async () => {
+    it('человек с несколькими долгами открывает «Записку», и сумма кольца перетекает в неё', async () => {
       useDebts([mockGivenDebtResponse, mockSecondGivenDebtResponse]);
       const { wrapper, router } = await renderPage();
+      vi.mocked(armSharedElement).mockClear();
 
       await wrapper.find('[data-testid="debt-person-Алексей_given"]').trigger('click');
       await flushPromises();
 
-      expect(router.currentRoute.value.name).toBe('debts-list');
-      expect(router.currentRoute.value.query.person).toBe('Алексей');
+      expect(armSharedElement).toHaveBeenCalledWith('person-Алексей_given');
+      expect(router.currentRoute.value.name).toBe('debt-person');
+      expect(router.currentRoute.value.params.person).toBe('Алексей');
+      expect(router.currentRoute.value.query.direction).toBe('given');
     });
 
     it('«Все» ведёт в список долгов', async () => {

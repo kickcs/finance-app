@@ -7,8 +7,8 @@ import {
   IsString,
   Min,
   Max,
-  MaxLength,
 } from 'class-validator';
+import { IsSettleWithWork, IsWorkCategoryId, IsWorkNote } from './work-off.validators';
 
 export class PayDebtDto {
   @IsNumber()
@@ -32,19 +32,12 @@ export class PayDebtDto {
   @IsString()
   excessCategoryId?: string;
 
-  /** Отработка: долг гасится работой, деньги по счетам не двигаются. */
-  @IsOptional()
-  @IsBoolean()
+  @IsSettleWithWork()
   settleWithWork?: boolean;
 
-  /** Что отработано — короткая заметка в описание отметки. */
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
+  @IsWorkNote()
   workNote?: string;
 
-  /** Категория работы: с ней отработка попадает в аналитику тратой/доходом. */
-  @IsOptional()
-  @IsString()
+  @IsWorkCategoryId()
   workCategoryId?: string;
 }

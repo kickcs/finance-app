@@ -5,5 +5,7 @@ export class PreviewCloseAllQuery {
     public readonly debtIds: string[],
     public readonly paymentAmount?: number,
     public readonly forgiveRemainder: boolean = false,
+    /** Отработка не терпит переплаты — предпросмотр откажет так же, как исполнение. */
+    public readonly settleWithWork: boolean = false,
   ) {}
 }

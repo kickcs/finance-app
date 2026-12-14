@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
+import type { QueryClient } from '@tanstack/vue-query';
 import {
   renderWithProviders,
   mockUser,
   createTestRouter,
   createTestQueryClient,
 } from '@/test/test-utils';
-import { debtQueryKeys } from '@/entities/debt';
+import { debtQueryKeys, debtsApi } from '@/entities/debt';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import DebtDetailPage from './DebtDetailPage.vue';
@@ -15,9 +16,15 @@ import {
   mockTakenDebtResponse,
   mockClosedDebtResponse,
   mockOverdueDebtResponse,
+  closeAllResultResponse,
+  settleMockDebts,
+  type CloseAllBody,
+  type MockDebtResponse,
 } from '@/test/mocks/handlers/debts';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { formatCurrency } from '@/shared/lib/format/currency';
+import { queryClient as appQueryClient } from '@/shared/api/queryClient';
+import { useToast } from '@/shared/lib/composables/useToast';
 
 // Mock app router — vi.hoisted runs before vi.mock hoisting
 const { goBackOrMock } = vi.hoisted(() => ({
@@ -29,8 +36,8 @@ vi.mock('@/app/router', () => ({
   resetOnboardingVerified: vi.fn(),
 }));
 
-// PaymentDrawer рендерит настоящую vaul-шторку; закрытие роняет jsdom на чтении
-// style отсоединённого узла — см. комментарий в стабе.
+// SettleDebtsSheet и DebtActionsSheet рендерят настоящую vaul-шторку; закрытие роняет
+// jsdom на чтении style отсоединённого узла — см. комментарий в стабе.
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
 // ---------------------------------------------------------------------------
@@ -42,14 +49,20 @@ const routes = [
 ];
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
+let currentRouter: ReturnType<typeof createTestRouter> | null = null;
 
-async function renderPage(debtId: string) {
+async function renderPage(
+  debtId: string,
+  options: { query?: string; queryClient?: QueryClient } = {},
+) {
   const router = createTestRouter(routes);
-  router.push(`/debts/${debtId}`);
+  currentRouter = router;
+  router.push(`/debts/${debtId}${options.query ? `?${options.query}` : ''}`);
   await router.isReady();
 
   currentWrapper = renderWithProviders(DebtDetailPage, {
     router,
+    queryClient: options.queryClient,
     provideAuth: { user: mockUser },
   });
   // Allow all queries (debts, accounts) to settle.
@@ -71,6 +84,41 @@ async function clickInBody(selector: string) {
   await flushPromises();
 }
 
+/** Тосты живут в общем сторе: «Отменить» берём оттуда, без рендера тостера. */
+const { toasts, dismissAll } = useToast();
+const openToast = (variant: string) => toasts.value.find((t) => t.open && t.variant === variant);
+
+/**
+ * `close-all` с записью тел запросов. Ответ считает `settleMockDebts`, а `onSettled`
+ * даёт тесту подменить то, что дальше отдаёт список долгов.
+ */
+function captureCloseAll(
+  debt: MockDebtResponse,
+  onSettled?: (settled: MockDebtResponse[]) => void,
+): CloseAllBody[] {
+  const bodies: CloseAllBody[] = [];
+  server.use(
+    http.post('*/api/debts/close-all', async ({ request }) => {
+      const body = (await request.json()) as CloseAllBody;
+      bodies.push(body);
+      const settled = settleMockDebts([debt], body);
+      onSettled?.(settled);
+      return HttpResponse.json(
+        closeAllResultResponse({
+          settlementId: 'settlement-7',
+          debts: settled,
+          paymentTransactionIds: [`tx-payment-${debt.id}`],
+        }),
+      );
+    }),
+  );
+  return bodies;
+}
+
+async function pressKeys(...keys: string[]) {
+  for (const key of keys) await clickInBody(`[data-testid="keypad-key-${key}"]`);
+}
+
 // ===========================================================================
 describe('DebtDetailPage', () => {
   beforeEach(() => {
@@ -82,6 +130,10 @@ describe('DebtDetailPage', () => {
     server.resetHandlers();
     currentWrapper?.unmount();
     currentWrapper = null;
+    currentRouter = null;
+    dismissAll();
+    // Расчёт правит singleton-кэш приложения — следующему тесту он чужой.
+    appQueryClient.clear();
     await flushPromises();
   });
 
@@ -165,6 +217,44 @@ describe('DebtDetailPage', () => {
       expect(currentWrapper.text()).toContain('Алексей');
     });
 
+    it('первый заход рисует долг из списка главной, не дожидаясь полного списка', async () => {
+      // Без этого экран снимался со спиннером, и сумме в переходе с главной не во что было перетечь.
+      server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
+      const queryClient = createTestQueryClient();
+      await queryClient.fetchQuery({
+        queryKey: debtQueryKeys.list(mockUser.id, 'active'),
+        queryFn: () => debtsApi.getAll('active'),
+      });
+
+      let releaseDebts!: () => void;
+      server.use(
+        http.get('*/api/debts', async () => {
+          await new Promise<void>((res) => {
+            releaseDebts = res;
+          });
+          return HttpResponse.json([mockGivenDebtResponse]);
+        }),
+      );
+
+      const router = createTestRouter(routes);
+      router.push(`/debts/${mockGivenDebtResponse.id}`);
+      await router.isReady();
+
+      currentWrapper = renderWithProviders(DebtDetailPage, {
+        router,
+        queryClient,
+        provideAuth: { user: mockUser },
+      });
+      await flushPromises();
+
+      expect(currentWrapper.find('[data-testid="debt-loading"]').exists()).toBe(false);
+      expect(currentWrapper.text()).toContain('Я дал в долг');
+
+      releaseDebts();
+      await flushPromises();
+      await flushPromises();
+    });
+
     it('shows debt person name in header', async () => {
       server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
       const wrapper = await renderPage(mockGivenDebtResponse.id);
@@ -223,11 +313,24 @@ describe('DebtDetailPage', () => {
       expect(meter.text()).toContain('50');
     });
 
-    it('shows payment button', async () => {
+    it('shows «Вернул всё» and «Вернул часть» instead of a single payment button', async () => {
       const wrapper = await renderPage(mockGivenDebtResponse.id);
-      const btn = wrapper.find('[data-testid="payment-btn"]');
-      expect(btn.exists()).toBe(true);
-      expect(btn.text()).toContain('Внести платёж');
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Вернул всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Вернул часть');
+      expect(wrapper.find('[data-testid="payment-btn"]').exists()).toBe(false);
+    });
+
+    it('genders the verb by the person: «Вернула всё» for Мария', async () => {
+      server.use(
+        http.get('*/api/debts', () =>
+          HttpResponse.json([
+            { ...mockGivenDebtResponse, personName: 'Мария', name: 'Долг от Мария' },
+          ]),
+        ),
+      );
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Вернула всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Вернула часть');
     });
 
     it('shows delete button inside the "more" menu', async () => {
@@ -279,6 +382,12 @@ describe('DebtDetailPage', () => {
       const wrapper = await renderPage(mockTakenDebtResponse.id);
       expect(wrapper.text()).toContain('Дата возврата');
     });
+
+    it('speaks for the user on a taken debt: «Отдал всё» / «Отдал часть»', async () => {
+      const wrapper = await renderPage(mockTakenDebtResponse.id);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').text()).toBe('Отдал всё');
+      expect(wrapper.find('[data-testid="settle-part-btn"]').text()).toBe('Отдал часть');
+    });
   });
 
   // -----------------------------------------------------------------------
@@ -303,9 +412,19 @@ describe('DebtDetailPage', () => {
       expect(wrapper.text()).not.toContain('Осталось');
     });
 
-    it('does NOT show payment button', async () => {
+    it('does NOT show the pay-all / pay-part buttons', async () => {
       const wrapper = await renderPage(mockClosedDebtResponse.id);
-      expect(wrapper.find('[data-testid="payment-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="settle-part-btn"]').exists()).toBe(false);
+    });
+
+    it('offers neither forgiving nor working off in the actions sheet', async () => {
+      const wrapper = await renderPage(mockClosedDebtResponse.id);
+      await wrapper.find('[data-testid="debt-more-btn"]').trigger('click');
+      await flushPromises();
+
+      expect(findInBody('[data-testid="forgive-debt-btn"]')).toBeNull();
+      expect(findInBody('[data-testid="work-debt-btn"]')).toBeNull();
     });
 
     it('keeps "Удалить долг" in the actions sheet for a closed debt too', async () => {
@@ -579,161 +698,196 @@ describe('DebtDetailPage', () => {
   });
 
   // -----------------------------------------------------------------------
-  // Payment Button
+  // Settle: «Вернул всё», «Вернул часть», прощение и отработка
   // -----------------------------------------------------------------------
-  describe('payment button', () => {
-    it('clicking payment button shows the payment drawer', async () => {
+  describe('settling the debt', () => {
+    beforeEach(() => {
+      server.use(http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])));
+    });
+
+    it('«Вернул всё» closes the debt through close-all at once and stays on the page', async () => {
+      // Список отвечает так, как ответил бы сервер после расчёта: долг уже закрыт.
+      let current: MockDebtResponse = mockGivenDebtResponse;
+      server.use(http.get('*/api/debts', () => HttpResponse.json([current])));
+      const bodies = captureCloseAll(mockGivenDebtResponse, ([settled]) => {
+        current = settled;
+      });
+      const strayPayments: string[] = [];
       server.use(
-        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
-        http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
+        http.post('*/api/debts/:id/payments', ({ params }) => {
+          strayPayments.push(params.id as string);
+          return HttpResponse.json({});
+        }),
       );
-      const wrapper = await renderPage(mockGivenDebtResponse.id);
 
-      const paymentBtn = wrapper.find('[data-testid="payment-btn"]');
-      expect(paymentBtn.exists()).toBe(true);
-
-      await paymentBtn.trigger('click');
+      // Кэш правит singleton приложения — на нём и смотрим, что экран обновился.
+      const wrapper = await renderPage(mockGivenDebtResponse.id, { queryClient: appQueryClient });
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
+      await flushPromises();
       await flushPromises();
 
-      const modal = wrapper.findComponent({ name: 'PaymentDrawer' });
-      expect(modal.exists()).toBe(true);
-      expect(modal.props('modelValue')).toBe(true);
+      // Без шторки и подтверждения: весь остаток на счёт долга, сумму считает сервер.
+      expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
+      expect(bodies).toEqual([{ debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1' }]);
+      expect(strayPayments).toEqual([]);
+
+      expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
+      expect(wrapper.text()).toContain('Погашен');
+      expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
+
+      const toast = openToast('undo');
+      expect(toast?.title).toContain('Долг закрыт');
+      expect(toast?.title).toContain('«Основной»');
+      expect(toast?.action?.label).toBe('Отменить');
+    });
+
+    it('«Отменить» in the toast reverses the whole settlement', async () => {
+      server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
+      captureCloseAll(mockGivenDebtResponse);
+      const reversed: string[] = [];
+      server.use(
+        http.post('*/api/debts/settlements/:settlementId/reverse', ({ params }) => {
+          reversed.push(params.settlementId as string);
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
+      await flushPromises();
+
+      openToast('undo')!.action!.onClick();
+      await flushPromises();
+      await flushPromises();
+
+      expect(reversed).toEqual(['settlement-7']);
+      expect(openToast('success')?.title).toBe('Отменили');
+    });
+
+    it('a failed settlement says so and leaves the buttons in place', async () => {
+      server.use(
+        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
+        http.post('*/api/debts/close-all', () =>
+          HttpResponse.json({ message: 'Долг уже закрыт' }, { status: 409 }),
+        ),
+      );
+
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
+      await flushPromises();
+      await flushPromises();
+
+      expect(openToast('undo')).toBeUndefined();
+      expect(openToast('error')?.title).toBe('Не удалось записать');
+      expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
+      const payAll = wrapper.find<HTMLButtonElement>('[data-testid="settle-all-btn"]');
+      expect(payAll.exists()).toBe(true);
+      expect(payAll.element.disabled).toBe(false);
+    });
+
+    it('«Вернул часть» opens the settle sheet and sends the typed amount', async () => {
+      server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
+      const bodies = captureCloseAll(mockGivenDebtResponse);
+
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
+
+      await wrapper.find('[data-testid="settle-part-btn"]').trigger('click');
+      await flushPromises();
+
+      expect(findInBody('[data-testid="settle-sheet"]')).not.toBeNull();
+      expect(bodies).toEqual([]);
+
+      await pressKeys('1', '0', '000');
+      expect(findInBody('[data-testid="keypad-amount-display"]')?.textContent).toContain('10');
+      await clickInBody('[data-testid="settle-submit"]');
+      await flushPromises();
+
+      // 10 000 из 30 000: долг остаётся открытым, шторка закрылась, экран — тот же.
+      expect(bodies).toEqual([
+        { debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1', paymentAmount: 10000 },
+      ]);
+      expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
+      expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
+      expect(openToast('undo')?.title).toContain('Записали платёж');
+    });
+
+    it('«Простить остаток» from the actions sheet forgives through close-all with zero amount', async () => {
+      server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
+      const bodies = captureCloseAll(mockGivenDebtResponse);
+
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      await wrapper.find('[data-testid="debt-more-btn"]').trigger('click');
+      await flushPromises();
+      await clickInBody('[data-testid="forgive-debt-btn"]');
+      await flushPromises();
+
+      expect(bodies).toEqual([
+        {
+          debtIds: [mockGivenDebtResponse.id],
+          accountId: 'acc-1',
+          paymentAmount: 0,
+          forgiveRemainder: true,
+        },
+      ]);
+      expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
+      expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
+      expect(openToast('undo')?.title).toContain('Простили');
+    });
+
+    it('«Отработал вместо денег» opens the settle sheet in work mode', async () => {
+      server.use(http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])));
+      const bodies = captureCloseAll(mockGivenDebtResponse);
+
+      const wrapper = await renderPage(mockGivenDebtResponse.id);
+      await wrapper.find('[data-testid="debt-more-btn"]').trigger('click');
+      await flushPromises();
+      await clickInBody('[data-testid="work-debt-btn"]');
+
+      const sheet = findInBody('[data-testid="settle-sheet"]');
+      expect(sheet).not.toBeNull();
+      expect(document.body.textContent).toContain('Сколько отработал Алексей?');
+      // Отработка без денег — счёта в шторке нет
+      expect(findInBody('[data-testid="settle-account"]')).toBeNull();
+
+      await pressKeys('5', '000');
+      await clickInBody('[data-testid="settle-submit"]');
+      await flushPromises();
+
+      expect(bodies).toEqual([
+        expect.objectContaining({
+          debtIds: [mockGivenDebtResponse.id],
+          paymentAmount: 5000,
+          settleWithWork: true,
+        }),
+      ]);
     });
   });
 
   // -----------------------------------------------------------------------
-  // Payment Confirm Flow
+  // Возврат в список после удаления
   // -----------------------------------------------------------------------
-  describe('payment confirm flow', () => {
-    it('processes partial payment and stays on page when debt not fully closed', async () => {
-      server.use(
-        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
-        http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
-        // GET /api/debts/:id — re-fetch for fresh data
-        http.get('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-      );
-
-      const router = createTestRouter(routes);
-      router.push(`/debts/${mockGivenDebtResponse.id}`);
-      await router.isReady();
-
-      currentWrapper = renderWithProviders(DebtDetailPage, {
-        router,
-        provideAuth: { user: mockUser },
-      });
-      await flushPromises();
-      await flushPromises();
-
-      // Open payment drawer
-      await currentWrapper.find('[data-testid="payment-btn"]').trigger('click');
-      await flushPromises();
-
-      // Emit partial payment (10000 < 30000 remaining, so debt stays open)
-      const modal = currentWrapper.findComponent({ name: 'PaymentDrawer' });
-      modal.vm.$emit('confirm', { amount: 10000, accountId: 'acc-1' });
-      await flushPromises();
-      await flushPromises();
-
-      // Should stay on detail page since debt not fully closed
-      expect(router.currentRoute.value.name).toBe('debt-detail');
-    });
-
-    it('navigates to debts list when payment fully closes the debt', async () => {
-      server.use(
-        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
-        http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
-        http.get('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-      );
-
-      const router = createTestRouter(routes);
-      router.push(`/debts/${mockGivenDebtResponse.id}`);
-      await router.isReady();
-
-      currentWrapper = renderWithProviders(DebtDetailPage, {
-        router,
-        provideAuth: { user: mockUser },
-      });
-      await flushPromises();
-      await flushPromises();
-
-      // Open payment drawer
-      await currentWrapper.find('[data-testid="payment-btn"]').trigger('click');
-      await flushPromises();
-
-      // Emit full payment (30000 >= 30000 remaining, so debt closes)
-      const modal = currentWrapper.findComponent({ name: 'PaymentDrawer' });
-      modal.vm.$emit('confirm', { amount: 30000, accountId: 'acc-1' });
-      await flushPromises();
-      await flushPromises();
-
-      // Should navigate to debts list since debt is fully closed
-      expect(router.currentRoute.value.name).toBe('debts-list');
-    });
-
+  describe('leaving after delete', () => {
     it('возвращает в список с тем же фильтром, из которого пришли', async () => {
       server.use(
         http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
         http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
-        http.get('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
       );
 
-      const router = createTestRouter(routes);
       // Фильтр списка приезжает сюда в адресе — с ним же и уезжает обратно
-      router.push(
-        `/debts/${mockGivenDebtResponse.id}?person=%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B5%D0%B9`,
-      );
-      await router.isReady();
-
-      currentWrapper = renderWithProviders(DebtDetailPage, {
-        router,
-        provideAuth: { user: mockUser },
+      const wrapper = await renderPage(mockGivenDebtResponse.id, {
+        query: 'person=%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B5%D0%B9',
       });
+
+      await wrapper.find('[data-testid="debt-more-btn"]').trigger('click');
+      await flushPromises();
+      await clickInBody('[data-testid="delete-debt-btn"]');
+      wrapper.findComponent({ name: 'DeleteDebtModal' }).vm.$emit('confirm');
       await flushPromises();
       await flushPromises();
 
-      await currentWrapper.find('[data-testid="payment-btn"]').trigger('click');
-      await flushPromises();
-
-      currentWrapper
-        .findComponent({ name: 'PaymentDrawer' })
-        .vm.$emit('confirm', { amount: 30000, accountId: 'acc-1' });
-      await flushPromises();
-      await flushPromises();
-
-      expect(router.currentRoute.value.name).toBe('debts-list');
-      expect(router.currentRoute.value.query.person).toBe('Алексей');
-    });
-
-    it('navigates to debts list when debt is forgiven (forgiveRemainder)', async () => {
-      server.use(
-        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
-        http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
-        http.get('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-      );
-
-      const router = createTestRouter(routes);
-      router.push(`/debts/${mockGivenDebtResponse.id}`);
-      await router.isReady();
-
-      currentWrapper = renderWithProviders(DebtDetailPage, {
-        router,
-        provideAuth: { user: mockUser },
-      });
-      await flushPromises();
-      await flushPromises();
-
-      // Open payment drawer
-      await currentWrapper.find('[data-testid="payment-btn"]').trigger('click');
-      await flushPromises();
-
-      // Emit forgive: amount=0, forgiveRemainder=true
-      const modal = currentWrapper.findComponent({ name: 'PaymentDrawer' });
-      modal.vm.$emit('confirm', { amount: 0, accountId: 'acc-1', forgiveRemainder: true });
-      await flushPromises();
-      await flushPromises();
-
-      // Should navigate to debts list since forgiveRemainder closes the debt
-      expect(router.currentRoute.value.name).toBe('debts-list');
+      expect(currentRouter!.currentRoute.value.name).toBe('debts-list');
+      expect(currentRouter!.currentRoute.value.query.person).toBe('Алексей');
     });
   });
 

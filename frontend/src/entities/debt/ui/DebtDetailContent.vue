@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { UButton, UIcon, UCard } from '@/shared/ui';
+import { UCard } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
-import { useHaptics } from '@/shared/lib/haptics';
 import DebtPaymentTimeline from './DebtPaymentTimeline.vue';
 import DebtHero from './DebtHero.vue';
-import { isDebtOverdue } from '../model/types';
+import DebtSettleButtons from './DebtSettleButtons.vue';
+import { getDebtDisplayName, isDebtOverdue } from '../model/types';
 import type { Debt, Transaction } from '@/shared/api/database.types';
 import type { AccountWithBalances } from '@/entities/account';
 
@@ -14,17 +14,12 @@ const props = defineProps<{
   transactions: Transaction[];
   accounts: AccountWithBalances[];
   transactionsLoading: boolean;
+  /** Расчёт уже летит — вторую оплату того же долга не начинаем. */
+  isSettling?: boolean;
 }>();
 
-// Всё, кроме платежа, живёт в шапке хоста (страница или панель) и её шторке действий
-const emit = defineEmits<{ payment: [] }>();
-
-const { trigger } = useHaptics();
-
-function handlePayment() {
-  trigger('selection');
-  emit('payment');
-}
+// Всё, кроме оплаты, живёт в шапке хоста (страница или панель) и её шторке действий
+const emit = defineEmits<{ 'pay-all': []; 'pay-part': [] }>();
 
 const linkedAccount = computed(() => {
   if (!props.debt.account_id) return null;
@@ -42,17 +37,15 @@ const hasMeta = computed(() => !!props.debt.next_payment_date || !!linkedAccount
     <DebtHero :debt="debt" />
 
     <!-- «Редактировать» и «Ещё» переехали в шапку страницы -->
-    <UButton
+    <DebtSettleButtons
       v-if="!debt.is_closed"
-      variant="primary"
+      :direction="debt.debt_type"
+      :person-name="getDebtDisplayName(debt)"
+      :disabled="isSettling"
       size="lg"
-      full-width
-      data-testid="payment-btn"
-      @click="handlePayment"
-    >
-      <UIcon name="payments" size="sm" class="mr-1.5" />
-      Внести платёж
-    </UButton>
+      @all="emit('pay-all')"
+      @part="emit('pay-part')"
+    />
 
     <div v-if="debt.description" class="px-1">
       <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark mb-1">

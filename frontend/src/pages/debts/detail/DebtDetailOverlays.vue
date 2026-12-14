@@ -2,7 +2,7 @@
 import { DebtActionsSheet } from '@/entities/debt';
 import { DeleteDebtModal } from '@/features/delete-debt';
 import { ReopenDebtModal } from '@/features/reopen-debt';
-import { PaymentDrawer } from '@/features/pay-debt';
+import { SettleDebtsSheet } from '@/features/pay-debt';
 import { EditDebtDrawer } from '@/features/edit-debt';
 import { ShareDebtsDrawer } from '@/features/share-debts';
 import { useDebtDetailContext } from '../model/useDebtDetail';
@@ -20,9 +20,7 @@ const {
   isEditOpen,
   isDeleteOpen,
   isReopenOpen,
-  isPaymentOpen,
   isShareOpen,
-  paymentDraft,
   sharePayload,
   isDeleting,
   isReopening,
@@ -30,10 +28,21 @@ const {
   askReopen,
   confirmDelete,
   confirmReopen,
-  submitPayment,
   togglePrivate,
   openShare,
+  title,
+  settle,
 } = useDebtDetailContext();
+const {
+  isSheetOpen,
+  sheetMode,
+  accountId,
+  draft,
+  debts: openDebts,
+  forgive,
+  openWork,
+  submitPart,
+} = settle;
 </script>
 
 <template>
@@ -44,6 +53,8 @@ const {
     @share="openShare"
     @delete="askDelete"
     @reopen="askReopen"
+    @forgive="forgive"
+    @work="openWork"
     @toggle-private="togglePrivate"
   />
 
@@ -64,12 +75,17 @@ const {
     @confirm="confirmDelete"
   />
 
-  <PaymentDrawer
-    v-model="isPaymentOpen"
-    :debt="debt"
+  <SettleDebtsSheet
+    v-if="debt"
+    v-model="isSheetOpen"
+    :mode="sheetMode"
+    :debts="openDebts"
+    :person-name="title"
+    :direction="debt.debt_type"
     :accounts="accounts"
-    :draft="paymentDraft"
-    @confirm="submitPayment"
+    :account-id="accountId"
+    :draft="draft"
+    @confirm="submitPart"
   />
 
   <ShareDebtsDrawer v-model="isShareOpen" :payload="sharePayload" />

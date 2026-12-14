@@ -11,6 +11,7 @@ export const ROUTE_NAMES = {
   NEW_TRANSACTION: 'new-transaction',
   DEBTS_LIST: 'debts-list',
   DEBT_DETAIL: 'debt-detail',
+  DEBT_PERSON: 'debt-person',
   PROFILE: 'profile',
   CHANGELOG: 'changelog',
   SETTINGS_CURRENCY: 'settings-currency',

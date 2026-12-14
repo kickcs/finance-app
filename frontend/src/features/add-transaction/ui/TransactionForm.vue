@@ -8,6 +8,7 @@ import type { Category } from '@/entities/category';
 import type { AccountWithBalances } from '@/entities/account';
 import type { SplitExpenseData, SplitMethod } from '@/features/split-expense';
 import type { TransactionFormData, TransactionType } from '../model/useTransactionForm';
+import type { DebtPrefill } from '../model/useDebtForm';
 import { useHashtags, useRecentTransactions } from '@/entities/transaction';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHashtagSuggestions } from '../model/useHashtagSuggestions';
@@ -41,6 +42,7 @@ const props = defineProps<{
   ready?: boolean;
   /** Десктопная модалка: подвал без safe-area и без компенсации `-mx-4`. */
   flush?: boolean;
+  debtPrefill?: DebtPrefill;
 }>();
 
 const emit = defineEmits<{
@@ -493,6 +495,7 @@ const expensePanelHandlers = {
           :accounts="accounts"
           :default-account-id="defaultAccountId"
           :flush="flush"
+          :prefill="debtPrefill"
           @submitted="emit('debt-submitted')"
           @update:account-id="handleAccountChange"
           @balance-effect="debtEffect = $event"

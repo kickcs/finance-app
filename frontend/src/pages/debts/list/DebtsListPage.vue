@@ -8,9 +8,10 @@ import {
   DebtsSummaryCard,
   PersonDebtRow,
   MutualDebtCard,
+  DebtSettleButtons,
 } from '@/entities/debt';
 import { OffsetDebtsModal } from '@/features/offset-debts';
-import { CloseAllDebtsDrawer } from '@/features/pay-debt';
+import { SettleDebtsSheet } from '@/features/pay-debt';
 import { ShareDebtsDrawer } from '@/features/share-debts';
 import DebtDetailPanel from '../detail/DebtDetailPanel.vue';
 import DebtDetailOverlays from '../detail/DebtDetailOverlays.vue';
@@ -62,20 +63,15 @@ const {
   showOffsetModal,
   offsetPosition,
   isOffsetting,
-  showCloseAllDrawer,
-  closeAllPersonName,
-  closeAllDebtsForPerson,
-  canCloseAll,
-  isClosing,
+  personSettle,
   accounts,
   goBack,
   handleDebtClick,
   handlePersonClick,
   handleAddDebt,
   clearFilter,
+  showClosed,
   closeDetail,
-  openCloseAllForPerson,
-  handleCloseAll,
   openOffset,
   handleOffset,
   handleRefresh,
@@ -86,6 +82,19 @@ const {
   canShare,
   openShare,
 } = useDebtsPage();
+
+const {
+  debts: settleDebts,
+  isSettling,
+  isSheetOpen: isSettleSheetOpen,
+  sheetMode,
+  accountId: settleAccountId,
+  draft: settleDraft,
+  settleAll,
+  openPart,
+  submitPart,
+} = personSettle;
+const settleDirection = computed(() => settleDebts.value[0]?.debt_type ?? 'given');
 
 /**
  * Единственный скроллер страницы живёт внутри MasterDetailLayout и отдаётся
@@ -291,22 +300,42 @@ useIntersectionObserver(
                       "
                       @click="handleDebtClick(debt)"
                     />
-                    <UButton
-                      v-if="canCloseAll"
-                      variant="secondary"
-                      full-width
+                    <DebtSettleButtons
+                      v-if="settleDebts.length > 1"
                       class="mt-3"
-                      data-testid="close-all-btn"
-                      @click="(trigger('selection'), openCloseAllForPerson(personFilter))"
-                    >
-                      <UIcon name="check_circle" size="sm" />
-                      Закрыть все долги
-                    </UButton>
+                      :direction="settleDirection"
+                      :person-name="personFilter ?? ''"
+                      :disabled="isSettling"
+                      @all="settleAll"
+                      @part="openPart"
+                    />
                   </div>
 
                   <!-- Empty State: filtered by currency -->
                   <UCard v-else-if="currencyFilter" data-testid="empty-state-filtered" class="py-4">
                     <EmptyState v-bind="currencyFilterEmptyProps" />
+                  </UCard>
+
+                  <!-- Всё с человеком закрыто: фильтр не снимаем, иначе «Отменить» вернуло
+                       бы долги в список, который пользователь уже не видит -->
+                  <UCard v-else-if="personFilter" data-testid="empty-state-person" class="py-4">
+                    <EmptyState
+                      icon="check_circle"
+                      :title="`${personFilter}: открытых долгов нет`"
+                      description="Всё закрыто — история осталась в закрытых"
+                      icon-bg-class="bg-success/10 text-success"
+                      :action="{ label: 'Закрытые долги', onClick: showClosed }"
+                    />
+                    <div class="-mt-6 pb-2 text-center">
+                      <button
+                        type="button"
+                        data-testid="empty-state-person-reset"
+                        class="rounded-lg px-2 py-1 text-body-sm text-text-secondary-light transition-colors hover:text-text-primary-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-secondary-dark dark:hover:text-text-primary-dark"
+                        @click="clearFilter"
+                      >
+                        Все люди
+                      </button>
+                    </div>
                   </UCard>
 
                   <!-- Empty State: no debts at all -->
@@ -380,13 +409,16 @@ useIntersectionObserver(
     </MasterDetailLayout>
 
     <!-- Modals -->
-    <CloseAllDebtsDrawer
-      v-model="showCloseAllDrawer"
-      :debts="closeAllDebtsForPerson"
-      :person-name="closeAllPersonName || personFilter || ''"
+    <SettleDebtsSheet
+      v-model="isSettleSheetOpen"
+      :mode="sheetMode"
+      :debts="settleDebts"
+      :person-name="filteredPerson?.hasPrivate ? '•••' : personFilter || ''"
+      :direction="settleDirection"
       :accounts="accounts"
-      :is-closing="isClosing"
-      @confirm="handleCloseAll"
+      :account-id="settleAccountId"
+      :draft="settleDraft"
+      @confirm="submitPart"
     />
     <OffsetDebtsModal
       v-model="showOffsetModal"

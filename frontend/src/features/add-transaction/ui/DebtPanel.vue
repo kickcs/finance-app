@@ -9,6 +9,7 @@ import { useDebts, DueDateField, DebtDirectionPill } from '@/entities/debt';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
 import type { AccountWithBalances } from '@/entities/account';
+import type { DebtPrefill } from '../model/useDebtForm';
 import { useDebtForm } from '../model/useDebtForm';
 import { DatePickerField } from '@/shared/ui/date-picker';
 import SubmitBar from './SubmitBar.vue';
@@ -22,6 +23,7 @@ const props = defineProps<{
   defaultAccountId?: string | null;
   /** Десктопная модалка: подвал без safe-area и без компенсации `-mx-4`. */
   flush?: boolean;
+  prefill?: DebtPrefill;
 }>();
 
 const emit = defineEmits<{
@@ -48,6 +50,9 @@ const { people, createPerson } = usePeople(userId);
 const { debts } = useDebts(userId, { status: 'active' });
 const { trigger } = useHaptics();
 const { formData, isValid, isSubmitting, error, createDebt, updateField } = useDebtForm();
+
+if (props.prefill?.person_name) updateField('person_name', props.prefill.person_name);
+if (props.prefill?.debt_type) updateField('debt_type', props.prefill.debt_type);
 
 // Карточка суммы — единственный редактор суммы и валюты долга; своя модель
 // подтягивается за ней, а обратный ход идёт через `update:currency` при смене

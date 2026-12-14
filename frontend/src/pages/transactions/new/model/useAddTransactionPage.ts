@@ -1,6 +1,10 @@
 import { ref, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useTransactionForm, useSubmitTransaction } from '@/features/add-transaction';
+import {
+  useTransactionForm,
+  useSubmitTransaction,
+  type DebtPrefill,
+} from '@/features/add-transaction';
 import { useAccounts } from '@/entities/account';
 import { useCategories } from '@/entities/category';
 import { useProfile } from '@/shared/api';
@@ -39,6 +43,13 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
 
   // Локальная ошибка валидации — отдельно от ошибки мутации, та уходит в тост.
   const validationError = ref<string | null>(null);
+
+  // «Дать ещё» из «Записки» приходит с человеком и направлением в адресе.
+  const debtType = route.query.debtType;
+  const debtPrefill: DebtPrefill = {
+    person_name: typeof route.query.person === 'string' ? route.query.person : undefined,
+    debt_type: debtType === 'given' || debtType === 'taken' ? debtType : undefined,
+  };
 
   const {
     splitData,
@@ -164,6 +175,7 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
   }
 
   return {
+    debtPrefill,
     accounts,
     accountsLoading,
     expenseCategories,

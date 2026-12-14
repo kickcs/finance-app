@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import SetBudgetSheet from './ui/SetBudgetSheet.vue';
-import BudgetKeypad from './ui/BudgetKeypad.vue';
+import { AmountKeypad } from '@/shared/ui/keypad';
 
 /**
  * `UOverlay` уводит содержимое в портал, а закрытие vaul-шторки в jsdom роняет
@@ -33,10 +33,10 @@ async function renderAndOpen(props: Record<string, unknown> = {}) {
   return wrapper;
 }
 
-const input = () => wrapper!.get<HTMLInputElement>('[data-testid="budget-amount-input"]');
-const display = () => wrapper!.get('[data-testid="budget-amount-display"]').text();
+const input = () => wrapper!.get<HTMLInputElement>('[data-testid="keypad-amount-input"]');
+const display = () => wrapper!.get('[data-testid="keypad-amount-display"]').text();
 const saveBtn = () => wrapper!.get<HTMLButtonElement>('[data-testid="save-btn"]');
-const key = (name: string) => wrapper!.get(`[data-testid="budget-key-${name}"]`);
+const key = (name: string) => wrapper!.get(`[data-testid="keypad-key-${name}"]`);
 
 async function type(value: string) {
   await input().setValue(value);
@@ -86,7 +86,7 @@ describe('SetBudgetSheet', () => {
       await renderAndOpen({ currentAmount: 750_000 });
       expect(wrapper!.find('input').exists()).toBe(false);
       expect(display()).toBe('750 000');
-      expect(wrapper!.get('[data-testid="budget-amount-display"]').attributes('aria-live')).toBe(
+      expect(wrapper!.get('[data-testid="keypad-amount-display"]').attributes('aria-live')).toBe(
         'polite',
       );
     });
@@ -152,7 +152,7 @@ describe('SetBudgetSheet', () => {
         await backspace.trigger('click');
 
         expect(display()).toBe('0');
-        expect(wrapper!.findComponent(BudgetKeypad).emitted('press')).toEqual([['clear']]);
+        expect(wrapper!.findComponent(AmountKeypad).emitted('press')).toEqual([['clear']]);
       });
 
       it('короткое нажатие стирает одну цифру', async () => {
@@ -202,7 +202,7 @@ describe('SetBudgetSheet', () => {
       await renderAndOpen();
       expect(input().attributes('inputmode')).toBe('decimal');
       expect(document.activeElement).toBe(input().element);
-      expect(wrapper!.find('[data-testid="budget-keypad"]').exists()).toBe(false);
+      expect(wrapper!.find('[data-testid="amount-keypad"]').exists()).toBe(false);
     });
 
     it('подставляет текущий бюджет с разрядами', async () => {

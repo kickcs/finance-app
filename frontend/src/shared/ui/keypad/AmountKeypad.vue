@@ -1,13 +1,28 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
 import { UIcon } from '@/shared/ui/icon';
 import { useHaptics } from '@/shared/lib/haptics';
-import type { BudgetKey } from '../model/keypad';
+import type { KeypadKey } from './keypad';
 
-const emit = defineEmits<{ press: [key: BudgetKey] }>();
+const props = withDefaults(
+  defineProps<{
+    /** Валюта с дробью (доллары, рубли): вместо «000» — запятая. */
+    decimal?: boolean;
+  }>(),
+  { decimal: false },
+);
 
-// «000» вместо точки: бюджет целый и в сумах исчисляется миллионами.
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'] as const;
+const emit = defineEmits<{ press: [key: KeypadKey] }>();
+
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+
+// «000» вместо запятой у сумов: они целые и исчисляются миллионами.
+const keys = computed(() => [
+  ...DIGITS.map((key) => ({ key, label: key })),
+  props.decimal ? { key: 'decimal' as const, label: ',' } : { key: '000' as const, label: '000' },
+  { key: '0' as const, label: '0' },
+]);
 
 const LONG_PRESS_MS = 500;
 
@@ -45,20 +60,21 @@ function onBackspaceClick() {
 </script>
 
 <template>
-  <div class="grid grid-cols-3 gap-2" data-testid="budget-keypad">
+  <div class="grid grid-cols-3 gap-2" data-testid="amount-keypad">
     <button
-      v-for="key in KEYS"
+      v-for="{ key, label } in keys"
       :key="key"
       type="button"
-      :data-testid="`budget-key-${key}`"
+      :data-testid="`keypad-key-${key}`"
+      :aria-label="key === 'decimal' ? 'Запятая' : undefined"
       :class="KEY_CLASS"
       @click="emit('press', key)"
     >
-      {{ key }}
+      {{ label }}
     </button>
     <button
       type="button"
-      data-testid="budget-key-backspace"
+      data-testid="keypad-key-backspace"
       aria-label="Стереть, удерживайте, чтобы очистить"
       :class="KEY_CLASS"
       @pointerdown="onBackspaceDown"

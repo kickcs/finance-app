@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useQueryClient } from '@tanstack/vue-query';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { UButton, UIcon } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
-import { useDebts, type Debt } from '@/entities/debt';
+import { findCachedDebt, useDebts, type Debt } from '@/entities/debt';
 import { goBackOr } from '@/app/router';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useDebtDetail } from '../model/useDebtDetail';
@@ -16,22 +17,32 @@ const route = useRoute();
 const { userId } = useCurrentUser();
 
 const debtId = computed(() => route.params.id as string);
+const queryClient = useQueryClient();
 const { debts, isLoading, isFetching } = useDebts(userId);
-const debt = computed<Debt | null>(() => debts.value.find((d) => d.id === debtId.value) ?? null);
+
+/**
+ * Пока полный список едет, долг берём из уже показанных списков (главная, лента долгов):
+ * иначе первый заход снимался со спиннером, и сумме в переходе не во что было перетечь.
+ */
+const debt = computed<Debt | null>(() => {
+  const loaded = debts.value.find((d) => d.id === debtId.value);
+  if (loaded) return loaded;
+  if (!isFetching.value || !userId.value) return null;
+  return findCachedDebt(queryClient, userId.value, debtId.value);
+});
 
 /**
  * «Долг не найден» — ответ, а не пауза. Список долгов лежит в кэше и обновляется
  * фоном, поэтому только что созданный долг в нём сначала отсутствует: без этой
  * проверки экран открывался пустой заглушкой и через мгновение подменял её.
  */
-const isResolving = computed(() => isLoading.value || (!debt.value && isFetching.value));
+const isResolving = computed(() => !debt.value && (isLoading.value || isFetching.value));
 
 const { title, openEdit, openActions } = useDebtDetail({
   debt,
   isLoading: isResolving,
-  // Долг закрылся или удалён — смотреть больше нечего. Фильтр списка приезжает
-  // в адресе вместе с переходом сюда и уходит обратно тем же путём, поэтому
-  // человек возвращается к тому же списку, из которого пришёл.
+  // Удалённый долг смотреть нечего (оплаченный остаётся — с «Отменить» в тосте).
+  // Фильтр списка приезжает в адресе и уходит обратно тем же путём.
   onGone: () => router.replace({ name: ROUTE_NAMES.DEBTS_LIST, query: route.query }),
 });
 

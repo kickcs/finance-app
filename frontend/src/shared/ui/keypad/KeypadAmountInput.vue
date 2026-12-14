@@ -2,21 +2,28 @@
 import { computed } from 'vue';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { cn } from '@/shared/lib/utils';
+import { formatKeypadDraft } from './keypad';
 
 /**
- * Сумма бюджета героем — та же механика `useAmountInput`, что у «Новой транзакции».
- * `AmountHeadline` оттуда не взять: он из другой фичи и несёт выбор счёта и валюты.
+ * Сумма героем для шторок с `AmountKeypad` — та же механика `useAmountInput`, что у
+ * «Новой транзакции». На компьютере вместо клавиатуры под суммой лежит скрытое поле.
  */
-const props = defineProps<{
-  currency: string;
-  currencySymbol: string;
-  autofocus?: boolean;
-  /**
-   * Сумму набирают на `BudgetKeypad`: поля нет, иначе тап по сумме открыл бы
-   * системную клавиатуру, а шторка по высоте содержимого под неё не подстраивается.
-   */
-  keypad?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    currency: string;
+    currencySymbol: string;
+    autofocus?: boolean;
+    /**
+     * Сумму набирают на `AmountKeypad`: поля нет, иначе тап по сумме открыл бы
+     * системную клавиатуру, а шторка по высоте содержимого под неё не подстраивается.
+     */
+    keypad?: boolean;
+    /** Черновик из `useKeypadAmount`: с клавиатуры набирают «12,», которого в числе нет. */
+    draft?: string;
+    label?: string;
+  }>(),
+  { autofocus: false, keypad: false, label: 'Сумма' },
+);
 
 const amount = defineModel<number>({ required: true });
 
@@ -33,9 +40,15 @@ const {
   onChange: (value) => (amount.value = value),
 });
 
-// Бюджет в сумах — семь-восемь цифр; длиннее на крупном кегле в шторку не влезает.
+const shownAmount = computed(() =>
+  props.keypad && props.draft !== undefined ? formatKeypadDraft(props.draft) : displayAmount.value,
+);
+// Начатая «0,» уже набрана — гасить её серым как пустую сумму незачем.
+const isEmpty = computed(() => !amount.value && !(props.keypad && props.draft));
+
+// Суммы в сумах — семь-восемь цифр; длиннее на крупном кегле в шторку не влезает.
 const sizeClass = computed(() =>
-  displayAmount.value.replace(/\D/g, '').length <= 8 ? 'text-display' : 'text-h1',
+  shownAmount.value.replace(/\D/g, '').length <= 8 ? 'text-display' : 'text-h1',
 );
 </script>
 
@@ -48,8 +61,8 @@ const sizeClass = computed(() =>
       type="text"
       inputmode="decimal"
       :value="rawValue"
-      aria-label="Сумма бюджета"
-      data-testid="budget-amount-input"
+      :aria-label="label"
+      data-testid="keypad-amount-input"
       class="absolute inset-0 h-full w-full cursor-text opacity-0 caret-transparent"
       @input="onInput"
       @keydown.enter.prevent
@@ -57,19 +70,19 @@ const sizeClass = computed(() =>
 
     <div class="pointer-events-none flex items-baseline justify-center gap-1.5">
       <span
-        data-testid="budget-amount-display"
+        data-testid="keypad-amount-display"
         :aria-live="keypad ? 'polite' : undefined"
         :class="
           cn(
-            'budget-amount font-bold leading-none tracking-tight tabular-nums',
+            'keypad-amount font-bold leading-none tracking-tight tabular-nums',
             sizeClass,
-            amount
-              ? 'text-text-primary-light dark:text-text-primary-dark'
-              : 'text-text-tertiary-light dark:text-text-tertiary-dark',
+            isEmpty
+              ? 'text-text-tertiary-light dark:text-text-tertiary-dark'
+              : 'text-text-primary-light dark:text-text-primary-dark',
           )
         "
       >
-        {{ displayAmount }}
+        {{ shownAmount }}
       </span>
 
       <!-- С клавиатурой на экране фокуса нет, но курсор всё равно горит: сумма набирается сюда. -->
@@ -90,7 +103,7 @@ const sizeClass = computed(() =>
 </template>
 
 <style scoped>
-.budget-amount {
+.keypad-amount {
   transition:
     font-size 200ms cubic-bezier(0.4, 0, 0.2, 1),
     color 200ms ease;
@@ -113,7 +126,7 @@ const sizeClass = computed(() =>
   .animate-caret-blink {
     animation: none;
   }
-  .budget-amount {
+  .keypad-amount {
     transition: none;
   }
 }

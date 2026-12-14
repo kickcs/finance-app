@@ -67,18 +67,15 @@ function startsTakenGroup(index: number): boolean {
   );
 }
 
-// Кольцо с одним долгом открывает сам долг — его сумма перетекает в экран долга.
+// Сумма кольца перетекает в экран: один долг — в экран долга, несколько — в «Записку».
 function sharedId(person: DebtPerson): string {
   return person.debts.length === 1 ? `debt-${person.debts[0].id}` : `person-${person.key}`;
 }
 
 function open(person: DebtPerson) {
-  if (person.debts.length !== 1) {
-    nav.toDebts(person.personName);
-    return;
-  }
   armSharedElement(sharedId(person));
-  nav.toDebt(person.debts[0]);
+  if (person.debts.length === 1) nav.toDebt(person.debts[0]);
+  else nav.toDebtPerson(person.personName, person.direction);
 }
 </script>
 

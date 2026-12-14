@@ -12,6 +12,7 @@ import {
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { IsSettleWithWork, IsWorkCategoryId, IsWorkNote } from './work-off.validators';
 
 /** Предпросмотр считает план по долгам и сумме: счёт, переплата и дата нужны только исполнению. */
 export class PreviewCloseAllDto {
@@ -32,6 +33,9 @@ export class PreviewCloseAllDto {
   @IsOptional()
   @IsBoolean()
   forgiveRemainder?: boolean;
+
+  @IsSettleWithWork()
+  settleWithWork?: boolean;
 }
 
 export class CloseAllDebtsDto extends PreviewCloseAllDto {
@@ -46,4 +50,10 @@ export class CloseAllDebtsDto extends PreviewCloseAllDto {
   @IsOptional()
   @IsDateString()
   date?: string;
+
+  @IsWorkNote()
+  workNote?: string;
+
+  @IsWorkCategoryId()
+  workCategoryId?: string;
 }

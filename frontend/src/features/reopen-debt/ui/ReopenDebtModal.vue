@@ -25,7 +25,7 @@ const emit = defineEmits<{
 const expectsRecords = computed(() => debtHasClosingRecords(props.debt));
 const recordsUnknown = computed(() => props.closingRecords.length === 0 && expectsRecords.value);
 
-// Расчёт «Закрыть все» или зачёта общий для нескольких долгов: у закрытия без
+// Расчёт по нескольким долгам или зачёт общий для них всех: у закрытия без
 // расчёта (старый патч) других долгов нет.
 const closedBySettlement = computed(() => props.closingRecords.some((t) => !!t.settlement_id));
 

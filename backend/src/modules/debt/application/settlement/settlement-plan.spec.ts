@@ -30,7 +30,7 @@ describe('round2', () => {
 });
 
 describe('planPayment', () => {
-  const base = { amount: 0, forgiveRemainder: false, settleWithWork: false };
+  const base = { amount: 0, forgiveRemainder: false };
 
   describe('рассчитанный план', () => {
     it.each([
@@ -107,7 +107,7 @@ describe('planPayment', () => {
       },
       {
         name: 'отработка на весь остаток',
-        input: { remaining: 300, amount: 300, settleWithWork: true, workCategoryId: 'work' },
+        input: { remaining: 300, amount: 300, work: { categoryId: 'work' } },
         expected: {
           actualPayment: 300,
           excess: 0,
@@ -167,7 +167,7 @@ describe('planPayment', () => {
         input: {
           remaining: 300,
           amount: 350,
-          settleWithWork: true,
+          work: {},
           excessCategoryId: 'cat-excess',
         },
         message: 'Отработка не может превышать остаток долга',
@@ -177,8 +177,7 @@ describe('planPayment', () => {
         input: {
           remaining: 300,
           amount: 100,
-          settleWithWork: true,
-          workCategoryId: 'debt_return_to_me',
+          work: { categoryId: 'debt_return_to_me' },
         },
         message: 'Некорректная категория работы',
       },
@@ -505,6 +504,39 @@ describe('planCloseAll', () => {
   });
 });
 
+describe('planCloseAll: отработка', () => {
+  const given = [
+    debt('g-2', 'given', 200, '2026-01-02T00:00:00Z'),
+    debt('g-1', 'given', 100, '2026-01-01T00:00:00Z'),
+  ];
+
+  it('частичная отработка гасит долги старыми первыми, как деньги', () => {
+    const plan = planCloseAll(given, {
+      paymentAmount: 150,
+      forgiveRemainder: false,
+      settleWithWork: true,
+    });
+
+    expect(plan.excess).toBe(0);
+    expect(plan.payments).toStrictEqual([
+      { debtId: 'g-1', amount: 100, forgive: false, withExcess: false },
+      { debtId: 'g-2', amount: 50, forgive: false, withExcess: false },
+    ]);
+  });
+
+  it('отработка всего остатка без суммы закрывает каждый долг', () => {
+    const plan = planCloseAll(given, { forgiveRemainder: false, settleWithWork: true });
+
+    expect(plan.payments.map((p) => p.amount)).toStrictEqual([100, 200]);
+  });
+
+  it('отработка больше остатка — 400: лишний труд записать некуда', () => {
+    expect(() =>
+      planCloseAll(given, { paymentAmount: 301, forgiveRemainder: false, settleWithWork: true }),
+    ).toThrow(new BadRequestException('Отработка не может превышать остаток долга'));
+  });
+});
+
 describe('planCloseAllMixed', () => {
   const debts = [
     debt('new', 'given', 20, '2026-02-01T00:00:00Z'),
@@ -545,5 +577,11 @@ describe('planCloseAllMixed', () => {
     ['нулевая сумма без прощения', { paymentAmount: 0, forgiveRemainder: false }],
   ])('%s: 400', (_name, input) => {
     expect(() => planCloseAllMixed(debts, input)).toThrow(new BadRequestException(MIXED_ERROR));
+  });
+
+  it('отработка в разных валютах — 400 даже на весь остаток', () => {
+    expect(() =>
+      planCloseAllMixed(debts, { forgiveRemainder: false, settleWithWork: true }),
+    ).toThrow(BadRequestException);
   });
 });

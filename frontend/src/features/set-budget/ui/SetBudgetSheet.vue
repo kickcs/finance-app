@@ -12,9 +12,7 @@ import { getCachedDateFormat } from '@/shared/lib/format/intlCache';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useFinancialPeriod } from '@/shared/lib/hooks/useFinancialPeriod';
 import { useIsDesktop } from '@/shared/lib/platform';
-import { applyBudgetKey, type BudgetKey } from '../model/keypad';
-import BudgetAmountInput from './BudgetAmountInput.vue';
-import BudgetKeypad from './BudgetKeypad.vue';
+import { AmountKeypad, KeypadAmountInput, useKeypadAmount } from '@/shared/ui/keypad';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -47,6 +45,8 @@ watch(
   { immediate: true },
 );
 
+const { draft, fractionDigits, press } = useKeypadAmount(amount, currency);
+
 const currencySymbol = computed(() => getCurrencySymbol(currency.value));
 
 // Финансовый месяц может начинаться не с первого числа — показываем, к каким дням относится сумма.
@@ -75,10 +75,6 @@ const canSave = computed(
   () => amount.value > 0 && amount.value !== (props.currentAmount ?? 0) && !props.isSaving,
 );
 
-function onKey(key: BudgetKey) {
-  amount.value = applyBudgetKey(amount.value, key);
-}
-
 function handleSave() {
   if (!canSave.value) return;
   emit('save', amount.value);
@@ -101,12 +97,14 @@ function handleSave() {
           {{ periodLabel }}
         </p>
 
-        <BudgetAmountInput
+        <KeypadAmountInput
           v-model="amount"
           :currency="currency"
           :currency-symbol="currencySymbol"
           :autofocus="modelValue"
           :keypad="!isDesktop"
+          :draft="draft"
+          label="Сумма бюджета"
         />
       </div>
 
@@ -147,7 +145,7 @@ function handleSave() {
       </p>
 
       <!-- Клавиатура и кнопка — отдельная группа: подсказка не должна липнуть к клавишам. -->
-      <BudgetKeypad v-if="!isDesktop" class="mt-3" @press="onKey" />
+      <AmountKeypad v-if="!isDesktop" class="mt-3" :decimal="fractionDigits > 0" @press="press" />
 
       <UButton
         variant="primary"

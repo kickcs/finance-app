@@ -5,7 +5,6 @@ import {
   restoreDebtCaches,
   applyDebtUpdate,
   applyDebtRemove,
-  buildDebtPaymentPatch,
 } from './debtCache';
 import { debtQueryKeys } from './queryKeys';
 import type { Debt } from '@/shared/api/database.types';
@@ -241,39 +240,6 @@ describe('debtCache', () => {
       expect(group.debts.map((d) => d.id)).toEqual(['debt-c']);
       expect(page.totalDebtsCount).toBe(2);
       expect(page.totalSummary.totalGiven.USD).toBe(30);
-    });
-  });
-
-  describe('buildDebtPaymentPatch', () => {
-    const debt = makeDebt({ remaining_amount: 100 });
-
-    it('partial payment decreases remaining without closing', () => {
-      expect(buildDebtPaymentPatch(debt, 40, false)).toEqual({
-        remaining_amount: 60,
-        is_closed: false,
-      });
-    });
-
-    it('full payment closes the debt and stamps closed_at', () => {
-      const patch = buildDebtPaymentPatch(debt, 100, false);
-      expect(patch.remaining_amount).toBe(0);
-      expect(patch.is_closed).toBe(true);
-      expect(patch.closed_at).toEqual(expect.any(String));
-    });
-
-    it('overpayment closes the debt', () => {
-      expect(buildDebtPaymentPatch(debt, 150, false).is_closed).toBe(true);
-    });
-
-    it('forgiving the remainder closes the debt and records forgiven_amount', () => {
-      const patch = buildDebtPaymentPatch(debt, 30, true);
-      expect(patch.remaining_amount).toBe(0);
-      expect(patch.is_closed).toBe(true);
-      expect(patch.forgiven_amount).toBe(70);
-    });
-
-    it('forgiveness with overpayment never records negative forgiven_amount', () => {
-      expect(buildDebtPaymentPatch(debt, 120, true).forgiven_amount).toBe(0);
     });
   });
 

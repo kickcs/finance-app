@@ -1257,15 +1257,14 @@ describe('Расчёт по долгу: «Закрыть все»', () => {
 
   const closeAll = (debtIds: string[], options: Options = {}) =>
     ctx.commandBus.execute<CloseAllDebtsCommand, CloseAllResult>(
-      new CloseAllDebtsCommand(
-        options.userId ?? ctx.userId,
+      new CloseAllDebtsCommand(options.userId ?? ctx.userId, {
         debtIds,
-        ctx.accountId,
-        DATE,
-        options.paymentAmount,
-        options.forgiveRemainder ?? false,
-        options.excessCategoryId,
-      ),
+        accountId: ctx.accountId,
+        date: DATE,
+        paymentAmount: options.paymentAmount,
+        forgiveRemainder: options.forgiveRemainder ?? false,
+        excessCategoryId: options.excessCategoryId,
+      }),
     );
   const preview = (debtIds: string[], options: Options = {}) =>
     ctx.queryBus.execute<PreviewCloseAllQuery, CloseAllPreview>(
@@ -1757,7 +1756,12 @@ describe('Расчёт по долгу: параллельные расчёты'
     );
   const closeAll = (debtIds: string[]) =>
     ctx.commandBus.execute<CloseAllDebtsCommand, CloseAllResult>(
-      new CloseAllDebtsCommand(ctx.userId, debtIds, ctx.accountId, DATE),
+      new CloseAllDebtsCommand(ctx.userId, {
+        debtIds,
+        accountId: ctx.accountId,
+        date: DATE,
+        forgiveRemainder: false,
+      }),
     );
   const offset = (personName: string) =>
     ctx.commandBus.execute<OffsetDebtsCommand, OffsetResult>(

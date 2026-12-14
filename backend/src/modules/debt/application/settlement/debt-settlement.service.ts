@@ -79,6 +79,8 @@ export class DebtSettlementService {
       workCategoryId,
     } = command;
 
+    const work = settleWithWork ? { note: workNote, categoryId: workCategoryId } : undefined;
+
     const { debt, settlementId, records } = await this.dataSource.transaction(async (manager) => {
       // Остаток читается под замком: параллельный платёж или отмена не оставят его устаревшим.
       const known = await lockDebts(this.debtRepository, manager, userId, [debtId]);
@@ -87,9 +89,8 @@ export class DebtSettlementService {
         remaining: debt.remainingAmountValue,
         amount,
         forgiveRemainder,
-        settleWithWork,
         excessCategoryId,
-        workCategoryId,
+        work,
       });
       const writer = this.writer(manager, userId);
       const written = await writeDebtPayment(writer, {
@@ -98,9 +99,7 @@ export class DebtSettlementService {
         accountId,
         date,
         excessCategoryId,
-        settleWithWork,
-        workNote,
-        workCategoryId,
+        work,
       });
       return { debt, settlementId: writer.settlementId, records: written };
     });

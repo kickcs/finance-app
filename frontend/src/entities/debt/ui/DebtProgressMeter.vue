@@ -8,9 +8,8 @@ import { cn } from '@/shared/lib/utils';
  *
  * Заменяет собой раскладку из пяти строк («Сумма долга», «Погашено»,
  * «Осталось»…): те же три величины видны сразу и в пропорции, а не как список
- * чисел, которые читатель складывает в уме. Тот же компонент показывает
- * предпросмотр «что станет после платежа» в шторке — поэтому суммы приходят
- * пропсами, а не выводятся из долга внутри.
+ * чисел, которые читатель складывает в уме. «Записка» рисует им сумму по
+ * нескольким долгам — поэтому суммы приходят пропсами, а не из долга внутри.
  */
 const props = withDefaults(
   defineProps<{
@@ -22,6 +21,8 @@ const props = withDefaults(
     hidden?: boolean;
     /** `sm` — только полоса потоньше и подпись в одну строку без «из N». */
     size?: 'sm' | 'md';
+    /** Своя подпись вместо «Погашено …»: «Записка» говорит от лица человека. */
+    label?: string | null;
   }>(),
   { forgiven: 0, hidden: false, size: 'md' },
 );
@@ -56,6 +57,7 @@ function money(amount: number): string {
 }
 
 const caption = computed(() => {
+  if (props.label !== undefined) return props.label;
   const parts: string[] = [];
   if (props.paid > 0) parts.push(`Погашено ${money(props.paid)}`);
   if (props.forgiven > 0) parts.push(`прощено ${money(props.forgiven)}`);
@@ -100,7 +102,9 @@ const ariaLabel = computed(() =>
       class="flex items-baseline justify-between gap-3 text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
     >
       <span class="truncate tabular-nums">{{ caption }}</span>
-      <span v-if="size !== 'sm'" class="shrink-0 tabular-nums">из {{ money(total) }}</span>
+      <span v-if="size !== 'sm' && label === undefined" class="shrink-0 tabular-nums">
+        из {{ money(total) }}
+      </span>
     </p>
   </div>
 </template>
