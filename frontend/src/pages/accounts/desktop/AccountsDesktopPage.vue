@@ -81,7 +81,7 @@ async function onDeleteConfirm() {
 
     <UCard class="p-6 overflow-hidden relative mb-6" variant="bordered">
       <div
-        class="absolute -right-6 -top-6 w-32 h-32 bg-primary/5 rounded-full blur-2xl pointer-events-none"
+        class="absolute -right-16 -top-16 size-52 bg-radial-[closest-side] from-primary/5 to-transparent pointer-events-none"
       />
       <div class="relative flex items-center justify-between">
         <div class="space-y-1">
