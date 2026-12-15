@@ -18,6 +18,7 @@ import {
   DialogDescription,
 } from 'reka-ui';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
+import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import { cn } from '@/shared/lib/utils';
 import OverlayHeader from './OverlayHeader.vue';
 
@@ -53,6 +54,8 @@ const open = computed({
   set: (value: boolean) => emit('update:modelValue', value),
 });
 
+const mounted = useLazyMount(() => props.modelValue);
+
 const drawerContentRef = ref<{ $el?: HTMLElement } | null>(null);
 
 // Содержимое отдаётся наружу ради порталов: календарь в портале на body тап по
@@ -74,7 +77,7 @@ const SURFACE_CLASS = 'flex flex-col bg-card-light dark:bg-card-dark';
 
 <template>
   <!-- Десктоп: правая панель или центрированный диалог -->
-  <DialogRoot v-if="isDesktop" v-model:open="open">
+  <DialogRoot v-if="isDesktop && mounted" v-model:open="open">
     <DialogPortal>
       <DialogOverlay :class="OVERLAY_CLASS" />
       <DialogContent
@@ -104,7 +107,7 @@ const SURFACE_CLASS = 'flex flex-col bg-card-light dark:bg-card-dark';
   </DialogRoot>
 
   <!-- Мобильная: нижняя шторка -->
-  <DrawerRoot v-else v-model:open="open" direction="bottom">
+  <DrawerRoot v-else-if="mounted" v-model:open="open" direction="bottom">
     <DrawerPortal>
       <DrawerOverlay :class="OVERLAY_CLASS" />
       <!--

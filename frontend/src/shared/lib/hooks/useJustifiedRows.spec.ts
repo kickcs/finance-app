@@ -6,8 +6,9 @@ import { useJustifiedRows } from './useJustifiedRows';
 // jsdom не считает вёрстку: ширины текста нулевые, а `ResizeObserver` в
 // `src/test/setup.ts` — пустышка. Поэтому измеритель подменён, ширина
 // контейнера задаётся вручную, а пересчёт запускается через `measure()`.
+const measureTextWidth = vi.hoisted(() => vi.fn((text: string) => text.length * 10));
 vi.mock('@/shared/lib/layout/measureTextWidth', () => ({
-  measureTextWidth: (text: string) => text.length * 10,
+  measureTextWidth,
   resolveFont: () => '400 14px Inter',
 }));
 
@@ -105,5 +106,22 @@ describe('useJustifiedRows', () => {
     items.value = [...items.value, { name: 'вввв' }, { name: 'гггг' }];
     await nextTick();
     expect(wrapper.vm.rows).toHaveLength(2);
+  });
+
+  it('измеряет каждую подпись один раз для пары шрифт+текст', async () => {
+    const labels = ['кэш-альфа', 'кэш-бета'];
+    measureTextWidth.mockClear();
+
+    const first = mountHarness(labels);
+    await first.setWidth(500);
+    const callsAfterFirst = measureTextWidth.mock.calls.length;
+    expect(callsAfterFirst).toBe(labels.length);
+
+    const second = mountHarness(labels);
+    await second.setWidth(500);
+    expect(measureTextWidth.mock.calls.length).toBe(callsAfterFirst);
+
+    first.wrapper.unmount();
+    second.wrapper.unmount();
   });
 });

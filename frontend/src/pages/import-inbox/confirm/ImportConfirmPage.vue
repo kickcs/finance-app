@@ -1,5 +1,14 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
+const SplitExpenseDrawer = defineAsyncComponent(
+  () => import('@/features/split-expense/ui/SplitExpenseDrawer.vue'),
+);
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import {
   UButton,
@@ -84,10 +93,6 @@ import ActionChip from './ActionChip.vue';
 import ReviewFieldRow from './ReviewFieldRow.vue';
 import TypeSheet from './TypeSheet.vue';
 import CommentSheet from './CommentSheet.vue';
-
-const SplitExpenseDrawer = defineAsyncComponent(
-  () => import('@/features/split-expense/ui/SplitExpenseDrawer.vue'),
-);
 
 const router = useRouter();
 const route = useRoute();

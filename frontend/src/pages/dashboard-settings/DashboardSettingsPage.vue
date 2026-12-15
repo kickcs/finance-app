@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { WidgetId, DashboardSettings } from '@/shared/api/database.types';
-import draggable from 'vuedraggable';
 import { useDebounceFn } from '@vueuse/core';
 import { AppHeader } from '@/widgets/header';
 import { UIcon, UToggle, useToast } from '@/shared/ui';
@@ -9,7 +8,8 @@ import { useIsDesktop } from '@/shared/lib/platform';
 import { MOBILE_WIDGET_IDS, MOBILE_WIDGET_LABELS } from '@/shared/config/dashboard';
 import { useProfile } from '@/shared/api';
 import { useAccounts } from '@/entities/account';
-import { navigateBack } from '@/app/router';
+import { isPageTransitioning, navigateBack } from '@/app/router';
+import { useDeferredDraggable } from '@/shared/lib/hooks/useDeferredDraggable';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
 import { DEFAULT_WIDGET_ORDER } from './model/constants';
@@ -31,6 +31,10 @@ interface WidgetItem {
 const widgetList = ref<WidgetItem[]>([]);
 
 const isDesktop = useIsDesktop();
+const { draggable, ready: reorderReady } = useDeferredDraggable({
+  isTransitioning: isPageTransitioning,
+  enabled: () => isDesktop.value,
+});
 // Порядок мобильной главной фиксированный: на телефоне только её блоки и без перетаскивания.
 const mobileWidgets = computed(() =>
   MOBILE_WIDGET_IDS.flatMap((id) => widgetList.value.filter((w) => w.id === id)),
@@ -120,26 +124,39 @@ function isAccountVisible(accountId: string) {
         <div
           class="overflow-hidden rounded-2xl border border-border-light dark:border-border-dark bg-card-light dark:bg-card-dark shadow-sm"
         >
-          <draggable
-            v-if="isDesktop"
-            v-model="widgetList"
-            item-key="id"
-            handle=".drag-handle"
-            :animation="250"
-            ghost-class="opacity-40"
-            @start="onDragStart"
-            @end="onDragEnd"
-          >
-            <template #item="{ element, index }: { element: WidgetItem; index: number }">
+          <template v-if="isDesktop">
+            <draggable
+              v-if="reorderReady"
+              v-model="widgetList"
+              item-key="id"
+              handle=".drag-handle"
+              :animation="250"
+              ghost-class="opacity-40"
+              @start="onDragStart"
+              @end="onDragEnd"
+            >
+              <template #item="{ element, index }: { element: WidgetItem; index: number }">
+                <WidgetSettingsRow
+                  :id="element.id"
+                  :visible="element.visible"
+                  :last="index === widgetList.length - 1"
+                  draggable
+                  @toggle="toggleWidget(element.id)"
+                />
+              </template>
+            </draggable>
+            <div v-else>
               <WidgetSettingsRow
-                :id="element.id"
-                :visible="element.visible"
+                v-for="(item, index) in widgetList"
+                :id="item.id"
+                :key="item.id"
+                :visible="item.visible"
                 :last="index === widgetList.length - 1"
                 draggable
-                @toggle="toggleWidget(element.id)"
+                @toggle="toggleWidget(item.id)"
               />
-            </template>
-          </draggable>
+            </div>
+          </template>
           <template v-else>
             <WidgetSettingsRow
               v-for="(item, index) in mobileWidgets"

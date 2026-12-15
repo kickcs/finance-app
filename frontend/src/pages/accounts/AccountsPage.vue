@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { useScroll } from '@vueuse/core';
+import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { AppHeader } from '@/widgets/header';
 import { navigateBack } from '@/app/router';
-import { AccountCard, CreditCardDebtLine, type AccountWithBalances } from '@/entities/account';
+import { CreditCardDebtLine, type AccountWithBalances } from '@/entities/account';
 import {
   UButton,
   UIcon,
@@ -17,16 +17,15 @@ import {
   Skeleton,
 } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
-import { cn } from '@/shared/lib/utils';
 import { armSharedElement, vSharedElement } from '@/shared/lib/view-transition';
 
 import { useAccountsPage } from './model/useAccountsPage';
+import { useAccountsReorder } from './model/useAccountsReorder';
+import AccountsListItem from './ui/AccountsListItem.vue';
 import AccountsPortfolioRow from './ui/AccountsPortfolioRow.vue';
-import { ACCOUNT_DRAG_HANDLE_BOX } from './ui/dragHandle';
-
-const draggable = defineAsyncComponent(() => import('vuedraggable'));
 
 const router = useRouter();
+const { draggable, reorderReady, preload } = useAccountsReorder();
 
 const {
   userId,
@@ -52,11 +51,11 @@ const {
  * прямо поверх карточек.
  *
  * Тот же элемент отдаём PullToRefresh (ему нужен настоящий скроллер, чтобы
- * отличать «тянут вниз от самого верха» от обычной прокрутки) и useScroll —
- * по нему шапка понимает, уехал ли под неё контент.
+ * отличать «тянут вниз от самого верха» от обычной прокрутки) и слушателю
+ * скролла — по нему шапка понимает, уехал ли под неё контент.
  */
 const scrollRef = ref<HTMLElement | null>(null);
-const { y: scrollY } = useScroll(scrollRef);
+const scrollY = useScrollTop(scrollRef);
 const isScrolled = computed(() => scrollY.value > 8);
 
 // Мобильный выбор счёта — отдельный маршрут, а не master-detail: URL-выбор
@@ -68,6 +67,14 @@ function handleAccountClick(account: AccountWithBalances) {
 
 function handlePortfolioClick() {
   router.push({ name: ROUTE_NAMES.PORTFOLIO });
+}
+
+function onRowPointerDown(event: PointerEvent) {
+  if ((event.target as Element | null)?.closest('.drag-handle')) preload();
+}
+
+function onRowPointerOver(event: PointerEvent) {
+  if (event.pointerType === 'mouse') preload();
 }
 </script>
 
@@ -175,6 +182,7 @@ function handlePortfolioClick() {
                  <draggable> — в его слотах должно быть ровно по одному узлу. -->
             <div v-else-if="localAccounts.length > 0">
               <draggable
+                v-if="reorderReady"
                 v-model="localAccounts"
                 item-key="id"
                 handle=".drag-handle"
@@ -185,35 +193,31 @@ function handlePortfolioClick() {
                 @end="handleDragEnd"
               >
                 <template #item="{ element: account }">
-                  <div
-                    v-shared-element="{ id: `account-${account.id}`, part: 'card' }"
-                    class="flex items-stretch rounded-xl overflow-hidden bg-card-light dark:bg-card-dark border border-border-light dark:border-border-dark hover:bg-surface-light dark:hover:bg-surface-dark transition-[background-color,transform] duration-150 active:scale-[0.99]"
-                  >
-                    <button
-                      type="button"
-                      :class="
-                        cn(
-                          ACCOUNT_DRAG_HANDLE_BOX,
-                          'drag-handle touch-none cursor-grab active:cursor-grabbing text-text-tertiary-light dark:text-text-tertiary-dark hover:text-text-secondary-light dark:hover:text-text-secondary-dark transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset',
-                        )
-                      "
-                      :aria-label="`Переместить счёт «${account.name}». Стрелки вверх и вниз меняют порядок`"
-                      @keydown.up.prevent="moveAccount(account.id, -1)"
-                      @keydown.down.prevent="moveAccount(account.id, 1)"
-                    >
-                      <UIcon name="drag_indicator" size="sm" />
-                    </button>
-
-                    <AccountCard
-                      :account="account"
-                      :value="accountValue(account)"
-                      :value-currency="currency"
-                      class="flex-1 min-w-0 !bg-transparent !border-0 !rounded-none !pl-2"
-                      @click="handleAccountClick(account)"
-                    />
-                  </div>
+                  <AccountsListItem
+                    :account="account"
+                    :value="accountValue(account)"
+                    :currency="currency"
+                    @click="handleAccountClick"
+                    @move="moveAccount"
+                  />
                 </template>
               </draggable>
+              <div
+                v-else
+                class="space-y-3"
+                @pointerdown.capture="onRowPointerDown"
+                @pointerover.capture="onRowPointerOver"
+              >
+                <AccountsListItem
+                  v-for="account in localAccounts"
+                  :key="account.id"
+                  :account="account"
+                  :value="accountValue(account)"
+                  :currency="currency"
+                  @click="handleAccountClick"
+                  @move="moveAccount"
+                />
+              </div>
             </div>
 
             <!-- Empty State -->

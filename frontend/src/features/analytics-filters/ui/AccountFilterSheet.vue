@@ -9,9 +9,10 @@ import {
 } from 'vaul-vue';
 import { UIcon } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
+import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import type { FilterChip } from './FilterChips.vue';
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   items: FilterChip[];
   selectedIds: string[];
@@ -24,10 +25,12 @@ const emit = defineEmits<{
 }>();
 
 const isDesktop = useIsDesktop();
+const mounted = useLazyMount(() => props.open);
 </script>
 
 <template>
   <DrawerRoot
+    v-if="mounted"
     :open="open"
     :direction="isDesktop ? 'right' : 'bottom'"
     @update:open="emit('update:open', $event)"

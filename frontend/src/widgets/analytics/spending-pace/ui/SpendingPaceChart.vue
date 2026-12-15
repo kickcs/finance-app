@@ -354,9 +354,12 @@ const yTicks = computed(() => {
         график вытягивался в полтысячи пикселей. Ограничиваем ширину — пропорции
         сохраняются, а карточка перестаёт распирать страницу.
       -->
+      <!-- Проявление висит на самом <svg>, а не на <g>: прозрачность внутри SVG
+           перерисовывается в каждом кадре, а у корня уходит на композитор. -->
       <svg
         :viewBox="`0 0 ${W} ${H}`"
-        class="w-full max-w-[520px] mx-auto block cursor-pointer"
+        class="w-full max-w-[520px] mx-auto block cursor-pointer transition-opacity duration-700 ease-out"
+        :class="animated ? 'opacity-100' : 'opacity-0'"
         preserveAspectRatio="xMidYMid meet"
         @pointermove="handlePointerMove"
         @pointerleave="handlePointerLeave"
@@ -368,10 +371,7 @@ const yTicks = computed(() => {
           </linearGradient>
         </defs>
 
-        <g
-          class="transition-opacity duration-700 ease-out"
-          :class="animated ? 'opacity-100' : 'opacity-0'"
-        >
+        <g>
           <!-- Y-axis labels + horizontal grid lines -->
           <template v-for="(tick, ti) in yTicks" :key="ti">
             <line

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import type { RouteLocationRaw } from 'vue-router';
+import { createScrollBehavior } from './scrollBehavior';
 import { waitForAuth } from '@/shared/api/composables/useAuth';
 import type { User } from '@/shared/api/composables/useAuth';
 import { clearTokens } from '@/shared/api/http';
@@ -7,6 +8,12 @@ import { queryClient } from '@/shared/api/queryClient';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { platformPage } from '@/shared/lib/platform/platformPage';
 import { getPrefetchTargets } from './prefetchTargets';
+import {
+  PREFETCH_MAP_ELEMENT_ID,
+  unpackPrefetchMap,
+  type PackedPrefetchMap,
+  type PrefetchMap,
+} from './prefetchModules';
 import { ROUTE_NAMES } from './routeNames';
 import { installPageTransitions, requestBackTransition } from './viewTransition';
 
@@ -59,8 +66,86 @@ const prefetchPages = () => {
   // разделённых страниц лежат в разных чанках, и качать чужой — впустую
   // потраченный канал.
   const targets = getPrefetchTargets();
-  const prefetchPrimary = () => targets.primary.forEach((name) => targets.load(name));
-  const prefetchSecondary = () => targets.secondary.forEach((name) => targets.load(name));
+  const names = [...targets.primary, ...targets.secondary];
+  if (!names.length) return;
+
+  // Греем сеть и route-chunks, не исполняя модули страниц: их компоненты и
+  // скомпилированный код иначе оседают в куче главной. modulepreload всё равно
+  // компилирует модули и держит их в памяти, поэтому тянем файлы через fetch.
+  const warmed = new Set<string>();
+  let prefetchMap: PrefetchMap | null | undefined;
+  const loadPrefetchMap = (): PrefetchMap | null => {
+    if (!import.meta.env.PROD) return null;
+    if (prefetchMap !== undefined) return prefetchMap;
+    const element = document.getElementById(PREFETCH_MAP_ELEMENT_ID);
+    if (!element?.textContent) {
+      prefetchMap = null;
+      return prefetchMap;
+    }
+    try {
+      prefetchMap = unpackPrefetchMap(JSON.parse(element.textContent) as PackedPrefetchMap);
+      // Текст карты больше не нужен — не держим его в DOM до конца сессии.
+      element.remove();
+    } catch {
+      prefetchMap = null;
+    }
+    return prefetchMap;
+  };
+
+  const loadedPaths = () => {
+    const paths = new Set<string>();
+    for (const entry of performance.getEntriesByType('resource')) {
+      try {
+        paths.add(new URL(entry.name).pathname);
+      } catch {
+        // Невалидный URL ресурса не мешает остальным
+      }
+    }
+    for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
+      if (link.href) paths.add(new URL(link.href).pathname);
+    }
+    return paths;
+  };
+
+  const prefetchTier = (tier: string[], evaluate = false) => {
+    if (!tier.length) return;
+
+    const map = evaluate ? null : loadPrefetchMap();
+    if (!map) {
+      // В dev карты сборки нет — оставляем прежний импорт.
+      tier.forEach((name) => {
+        void Promise.resolve(targets.load(name)).catch(() => {});
+      });
+      return;
+    }
+
+    const loaded = loadedPaths();
+    const base = import.meta.env.BASE_URL;
+    for (const name of tier) {
+      const modulePath = targets.modulePath?.(name);
+      const files = modulePath ? map[modulePath] : undefined;
+      if (!files) {
+        void Promise.resolve(targets.load(name)).catch(() => {});
+        continue;
+      }
+      for (const file of [...files.scripts, ...files.styles]) {
+        const url = `${base}${file}`;
+        if (loaded.has(new URL(url, location.href).pathname) || warmed.has(url)) continue;
+        warmed.add(url);
+        // Тело вычитываем: иначе браузер может не докэшировать ответ.
+        void fetch(url)
+          .then((response) => {
+            // 404 — оболочка пережила деплой; fetch не бросает, поэтому зовём то же
+            // восстановление, что сработало бы на упавший import().
+            if (response.status === 404) {
+              window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+            }
+            return response.text();
+          })
+          .catch(() => {});
+      }
+    }
+  };
 
   // Оба яруса ждут `load` и простоя главного потока. Раньше первый ярус
   // вызывался через requestIdleCallback сразу после готовности роутера, а у
@@ -78,20 +163,15 @@ const prefetchPages = () => {
       }, delay);
     });
 
-  idle(prefetchPrimary, 1500);
-  idle(prefetchSecondary, 5000);
+  // Вкладки и «Новая транзакция» — почти наверняка следующий экран: модуль исполняем
+  // заранее, иначе его компиляция ложится в кадр перехода. Второй ярус только греем в кэше.
+  idle(() => prefetchTier(targets.primary, true), 1500);
+  idle(() => prefetchTier(targets.secondary), 5000);
 };
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-  scrollBehavior(to, from, savedPosition) {
-    // If browser has saved position (back/forward navigation), restore it
-    if (savedPosition) {
-      return savedPosition;
-    }
-    // Otherwise scroll to top for new navigation
-    return { top: 0 };
-  },
+  scrollBehavior: createScrollBehavior(),
   routes: [
     // Main App Layout - wrap all internal pages
     {

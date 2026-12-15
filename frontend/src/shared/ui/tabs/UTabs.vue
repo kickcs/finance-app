@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, nextTick } from 'vue';
+import { computed, ref, watch, nextTick } from 'vue';
 import { TabsRoot, TabsList, TabsTrigger } from 'reka-ui';
-import { useResizeObserver } from '@vueuse/core';
+import { useRafFn, useResizeObserver } from '@vueuse/core';
 import { cn } from '@/shared/lib/utils';
 
 export interface Tab {
@@ -53,12 +53,10 @@ const pillsEl = computed(() =>
   props.variant === 'pills' ? (pillsList.value?.$el as HTMLElement | undefined) : undefined,
 );
 
-useResizeObserver(pillsEl, updateIndicator);
-
-onMounted(() => {
-  if (props.variant !== 'pills') return;
-  nextTick(updateIndicator);
-});
+// Замер — в кадре после ResizeObserver: в том же проходе RO соседи (виртуальный
+// список) успевают перерисовать DOM, и getBoundingClientRect форсил бы раскладку.
+const { resume: measureNextFrame } = useRafFn(updateIndicator, { immediate: false, once: true });
+useResizeObserver(pillsEl, () => measureNextFrame());
 
 watch(
   () => props.modelValue,

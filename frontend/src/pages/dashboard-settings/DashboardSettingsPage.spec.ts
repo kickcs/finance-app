@@ -39,11 +39,16 @@ const { navigateBackMock, DraggableStub } = vi.hoisted(() => {
 vi.mock('vuedraggable', () => ({
   default: DraggableStub,
 }));
-vi.mock('@/app/router', () => ({
-  navigateBack: navigateBackMock,
-  transitionName: { value: 'fade' },
-  resetOnboardingVerified: vi.fn(),
-}));
+vi.mock('@/app/router', async () => {
+  // Настоящий ref: useDeferredDraggable читает флаг через toValue.
+  const { ref } = await import('vue');
+  return {
+    navigateBack: navigateBackMock,
+    isPageTransitioning: ref(false),
+    transitionName: { value: 'fade' },
+    resetOnboardingVerified: vi.fn(),
+  };
+});
 
 // ---------------------------------------------------------------------------
 
@@ -68,6 +73,10 @@ async function renderPage(options?: { queryClient?: QueryClient }) {
     queryClient: options?.queryClient,
     provideAuth: { user: mockUser },
   });
+  await flushPromises();
+  await flushPromises();
+  // Даём догрузиться отложенному vuedraggable (fallback setTimeout(0) в jsdom).
+  await vi.advanceTimersByTimeAsync(0);
   await flushPromises();
   await flushPromises();
   return currentWrapper;

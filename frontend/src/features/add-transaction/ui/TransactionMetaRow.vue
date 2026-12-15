@@ -1,5 +1,13 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Календарь тянет reka-примитив и открывается по нажатию — в чанк, который
+// парсится в кадре старта слайда, ему попадать незачем.
+const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
@@ -18,10 +26,6 @@ const emit = defineEmits<{
   'update:date': [value: number];
   'insert-hashtag': [tag: string];
 }>();
-
-// Календарь тянет reka-примитив и открывается по нажатию — в чанк, который
-// парсится в кадре старта слайда, ему попадать незачем.
-const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
 
 const calendarOpen = ref(false);
 const commentOpen = ref(false);

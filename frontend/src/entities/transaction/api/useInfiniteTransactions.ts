@@ -11,6 +11,29 @@ import type { Transaction } from '@/shared/api/database.types';
 
 const PAGE_SIZE = 20;
 
+const EMPTY_RESULT: PaginatedResult<Transaction> = { data: [], nextCursor: null, hasMore: false };
+
+// Модульные функции читают uid и фильтры из ключа запроса, не удерживая setup компонента.
+async function fetchTransactionsPage({
+  queryKey,
+  pageParam,
+}: {
+  queryKey: readonly unknown[];
+  pageParam: PaginatedCursor | undefined;
+}): Promise<PaginatedResult<Transaction>> {
+  const uid = queryKey[2];
+  if (typeof uid !== 'string' || !uid) return EMPTY_RESULT;
+
+  const filters = queryKey[3] as TransactionFilters | undefined;
+  return transactionsApi.getPaginated(uid, PAGE_SIZE, pageParam, filters);
+}
+
+function nextTransactionsPageParam(
+  lastPage: PaginatedResult<Transaction>,
+): PaginatedCursor | null | undefined {
+  return lastPage.hasMore ? lastPage.nextCursor : undefined;
+}
+
 export function useInfiniteTransactions(
   userId: MaybeRefOrGetter<string | null>,
   filters?: MaybeRefOrGetter<TransactionFilters | undefined>,
@@ -32,15 +55,9 @@ export function useInfiniteTransactions(
     refetch,
   } = useInfiniteQuery({
     queryKey: queryKey,
-    queryFn: async ({ pageParam }): Promise<PaginatedResult<Transaction>> => {
-      const uid = toValue(userId);
-      if (!uid) return { data: [], nextCursor: null, hasMore: false };
-
-      const f = toValue(filters);
-      return transactionsApi.getPaginated(uid, PAGE_SIZE, pageParam, f);
-    },
+    queryFn: fetchTransactionsPage,
     initialPageParam: undefined as PaginatedCursor | undefined,
-    getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextCursor : undefined),
+    getNextPageParam: nextTransactionsPageParam,
     enabled: computed(() => !!toValue(userId)),
     placeholderData: keepPreviousData,
   });

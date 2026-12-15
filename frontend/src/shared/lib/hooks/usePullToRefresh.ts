@@ -48,10 +48,9 @@ export function usePullToRefresh(config: PullToRefreshConfig) {
   function onTouchMove(e: TouchEvent) {
     if (!e.touches[0]) return;
     if (isRefreshing.value) return;
-    if (getScrollTop() > 0) {
-      if (isPulling.value) resetPull();
-      return;
-    }
+    // Пока тянем, прокрутку держит preventDefault и scrollTop остаётся 0, а его чтение
+    // после каждого кадра с новым смещением форсило бы раскладку.
+    if (!isPulling.value && getScrollTop() > 0) return;
 
     const currentY = e.touches[0].clientY;
     const currentX = e.touches[0].clientX;

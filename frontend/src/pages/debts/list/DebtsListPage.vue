@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { useIntersectionObserver, useScroll } from '@vueuse/core';
+import { useIntersectionObserver } from '@vueuse/core';
+import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
 import { AppHeader } from '@/widgets/header';
 import {
   DebtCard,
@@ -106,7 +107,7 @@ const settleDirection = computed(() => settleDebts.value[0]?.debt_type ?? 'given
  */
 const layoutRef = ref<InstanceType<typeof MasterDetailLayout> | null>(null);
 const scrollEl = computed<HTMLElement | null>(() => layoutRef.value?.masterScrollEl ?? null);
-const { y: scrollY } = useScroll(scrollEl);
+const scrollY = useScrollTop(scrollEl);
 const isScrolled = computed(() => scrollY.value > 4);
 
 const showCurrencyChips = computed(() => availableCurrencies.value.length > 1);

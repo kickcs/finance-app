@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/vue-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { persistQueryClient } from '@tanstack/query-persist-client-core';
 import { getAccessToken, decodeJwtPayload } from './http';
+import { releaseInactiveQueryOptionsOnUnmount } from './inactiveQueryRelease';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 
 const PERSIST_STORAGE_KEY = STORAGE_KEYS.QUERY_CACHE;
@@ -50,6 +51,8 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+releaseInactiveQueryOptionsOnUnmount(queryClient);
 
 const persister = createAsyncStoragePersister({
   storage: window.localStorage,

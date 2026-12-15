@@ -1,5 +1,23 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Лоадеры создаём в module scope, чтобы они не захватывали setup компонента.
+const DebtsSection = defineAsyncComponent({
+  loader: () => import('@/widgets/debts-section').then((m) => m.DebtsSection),
+  delay: 0,
+});
+const PortfolioWidget = defineAsyncComponent({
+  loader: () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
+  delay: 0,
+});
+const UpcomingSubscriptions = defineAsyncComponent({
+  loader: () => import('@/widgets/upcoming-subscriptions').then((m) => m.UpcomingSubscriptions),
+  delay: 0,
+});
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
 import { BudgetSection, BudgetSectionSkeleton } from '@/widgets/budget-section';
 import { DebtsSectionSkeleton } from '@/widgets/debts-section';
 import { UpcomingSubscriptionsSkeleton } from '@/widgets/upcoming-subscriptions';
@@ -41,19 +59,6 @@ const orderedWidgets = computed(() =>
       (id !== 'portfolio' || hasCrypto.value || showPortfolioInvite.value),
   ),
 );
-
-const DebtsSection = defineAsyncComponent({
-  loader: () => import('@/widgets/debts-section').then((m) => m.DebtsSection),
-  delay: 0,
-});
-const PortfolioWidget = defineAsyncComponent({
-  loader: () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
-  delay: 0,
-});
-const UpcomingSubscriptions = defineAsyncComponent({
-  loader: () => import('@/widgets/upcoming-subscriptions').then((m) => m.UpcomingSubscriptions),
-  delay: 0,
-});
 </script>
 
 <template>

@@ -1,13 +1,14 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
+const SetBudgetSheet = defineAsyncComponent(
+  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
+);
+</script>
+
 <script setup lang="ts">
-import {
-  computed,
-  defineAsyncComponent,
-  ref,
-  watch,
-  onMounted,
-  onUnmounted,
-  useTemplateRef,
-} from 'vue';
+import { computed, ref, watch, onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import { AppHeader } from '@/widgets/header';
@@ -260,9 +261,6 @@ const {
   reset: resetBudget,
 } = useBudgetSheet(budgetQuery);
 
-const SetBudgetSheet = defineAsyncComponent(
-  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
-);
 // Чанк шторки грузится по первому тапу; дальше она остаётся смонтированной,
 // иначе v-if срезал бы анимацию закрытия.
 const budgetSheetMounted = ref(false);

@@ -1,16 +1,5 @@
-<script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
-import { useScroll } from '@vueuse/core';
-import { AppHeader } from '@/widgets/header';
-import { goBackOr } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
-import { UButton, UCard, UIcon, EmptyState, PullToRefresh, Skeleton } from '@/shared/ui';
-import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
-import { usePortfolioCurrencyPage } from './model/usePortfolioCurrencyPage';
-import CurrencySummaryCard from './ui/CurrencySummaryCard.vue';
-import PriceRuler from './ui/PriceRuler.vue';
-import HoldingsBreakdown from './ui/HoldingsBreakdown.vue';
-import CurrencyOperations from './ui/CurrencyOperations.vue';
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
 
 // Правка операции открывается редко — модалки грузятся по первому тапу.
 const EditTransactionModal = defineAsyncComponent(
@@ -22,6 +11,21 @@ const DeleteTransactionModal = defineAsyncComponent(
 const ConversionSheet = defineAsyncComponent(
   () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
 );
+</script>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
+import { AppHeader } from '@/widgets/header';
+import { goBackOr } from '@/app/router';
+import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { UButton, UCard, UIcon, EmptyState, PullToRefresh, Skeleton } from '@/shared/ui';
+import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
+import { usePortfolioCurrencyPage } from './model/usePortfolioCurrencyPage';
+import CurrencySummaryCard from './ui/CurrencySummaryCard.vue';
+import PriceRuler from './ui/PriceRuler.vue';
+import HoldingsBreakdown from './ui/HoldingsBreakdown.vue';
+import CurrencyOperations from './ui/CurrencyOperations.vue';
 
 const {
   position,
@@ -59,7 +63,7 @@ const {
 } = editFlow;
 
 const scrollRef = ref<HTMLElement | null>(null);
-const { y: scrollY } = useScroll(scrollRef);
+const scrollY = useScrollTop(scrollRef);
 const isScrolled = computed(() => scrollY.value > 8);
 
 async function handleRefresh() {

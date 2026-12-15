@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { getPrefetchTargets, PREFETCH_LOADER_NAMES } from './prefetchTargets';
+import { PREFETCH_MODULE_PATHS } from './prefetchModules';
 
 afterEach(() => setIsDesktopForTests(null));
 
@@ -45,6 +46,14 @@ describe('цели префетча', () => {
       // Опечатка в имени тихо превратила бы префетч в no-op, а заметили бы её
       // только по просевшему времени открытия страницы.
       expect(PREFETCH_LOADER_NAMES, `нет загрузчика для ${name}`).toContain(name);
+      expect(mobile.modulePath(name), `нет пути модуля для ${name}`).toBeTruthy();
+    }
+  });
+
+  it('у каждой цели есть загрузчик и путь модуля — списки не расходятся', () => {
+    expect([...PREFETCH_LOADER_NAMES].sort()).toEqual(Object.keys(PREFETCH_MODULE_PATHS).sort());
+    for (const name of PREFETCH_LOADER_NAMES) {
+      expect(PREFETCH_MODULE_PATHS[name as keyof typeof PREFETCH_MODULE_PATHS]).toBeTruthy();
     }
   });
 });

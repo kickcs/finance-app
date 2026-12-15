@@ -90,9 +90,11 @@ defineExpose({ resetSwipe });
     @touchmove="onTouchMove"
     @touchend.passive="onTouchEnd"
   >
+    <!-- Кнопки действий рисуем только во время свайпа: в покое они прозрачны и
+         закрыты строкой, а в списке это ~16 узлов на строку при монтировании. -->
     <!-- Right action (edit) - shown when swiping right -->
     <div
-      v-if="rightAction"
+      v-if="rightAction && translateX > 0"
       class="absolute left-0 top-0 bottom-0 w-20 flex items-center justify-center"
       :style="{
         backgroundColor: rightAction.color,
@@ -110,7 +112,7 @@ defineExpose({ resetSwipe });
 
     <!-- Left action (delete) - shown when swiping left -->
     <div
-      v-if="leftAction"
+      v-if="leftAction && translateX < 0"
       class="absolute right-0 top-0 bottom-0 w-20 flex items-center justify-center"
       :style="{
         backgroundColor: leftAction.color,

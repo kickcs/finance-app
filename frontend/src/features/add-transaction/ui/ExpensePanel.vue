@@ -1,5 +1,14 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
+const SplitExpenseDrawer = defineAsyncComponent(
+  () => import('@/features/split-expense/ui/SplitExpenseDrawer.vue'),
+);
+</script>
+
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { UIcon, InitialAvatar } from '@/shared/ui';
@@ -32,10 +41,6 @@ const emit = defineEmits<{
   setIsIncluded: [included: boolean];
   setSplitEnabled: [enabled: boolean];
 }>();
-
-const SplitExpenseDrawer = defineAsyncComponent(
-  () => import('@/features/split-expense/ui/SplitExpenseDrawer.vue'),
-);
 
 // Сумма, валюта и счёт живут на карточке сверху — панели остаются категория
 // и разделение расхода.

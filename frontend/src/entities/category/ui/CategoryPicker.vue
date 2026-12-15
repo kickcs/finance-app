@@ -1,5 +1,13 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Шит на vaul тянет свой пакет и открывается по нажатию — в кадр первой
+// отрисовки формы ему попадать незачем.
+const CategoryPickerSheet = defineAsyncComponent(() => import('./CategoryPickerSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useJustifiedRows } from '@/shared/lib/hooks/useJustifiedRows';
@@ -17,10 +25,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [categoryId: string];
 }>();
-
-// Шит на vaul тянет свой пакет и открывается по нажатию — в кадр первой
-// отрисовки формы ему попадать незачем.
-const CategoryPickerSheet = defineAsyncComponent(() => import('./CategoryPickerSheet.vue'));
 
 const TOP_N = 8;
 

@@ -1,5 +1,12 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Поиск по каталогу нужен редко — грузим его, только когда пользователь начал искать.
+const CryptoCatalogResults = defineAsyncComponent(() => import('./CryptoCatalogResults.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { UInput, UButton, UIcon } from '@/shared/ui';
 import { CURRENCIES } from '@/entities/currency';
 import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
@@ -24,8 +31,6 @@ const emit = defineEmits<{
   updateCurrency: [index: number, currency: string];
 }>();
 
-// Поиск по каталогу нужен редко — грузим его, только когда пользователь начал искать.
-const CryptoCatalogResults = defineAsyncComponent(() => import('./CryptoCatalogResults.vue'));
 const CRYPTO_DECIMALS = 8;
 
 const showCurrencyPicker = ref(false);

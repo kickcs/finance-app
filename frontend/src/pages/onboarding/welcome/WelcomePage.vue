@@ -1,8 +1,5 @@
-<script setup lang="ts">
-import { computed, ref, defineAsyncComponent, onMounted } from 'vue';
-import { useWindowScroll, useWindowSize, useResizeObserver } from '@vueuse/core';
-import { HeroSection } from './sections';
-import { useLazyRender } from './composables';
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
 
 // Lazy-loaded sections (code-split)
 const MultiCurrencySection = defineAsyncComponent(
@@ -13,6 +10,13 @@ const DebtsSection = defineAsyncComponent(() => import('./sections/DebtsSection.
 const ReceiptScanSection = defineAsyncComponent(() => import('./sections/ReceiptScanSection.vue'));
 const FeaturesSection = defineAsyncComponent(() => import('./sections/FeaturesSection.vue'));
 const CtaSection = defineAsyncComponent(() => import('./sections/CtaSection.vue'));
+</script>
+
+<script setup lang="ts">
+import { computed, ref, onMounted } from 'vue';
+import { useWindowScroll, useWindowSize, useResizeObserver } from '@vueuse/core';
+import { HeroSection } from './sections';
+import { useLazyRender } from './composables';
 
 // Lazy render sentinels
 const { sentinelRef: multiCurrencyRef, shouldRender: showMultiCurrency } = useLazyRender();

@@ -7,7 +7,8 @@ import { PageContainer, UButton, UIcon, UCard, UModal, IconBadge, useToast } fro
 import { getCurrencyByCode } from '@/entities/currency';
 import { useAuth, useProfile } from '@/shared/api';
 import { EditProfileModal } from '@/features/edit-profile';
-import { useChangelog, CURRENT_VERSION } from '@/features/changelog';
+import { useChangelogSeen } from '@/features/changelog/model/useChangelogSeen';
+import { CURRENT_VERSION } from '@/features/changelog/model/version';
 import { InstallPwaModal, usePwaInstall } from '@/features/install-pwa';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
@@ -46,7 +47,7 @@ const { currency: currencyCode } = useUserCurrency();
 const currency = computed(() => getCurrencyByCode(currencyCode.value));
 
 // Changelog
-const { hasUnseenChanges, markAsSeen } = useChangelog();
+const { hasUnseenChanges, markAsSeen } = useChangelogSeen();
 
 // PWA install
 const { showModal: showInstallModal, openModal: openInstallModal } = usePwaInstall();

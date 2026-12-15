@@ -1,10 +1,18 @@
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Тот же расчёт, что в `TransactionMetaRow`: календарь нужен только раскрытому
+// поповеру, а его модуль — из самых тяжёлых на экране.
+const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
 import { type DateValue } from '@internationalized/date';
 import { UIcon } from '@/shared/ui/icon';
 import { cn } from '@/shared/lib/utils';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
-import { isoToCalendarDate, dateValueToISO } from '@/shared/lib/date';
+import { isoToCalendarDate, dateValueToISO } from '@/shared/lib/date/calendar';
 import { formatCompactDate } from '@/shared/lib/format/date';
 
 const props = withDefaults(
@@ -28,10 +36,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: string | null];
 }>();
-
-// Тот же расчёт, что в `TransactionMetaRow`: календарь нужен только раскрытому
-// поповеру, а его модуль — из самых тяжёлых на экране.
-const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
 
 const isOpen = defineModel<boolean>('open', { default: false });
 

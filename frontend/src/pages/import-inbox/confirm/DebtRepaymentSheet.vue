@@ -9,6 +9,7 @@ import {
 } from 'vaul-vue';
 import { UIcon, IconBadge } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
+import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { DEBT_DIRECTION_COLORS } from '@/entities/debt';
 import {
@@ -17,7 +18,7 @@ import {
   type RepaymentGroup,
 } from '../model/debtRepayment';
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   groups: RepaymentGroup[];
   amount: number;
@@ -30,10 +31,12 @@ const emit = defineEmits<{
 }>();
 
 const isDesktop = useIsDesktop();
+const mounted = useLazyMount(() => props.open);
 </script>
 
 <template>
   <DrawerRoot
+    v-if="mounted"
     :open="open"
     :direction="isDesktop ? 'right' : 'bottom'"
     @update:open="emit('update:open', $event)"
