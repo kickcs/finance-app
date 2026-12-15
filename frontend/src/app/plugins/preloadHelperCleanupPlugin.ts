@@ -2,40 +2,26 @@ import type { Plugin } from 'vite';
 
 const PRELOAD_HELPER_ID = '\0vite/preload-helper.js';
 
-const ORIGINAL_SNIPPET = [
-  '\t\t\tif (isCss) return new Promise((res, rej) => {',
-  '\t\t\t\tlink.addEventListener("load", res);',
-  '\t\t\t\tlink.addEventListener("error", () => rej(/* @__PURE__ */ new Error(`Unable to preload CSS for ${dep}`)));',
-  '\t\t\t});',
-].join('\n');
+// Под Bun (Docker-сборка) `preload.toString()` перепечатан: другие отступы, нет `new` и `@__PURE__`.
+const CSS_LISTENERS =
+  /link\.addEventListener\("load", res\);\s*link\.addEventListener\("error", \(\) => rej\((?:\/\* @__PURE__ \*\/ )?(?:new )?Error\(`Unable to preload CSS for \$\{dep\}`\)\)\);/;
 
-const PATCHED_SNIPPET = [
-  '\t\t\tif (isCss) return new Promise((res, rej) => {',
-  '\t\t\t\tconst cleanup = () => {',
-  '\t\t\t\t\tlink.removeEventListener("load", onLoad);',
-  '\t\t\t\t\tlink.removeEventListener("error", onError);',
-  '\t\t\t\t};',
-  '\t\t\t\tconst onLoad = () => {',
-  '\t\t\t\t\tcleanup();',
-  '\t\t\t\t\tres();',
-  '\t\t\t\t};',
-  '\t\t\t\tconst onError = () => {',
-  '\t\t\t\t\tcleanup();',
-  '\t\t\t\t\trej(new Error(`Unable to preload CSS for ${dep}`));',
-  '\t\t\t\t};',
-  '\t\t\t\tlink.addEventListener("load", onLoad);',
-  '\t\t\t\tlink.addEventListener("error", onError);',
-  '\t\t\t});',
-].join('\n');
+const PATCHED_LISTENERS = [
+  'const cleanup = () => { link.removeEventListener("load", onLoad); link.removeEventListener("error", onError); };',
+  'const onLoad = () => { cleanup(); res(); };',
+  'const onError = () => { cleanup(); rej(new Error(`Unable to preload CSS for ${dep}`)); };',
+  'link.addEventListener("load", onLoad);',
+  'link.addEventListener("error", onError);',
+].join(' ');
 
 /** Снимает слушатели `<link>` после срабатывания, чтобы они не держали замыкание загрузчика компонента. */
 export function patchPreloadHelper(code: string): string {
-  if (!code.includes(ORIGINAL_SNIPPET)) {
+  if (!CSS_LISTENERS.test(code)) {
     throw new Error(
       'preload-helper-cleanup: не найден ожидаемый фрагмент Vite preload helper — обновите патч под новую версию Vite',
     );
   }
-  return code.replace(ORIGINAL_SNIPPET, PATCHED_SNIPPET);
+  return code.replace(CSS_LISTENERS, () => PATCHED_LISTENERS);
 }
 
 export function preloadHelperCleanupPlugin(): Plugin {
