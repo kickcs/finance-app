@@ -95,28 +95,27 @@ const showChangelogModal = ref(false);
 onMounted(async () => {
   await initializeAuth();
 
-  // Wait for router to be ready before removing skeleton
-  import('@/app/router').then(async ({ router }) => {
-    try {
-      await router.isReady();
-    } catch {
-      // Стартовая навигация может упасть — например, офлайн, когда чанк
-      // страницы не пережил вытеснение из рантайм-кэша. Заставку снимаем
-      // всё равно: `isReady()` отклоняется ровно один раз, и без этого
-      // приложение осталось бы на вечном загрузочном экране — том самом,
-      // ради которого писался handleStaleChunks. Пустая оболочка, из
-      // которой можно уйти в другой раздел, честнее застывшего лоадера.
-    } finally {
-      isAppReady.value = true;
-
-      // Add class to body to trigger CSS transition for skeleton hiding
-      document.body.classList.add('app-ready');
-    }
-  });
-
   // Show changelog modal if there are unseen changes
   if (isAuthenticated.value && hasUnseenChanges.value) {
     showChangelogModal.value = true;
+  }
+
+  // Роутер уже установлен в main.ts. `import('@/app/router')` здесь тянул отдельный
+  // чанк вне precache: первый запуск после обновления без сети висел на заставке.
+  try {
+    await router.isReady();
+  } catch {
+    // Стартовая навигация может упасть — например, офлайн, когда чанк
+    // страницы не пережил вытеснение из рантайм-кэша. Заставку снимаем
+    // всё равно: `isReady()` отклоняется ровно один раз, и без этого
+    // приложение осталось бы на вечном загрузочном экране — том самом,
+    // ради которого писался handleStaleChunks. Пустая оболочка, из
+    // которой можно уйти в другой раздел, честнее застывшего лоадера.
+  } finally {
+    isAppReady.value = true;
+
+    // Add class to body to trigger CSS transition for skeleton hiding
+    document.body.classList.add('app-ready');
   }
 });
 
