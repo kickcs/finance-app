@@ -1,10 +1,8 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Конвертация нужна редко — чанк шторки грузится при первом открытии.
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
 </script>
 
 <script setup lang="ts">

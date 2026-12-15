@@ -1,9 +1,9 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Тот же расчёт, что в `TransactionMetaRow`: календарь нужен только раскрытому
 // поповеру, а его модуль — из самых тяжёлых на экране.
-const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
+const Calendar = lazyComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
 </script>
 
 <script setup lang="ts">

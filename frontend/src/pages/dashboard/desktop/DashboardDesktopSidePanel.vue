@@ -1,19 +1,19 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Лоадеры создаём в module scope, чтобы они не захватывали setup компонента.
-const DebtsSection = defineAsyncComponent({
-  loader: () => import('@/widgets/debts-section').then((m) => m.DebtsSection),
-  delay: 0,
-});
-const PortfolioWidget = defineAsyncComponent({
-  loader: () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
-  delay: 0,
-});
-const UpcomingSubscriptions = defineAsyncComponent({
-  loader: () => import('@/widgets/upcoming-subscriptions').then((m) => m.UpcomingSubscriptions),
-  delay: 0,
-});
+const DebtsSection = lazyComponent(
+  () => import('@/widgets/debts-section').then((m) => m.DebtsSection),
+  { delay: 0 },
+);
+const PortfolioWidget = lazyComponent(
+  () => import('@/widgets/portfolio-widget/ui/PortfolioWidget.vue'),
+  { delay: 0 },
+);
+const UpcomingSubscriptions = lazyComponent(
+  () => import('@/widgets/upcoming-subscriptions').then((m) => m.UpcomingSubscriptions),
+  { delay: 0 },
+);
 </script>
 
 <script setup lang="ts">

@@ -1,8 +1,8 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
-const SplitExpenseDrawer = defineAsyncComponent(
+const SplitExpenseDrawer = lazyComponent(
   () => import('@/features/split-expense/ui/SplitExpenseDrawer.vue'),
 );
 </script>

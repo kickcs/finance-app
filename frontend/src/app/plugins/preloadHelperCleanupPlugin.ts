@@ -28,11 +28,7 @@ const PATCHED_SNIPPET = [
   '\t\t\t});',
 ].join('\n');
 
-/**
- * Vite вешает на `<link>` два обработчика и не снимает их после срабатывания:
- * `<link>` живёт в `<head>` вечно, а замыкание обработчика делит контекст с
- * `baseModule` — лоадером асинхронного компонента, созданным внутри setup.
- */
+/** Снимает слушатели `<link>` после срабатывания, чтобы они не держали замыкание загрузчика компонента. */
 export function patchPreloadHelper(code: string): string {
   if (!code.includes(ORIGINAL_SNIPPET)) {
     throw new Error(

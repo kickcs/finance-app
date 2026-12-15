@@ -1,20 +1,18 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Модалки не нужны первому кадру Главной, а тянут календарь, выбор категорий и
 // шторки — грузим их чанки при первом открытии
-const InstallPwaModal = defineAsyncComponent(
+const InstallPwaModal = lazyComponent(
   () => import('@/features/install-pwa/ui/InstallPwaModal.vue'),
 );
-const QuickActionModal = defineAsyncComponent(
+const QuickActionModal = lazyComponent(
   () => import('@/features/configure-quick-action/ui/QuickActionModal.vue'),
 );
-const FinancialPeriodModal = defineAsyncComponent(
+const FinancialPeriodModal = lazyComponent(
   () => import('@/features/configure-financial-period/ui/FinancialPeriodModal.vue'),
 );
-const SetBudgetSheet = defineAsyncComponent(
-  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
-);
+const SetBudgetSheet = lazyComponent(() => import('@/features/set-budget/ui/SetBudgetSheet.vue'));
 </script>
 
 <script setup lang="ts">

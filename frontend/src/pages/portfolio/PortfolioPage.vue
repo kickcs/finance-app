@@ -1,13 +1,9 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Форма нужна редко — её чанк грузится при первом открытии.
-const AddCryptoSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
+const AddCryptoSheet = lazyComponent(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'));
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
 </script>
 
 <script setup lang="ts">

@@ -1,10 +1,8 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
-const SetBudgetSheet = defineAsyncComponent(
-  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
-);
+const SetBudgetSheet = lazyComponent(() => import('@/features/set-budget/ui/SetBudgetSheet.vue'));
 </script>
 
 <script setup lang="ts">

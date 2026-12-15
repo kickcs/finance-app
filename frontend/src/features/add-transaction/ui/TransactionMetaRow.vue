@@ -1,9 +1,9 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Календарь тянет reka-примитив и открывается по нажатию — в чанк, который
 // парсится в кадре старта слайда, ему попадать незачем.
-const Calendar = defineAsyncComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
+const Calendar = lazyComponent(() => import('@/shared/ui/primitives/calendar/Calendar.vue'));
 </script>
 
 <script setup lang="ts">

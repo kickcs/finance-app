@@ -1,5 +1,5 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 /**
  * Панель долга тянет PersonSelector, ToggleRow и календарь, а вкладка «Долг»
@@ -7,7 +7,7 @@ import { defineAsyncComponent } from 'vue';
  * одна на модуль: `KeepAlive` ниже кэширует по типу компонента, и пересоздание
  * ссылки стирало бы кэш.
  */
-const DebtPanel = defineAsyncComponent(() => import('./DebtPanel.vue'));
+const DebtPanel = lazyComponent(() => import('./DebtPanel.vue'));
 </script>
 
 <script setup lang="ts">

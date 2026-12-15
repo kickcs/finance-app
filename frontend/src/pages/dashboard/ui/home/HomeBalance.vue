@@ -1,8 +1,8 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Портфель нужен только владельцам криптовалюты — его чанк грузится, когда строка показана.
-const HomePortfolioLine = defineAsyncComponent(() => import('./HomePortfolioLine.vue'));
+const HomePortfolioLine = lazyComponent(() => import('./HomePortfolioLine.vue'));
 </script>
 
 <script setup lang="ts">

@@ -1,19 +1,15 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Lazy-loaded modals (rarely shown, loaded on demand)
-const ChangelogModal = defineAsyncComponent(
-  () => import('@/features/changelog/ui/ChangelogModal.vue'),
-);
-const PremiumUpgradeModal = defineAsyncComponent(
+const ChangelogModal = lazyComponent(() => import('@/features/changelog/ui/ChangelogModal.vue'));
+const PremiumUpgradeModal = lazyComponent(
   () => import('@/features/upgrade-to-premium/ui/PremiumUpgradeModal.vue'),
 );
 // Баннер виден только в демо-режиме — с ним UButton и иконки
-const DemoBanner = defineAsyncComponent(() => import('@/features/demo-mode/ui/DemoBanner.vue'));
+const DemoBanner = lazyComponent(() => import('@/features/demo-mode/ui/DemoBanner.vue'));
 // Тосты монтируются после первого кадра: показанные раньше ждут в сторе useToast
-const AppToaster = defineAsyncComponent(
-  () => import('@/shared/ui/primitives/toast/AppToaster.vue'),
-);
+const AppToaster = lazyComponent(() => import('@/shared/ui/primitives/toast/AppToaster.vue'));
 </script>
 
 <script setup lang="ts">

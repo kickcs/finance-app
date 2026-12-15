@@ -1,9 +1,9 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Шит на vaul тянет свой пакет и открывается по нажатию — в кадр первой
 // отрисовки формы ему попадать незачем.
-const CategoryPickerSheet = defineAsyncComponent(() => import('./CategoryPickerSheet.vue'));
+const CategoryPickerSheet = lazyComponent(() => import('./CategoryPickerSheet.vue'));
 </script>
 
 <script setup lang="ts">

@@ -1,16 +1,14 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Правка операции открывается редко — модалки грузятся по первому тапу.
-const EditTransactionModal = defineAsyncComponent(
+const EditTransactionModal = lazyComponent(
   () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
 );
-const DeleteTransactionModal = defineAsyncComponent(
+const DeleteTransactionModal = lazyComponent(
   () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
 );
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
 </script>
 
 <script setup lang="ts">

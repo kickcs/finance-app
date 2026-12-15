@@ -1,13 +1,9 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Лоадеры создаём в module scope, чтобы они не захватывали setup компонента.
-const AddCryptoSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
+const AddCryptoSheet = lazyComponent(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'));
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
 </script>
 
 <script setup lang="ts">

@@ -4,11 +4,7 @@ import type { Query, QueryClient } from '@tanstack/vue-query';
 const SAFE_FUNCTIONS = new Set(['queryKeyHashFn', 'structuralSharing']);
 const SAFE_OBJECTS = new Set(['behavior', 'persister', 'meta']);
 
-/**
- * Снимает функциональные опции с запроса без наблюдателей: именно через
- * `queryFn` и `getNextPageParam` `query.options` удерживает setup-скоуп компонента.
- * Мутация на месте обязательна: retryer бесконечного запроса держит тот же объект.
- */
+/** Снимает функциональные опции с запроса без наблюдателей, чтобы они не держали setup компонента. Мутация на месте. */
 export function releaseInactiveQueryOptions(query: Query): void {
   const options = query.options as unknown as Record<string, unknown>;
   for (const key of Object.keys(options)) {
@@ -20,10 +16,8 @@ export function releaseInactiveQueryOptions(query: Query): void {
 }
 
 /**
- * Освобождает опции запросов, оставшихся без наблюдателей. Новый наблюдатель
- * вернёт их через `query.setOptions`, кэш данных при этом не трогается.
- * Неактивный запрос после этого сам не перезапросится: `refetchQueries()` и
- * `invalidateQueries` с `type`/`refetchType` `'all' | 'inactive'` упадут с «Missing queryFn».
+ * Освобождает опции запросов без наблюдателей; новый наблюдатель вернёт их сам.
+ * `refetchQueries()` и `invalidateQueries` с типом `all`/`inactive` по таким запросам упадут с «Missing queryFn».
  */
 export function releaseInactiveQueryOptionsOnUnmount(client: QueryClient): void {
   const cache = client.getQueryCache();

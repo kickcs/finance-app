@@ -1,15 +1,13 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Lazy-loaded sections (code-split)
-const MultiCurrencySection = defineAsyncComponent(
-  () => import('./sections/MultiCurrencySection.vue'),
-);
-const AnalyticsSection = defineAsyncComponent(() => import('./sections/AnalyticsSection.vue'));
-const DebtsSection = defineAsyncComponent(() => import('./sections/DebtsSection.vue'));
-const ReceiptScanSection = defineAsyncComponent(() => import('./sections/ReceiptScanSection.vue'));
-const FeaturesSection = defineAsyncComponent(() => import('./sections/FeaturesSection.vue'));
-const CtaSection = defineAsyncComponent(() => import('./sections/CtaSection.vue'));
+const MultiCurrencySection = lazyComponent(() => import('./sections/MultiCurrencySection.vue'));
+const AnalyticsSection = lazyComponent(() => import('./sections/AnalyticsSection.vue'));
+const DebtsSection = lazyComponent(() => import('./sections/DebtsSection.vue'));
+const ReceiptScanSection = lazyComponent(() => import('./sections/ReceiptScanSection.vue'));
+const FeaturesSection = lazyComponent(() => import('./sections/FeaturesSection.vue'));
+const CtaSection = lazyComponent(() => import('./sections/CtaSection.vue'));
 </script>
 
 <script setup lang="ts">

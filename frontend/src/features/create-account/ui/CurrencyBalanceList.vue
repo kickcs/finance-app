@@ -1,8 +1,8 @@
 <script lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { lazyComponent } from '@/shared/lib/lazyComponent';
 
 // Поиск по каталогу нужен редко — грузим его, только когда пользователь начал искать.
-const CryptoCatalogResults = defineAsyncComponent(() => import('./CryptoCatalogResults.vue'));
+const CryptoCatalogResults = lazyComponent(() => import('./CryptoCatalogResults.vue'));
 </script>
 
 <script setup lang="ts">
