@@ -13,6 +13,17 @@ const FIXTURE = [
   '}',
 ].join('\n');
 
+// Так `preload.toString()` выглядит под Bun: исходник перепечатан.
+const BUN_FIXTURE = [
+  'function preload(baseModule, deps) {',
+  '      if (isCss)',
+  '        return new Promise((res, rej) => {',
+  '          link.addEventListener("load", res);',
+  '          link.addEventListener("error", () => rej(Error(`Unable to preload CSS for ${dep}`)));',
+  '        });',
+  '}',
+].join('\n');
+
 describe('patchPreloadHelper', () => {
   it('снимает оба обработчика после первого срабатывания', () => {
     const patched = patchPreloadHelper(FIXTURE);
@@ -23,6 +34,14 @@ describe('patchPreloadHelper', () => {
     expect(patched).toContain('link.addEventListener("load", onLoad)');
     expect(patched).toContain('link.addEventListener("error", onError)');
     expect(patched).toContain('res()');
+    expect(patched).toContain('rej(new Error(`Unable to preload CSS for ${dep}`))');
+  });
+
+  it('патчит helper, перепечатанный Bun', () => {
+    const patched = patchPreloadHelper(BUN_FIXTURE);
+
+    expect(patched).not.toContain('link.addEventListener("load", res)');
+    expect(patched).toContain('link.removeEventListener("error", onError)');
     expect(patched).toContain('rej(new Error(`Unable to preload CSS for ${dep}`))');
   });
 
