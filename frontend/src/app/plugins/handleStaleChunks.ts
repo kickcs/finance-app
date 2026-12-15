@@ -15,6 +15,9 @@ const RELOAD_COOLDOWN_MS = 15_000;
  */
 const RECOVERY_TIMEOUT_MS = 3_000;
 
+/** Сколько ждём ответа сервера, прежде чем счесть сбой обрывом связи. */
+const PROBE_TIMEOUT_MS = 5_000;
+
 /**
  * После деплоя старый index.html в кэше браузера ссылается на чанки с прежними
  * хешами, которых на сервере уже нет. Vite сообщает об этом событием
@@ -78,8 +81,36 @@ async function dropStaleServiceWorker(): Promise<void> {
   }
 }
 
+/**
+ * `navigator.onLine` остаётся `true` и на связи, с которой сервер недоступен.
+ * HEAD с параметром идёт мимо precache: оттуда `index.html` ответил бы и офлайн.
+ */
+async function isServerReachable(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `${import.meta.env.BASE_URL}index.html?stale-check=${Date.now()}`,
+      {
+        method: 'HEAD',
+        cache: 'no-store',
+        signal: controller.signal,
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let checking = false;
+
 export function handleStaleChunks(): void {
-  window.addEventListener('vite:preloadError', (event) => {
+  // Без `preventDefault`: решение о перезагрузке асинхронное, а проглоченная Vite
+  // ошибка импорта при недоступном сервере увела бы навигацию в никуда.
+  window.addEventListener('vite:preloadError', () => {
     // Офлайн лечить нечем, а навредить можно. Свежий HTML взять неоткуда, зато
     // снятие воркера вместе с кэшами отнимет у приложения единственную
     // офлайн-копию: следующая загрузка упрётся в «нет соединения», и уже
@@ -91,15 +122,21 @@ export function handleStaleChunks(): void {
     // отключение, и с возвращением сети всё чинится само.
     if (navigator.onLine === false) return;
 
-    if (reloadsThisDocument > 0) return;
+    if (checking || reloadsThisDocument > 0) return;
     if (Date.now() - readStamp() < RELOAD_COOLDOWN_MS) return;
 
-    reloadsThisDocument += 1;
-    writeStamp(Date.now());
-    event.preventDefault();
-    void Promise.race([
-      dropStaleServiceWorker(),
-      new Promise<void>((resolve) => setTimeout(resolve, RECOVERY_TIMEOUT_MS)),
-    ]).then(reloadDocument);
+    checking = true;
+    void isServerReachable().then((reachable) => {
+      checking = false;
+      // Сервер молчит — это та же офлайн-ситуация, только `onLine` о ней не знает.
+      if (!reachable || reloadsThisDocument > 0 || navigator.onLine === false) return;
+
+      reloadsThisDocument += 1;
+      writeStamp(Date.now());
+      void Promise.race([
+        dropStaleServiceWorker(),
+        new Promise<void>((resolve) => setTimeout(resolve, RECOVERY_TIMEOUT_MS)),
+      ]).then(reloadDocument);
+    });
   });
 }

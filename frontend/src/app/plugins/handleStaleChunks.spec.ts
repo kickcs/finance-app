@@ -26,12 +26,18 @@ function removeServiceWorker() {
   Reflect.deleteProperty(globalThis, 'caches');
 }
 
+const armedListeners: EventListenerOrEventListenerObject[] = [];
+
 /** Свежий модуль на каждый тест: защита от цикла живёт в состоянии модуля. */
 async function armHandler() {
   vi.resetModules();
   const { handleStaleChunks } = await import('./handleStaleChunks');
   const { reloadDocument } = await import('./reloadDocument');
+  // Слушатель прошлого модуля остался бы на window и отвечал на чужие события.
+  const addListener = vi.spyOn(window, 'addEventListener');
   handleStaleChunks();
+  addListener.mock.calls.forEach(([, listener]) => listener && armedListeners.push(listener));
+  addListener.mockRestore();
   return { reload: vi.mocked(reloadDocument) };
 }
 
@@ -50,6 +56,22 @@ function restoreOnLine() {
   Reflect.deleteProperty(navigator, 'onLine');
 }
 
+/** Ответ на проверку доступности: `true` — сервер отвечает, `false` — обрыв, `'hang'` — молчит. */
+function stubServer(state: boolean | 'hang') {
+  const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
+    if (state === 'hang') {
+      return new Promise<Response>((_, reject) =>
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))),
+      );
+    }
+    return state
+      ? Promise.resolve({ ok: true } as Response)
+      : Promise.reject(new TypeError('Load failed'));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
 function makeRegistration(): SwMock {
   return {
     unregister: vi.fn().mockResolvedValue(true),
@@ -60,11 +82,17 @@ function makeRegistration(): SwMock {
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  stubServer(true);
 });
 
 afterEach(() => {
+  armedListeners
+    .splice(0)
+    .forEach((listener) => window.removeEventListener('vite:preloadError', listener));
   removeServiceWorker();
   restoreOnLine();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('handleStaleChunks', () => {
@@ -159,6 +187,87 @@ describe('handleStaleChunks', () => {
     await armHandler();
 
     expect(firePreloadError().defaultPrevented).toBe(false);
+  });
+
+  it('в сети тоже не гасит ошибку: перезагрузка решается после проверки сервера', async () => {
+    stubServer('hang');
+    stubServiceWorker(makeRegistration());
+    await armHandler();
+
+    expect(firePreloadError().defaultPrevented).toBe(false);
+  });
+
+  it('сервер недоступен при onLine = true — кэши целы, перезагрузки нет', async () => {
+    // Мобильная связь без доступа к серверу: `onLine` врёт, а снятие воркера
+    // отняло бы офлайн-копию, и перезагрузка упёрлась бы в «нет соединения».
+    stubServer(false);
+    const registration = makeRegistration();
+    const { cachesDelete } = stubServiceWorker(registration, ['workbox-precache-v2']);
+    const { reload } = await armHandler();
+
+    firePreloadError();
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(registration.unregister).not.toHaveBeenCalled();
+    expect(cachesDelete).not.toHaveBeenCalled();
+  });
+
+  it('сервер молчит дольше таймаута — кэши целы, перезагрузки нет', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fetchMock = stubServer('hang');
+    const registration = makeRegistration();
+    stubServiceWorker(registration);
+    const { reload } = await armHandler();
+
+    firePreloadError();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(registration.unregister).not.toHaveBeenCalled();
+  });
+
+  it('проверка идёт мимо precache и HTTP-кэша', async () => {
+    const fetchMock = stubServer(true);
+    stubServiceWorker(makeRegistration());
+    const { reload } = await armHandler();
+
+    firePreloadError();
+
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/index\.html\?stale-check=\d+$/);
+    expect(init).toMatchObject({ method: 'HEAD', cache: 'no-store' });
+  });
+
+  it('серия ошибок подряд — одна проверка и одна перезагрузка', async () => {
+    const fetchMock = stubServer(true);
+    stubServiceWorker(makeRegistration());
+    const { reload } = await armHandler();
+
+    firePreloadError();
+    firePreloadError();
+    firePreloadError();
+
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('после неудачной проверки следующая ошибка проверяет сервер снова', async () => {
+    stubServer(false);
+    stubServiceWorker(makeRegistration());
+    const { reload } = await armHandler();
+
+    firePreloadError();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
+
+    stubServer(true);
+    firePreloadError();
+
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
   it('вернувшись в сеть, снова спасает как раньше', async () => {

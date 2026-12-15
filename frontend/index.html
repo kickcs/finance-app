@@ -83,10 +83,38 @@
         border-radius: 20px;
       }
 
+      /* Снятая заставка остаётся в DOM: visibility не даёт скрытой «Повторить» ловить фокус */
       body.app-ready .app-loading {
         opacity: 0;
         pointer-events: none;
+        visibility: hidden;
+        transition: opacity 0.4s ease-out, visibility 0s linear 0.4s;
       }
+
+      /* Подсказка на зависшей заставке: её показывает скрипт под лоадером */
+      .app-loading { flex-direction: column; }
+      .app-loading-stuck {
+        margin-top: 24px;
+        padding: 0 32px;
+        max-width: 320px;
+        text-align: center;
+        color: #52525B;
+        font-size: 15px;
+        line-height: 1.4;
+      }
+      html.dark .app-loading-stuck { color: #A1A1AA; }
+      .app-loading-stuck[hidden] { display: none; }
+      .app-loading-stuck p { margin: 0 0 16px; }
+      .app-loading-stuck button {
+        font: inherit;
+        font-weight: 600;
+        padding: 10px 24px;
+        border: 0;
+        border-radius: 12px;
+        background: #18181B;
+        color: #FAFAFA;
+      }
+      html.dark .app-loading-stuck button { background: #FAFAFA; color: #18181B; }
 
     </style>
 
@@ -113,7 +141,33 @@
          первый отрисованный контент, лишний round-trip за ним стоит дороже base64. -->
     <div class="app-loading" aria-hidden="true">
       <img class="app-icon" src="/logo-192.webp" alt="" width="88" height="88" />
+      <div class="app-loading-stuck" hidden>
+        <p></p>
+        <button type="button"></button>
+      </div>
     </div>
+
+    <!-- Заставку снимает App.vue. Если старт завис (нет сети, сбой загрузки модуля),
+         не оставляем человека перед немым логотипом: объясняем и даём перезапустить. -->
+    <script>
+      setTimeout(function () {
+        if (document.body.classList.contains('app-ready')) return;
+        var loader = document.querySelector('.app-loading');
+        var stuck = loader && loader.querySelector('.app-loading-stuck');
+        if (!stuck) return;
+        var locale = null;
+        try { locale = localStorage.getItem('locale'); } catch (e) {}
+        var en = locale ? locale === 'en' : /^en/i.test(navigator.language || '');
+        stuck.querySelector('p').textContent = en
+          ? 'Loading is taking too long. Check your internet connection and try again.'
+          : 'Загрузка затянулась. Проверьте подключение к интернету и попробуйте ещё раз.';
+        var button = stuck.querySelector('button');
+        button.textContent = en ? 'Retry' : 'Повторить';
+        button.onclick = function () { location.reload(); };
+        loader.removeAttribute('aria-hidden');
+        stuck.hidden = false;
+      }, 10000);
+    </script>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
