@@ -31,11 +31,16 @@ const DraggableStub = defineComponent({
 const { navigateBackMock } = vi.hoisted(() => ({
   navigateBackMock: vi.fn(),
 }));
-vi.mock('@/app/router', () => ({
-  navigateBack: navigateBackMock,
-  transitionName: { value: 'fade' },
-  resetOnboardingVerified: vi.fn(),
-}));
+vi.mock('@/app/router', async () => {
+  // Настоящий ref: useDeferredDraggable читает флаг через toValue.
+  const { ref } = await import('vue');
+  return {
+    navigateBack: navigateBackMock,
+    isPageTransitioning: ref(false),
+    transitionName: { value: 'fade' },
+    resetOnboardingVerified: vi.fn(),
+  };
+});
 
 // ---------------------------------------------------------------------------
 
@@ -117,6 +122,13 @@ describe('AccountsPage', () => {
 
       expect(wrapper.text()).toContain('Основной');
       expect(wrapper.text()).toContain('Накопления');
+    });
+
+    it('рисует строки счетов с ручками перетаскивания', async () => {
+      const wrapper = await renderPage();
+
+      expect(wrapper.text()).toContain('Основной');
+      expect(wrapper.findAll('.drag-handle').length).toBeGreaterThan(0);
     });
   });
 

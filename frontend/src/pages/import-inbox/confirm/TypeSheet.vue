@@ -10,6 +10,7 @@ import {
 import { computed } from 'vue';
 import { UIcon, IconBadge } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
+import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import type { ReviewType } from '../model/reviewRows';
 import { CRYPTO_PURCHASE_COLOR } from '../model/cryptoPurchase';
 
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const isDesktop = useIsDesktop();
+const mounted = useLazyMount(() => props.open);
 
 const OPTIONS: { type: ReviewType; label: string; icon: string; color: string }[] = [
   { type: 'expense', label: 'Расход', icon: 'trending_down', color: '#ef4444' },
@@ -51,6 +53,7 @@ function pick(type: ReviewType) {
 
 <template>
   <DrawerRoot
+    v-if="mounted"
     :open="open"
     :direction="isDesktop ? 'right' : 'bottom'"
     @update:open="emit('update:open', $event)"

@@ -6,6 +6,34 @@ import type { DebtsFilters, DebtsPaginatedCursor, PaginatedDebtsResult } from '.
 
 const PAGE_SIZE = 10;
 
+const EMPTY_RESULT: PaginatedDebtsResult = {
+  groups: [],
+  totalSummary: { totalGiven: {}, totalTaken: {} },
+  nextCursor: null,
+  hasMore: false,
+  totalDebtsCount: 0,
+};
+
+// Функции модульного уровня читают uid и фильтры из ключа, а не из замыкания
+// setup: иначе `query.options` удерживал бы компонент до истечения gcTime.
+async function fetchDebtsPage({
+  queryKey,
+  pageParam,
+}: {
+  queryKey: readonly unknown[];
+  pageParam: DebtsPaginatedCursor | undefined;
+}): Promise<PaginatedDebtsResult> {
+  const uid = queryKey[2];
+  if (typeof uid !== 'string' || !uid) return EMPTY_RESULT;
+
+  const filters = queryKey[3] as DebtsFilters | undefined;
+  return debtsApi.getPaginated(uid, PAGE_SIZE, pageParam, filters);
+}
+
+function nextDebtsPageParam(lastPage: PaginatedDebtsResult): DebtsPaginatedCursor | undefined {
+  return lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined;
+}
+
 export function useInfiniteDebts(
   userId: MaybeRefOrGetter<string | null>,
   filters?: MaybeRefOrGetter<DebtsFilters | undefined>,
@@ -27,23 +55,9 @@ export function useInfiniteDebts(
     refetch,
   } = useInfiniteQuery({
     queryKey: queryKey,
-    queryFn: async ({ pageParam }): Promise<PaginatedDebtsResult> => {
-      const uid = toValue(userId);
-      if (!uid)
-        return {
-          groups: [],
-          totalSummary: { totalGiven: {}, totalTaken: {} },
-          nextCursor: null,
-          hasMore: false,
-          totalDebtsCount: 0,
-        };
-
-      const f = toValue(filters);
-      return debtsApi.getPaginated(uid, PAGE_SIZE, pageParam, f);
-    },
+    queryFn: fetchDebtsPage,
     initialPageParam: undefined as DebtsPaginatedCursor | undefined,
-    getNextPageParam: (lastPage) =>
-      lastPage.hasMore && lastPage.nextCursor ? lastPage.nextCursor : undefined,
+    getNextPageParam: nextDebtsPageParam,
     enabled: computed(() => !!toValue(userId)),
     // Прошлый ответ под новый фильтр не подставляем: вкладка «Закрытые» и
     // фильтр по человеку меняют ключ, и чужие строки успевали лечь под новый

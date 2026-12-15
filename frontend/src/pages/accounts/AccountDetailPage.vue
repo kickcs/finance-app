@@ -1,5 +1,12 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Конвертация нужна редко — чанк шторки грузится при первом открытии.
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed } from 'vue';
 import { RouterLink, useRouter, useRoute } from 'vue-router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
@@ -38,11 +45,6 @@ import { useProfile } from '@/shared/api';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useLazyOverlay } from '@/shared/lib/hooks/useLazyOverlay';
 import { vSharedElement } from '@/shared/lib/view-transition';
-
-// Конвертация нужна редко — чанк шторки грузится при первом открытии.
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
 
 const router = useRouter();
 const route = useRoute();

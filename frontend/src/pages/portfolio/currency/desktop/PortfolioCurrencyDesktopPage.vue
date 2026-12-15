@@ -1,5 +1,17 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Лоадеры создаём в module scope, чтобы они не захватывали setup компонента.
+const EditTransactionModal = lazyComponent(
+  () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
+);
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
+const DeleteTransactionModal = lazyComponent(
+  () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
+);
+</script>
+
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
 import { DesktopPage, DesktopColumns } from '@/shared/ui/desktop-page';
 import { UButton, UCard, UIcon, EmptyState, Skeleton } from '@/shared/ui';
 import { goBackOr } from '@/app/router';
@@ -10,16 +22,6 @@ import CurrencySummaryCard from '../ui/CurrencySummaryCard.vue';
 import PriceRuler from '../ui/PriceRuler.vue';
 import HoldingsBreakdown from '../ui/HoldingsBreakdown.vue';
 import CurrencyOperations from '../ui/CurrencyOperations.vue';
-
-const EditTransactionModal = defineAsyncComponent(
-  () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
-const DeleteTransactionModal = defineAsyncComponent(
-  () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
-);
 
 const {
   position,

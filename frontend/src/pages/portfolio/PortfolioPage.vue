@@ -1,6 +1,14 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Форма нужна редко — её чанк грузится при первом открытии.
+const AddCryptoSheet = lazyComponent(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'));
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
-import { useScroll } from '@vueuse/core';
+import { computed, ref } from 'vue';
+import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
 import { AppHeader } from '@/widgets/header';
 import { goBackOr } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
@@ -11,14 +19,6 @@ import PositionRow from './ui/PositionRow.vue';
 import ClosedPositionRow from './ui/ClosedPositionRow.vue';
 import PortfolioValueChart from './ui/PortfolioValueChart.vue';
 import PortfolioEmptyState from './ui/PortfolioEmptyState.vue';
-
-// Форма нужна редко — её чанк грузится при первом открытии.
-const AddCryptoSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
 
 const {
   portfolio,
@@ -42,7 +42,7 @@ const {
 } = usePortfolioPage();
 
 const scrollRef = ref<HTMLElement | null>(null);
-const { y: scrollY } = useScroll(scrollRef);
+const scrollY = useScrollTop(scrollRef);
 const isScrolled = computed(() => scrollY.value > 8);
 
 async function handleRefresh() {

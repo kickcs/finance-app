@@ -1,6 +1,19 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Правка операции открывается редко — модалки грузятся по первому тапу.
+const EditTransactionModal = lazyComponent(
+  () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
+);
+const DeleteTransactionModal = lazyComponent(
+  () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
+);
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
-import { useScroll } from '@vueuse/core';
+import { computed, ref } from 'vue';
+import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
 import { AppHeader } from '@/widgets/header';
 import { goBackOr } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
@@ -11,17 +24,6 @@ import CurrencySummaryCard from './ui/CurrencySummaryCard.vue';
 import PriceRuler from './ui/PriceRuler.vue';
 import HoldingsBreakdown from './ui/HoldingsBreakdown.vue';
 import CurrencyOperations from './ui/CurrencyOperations.vue';
-
-// Правка операции открывается редко — модалки грузятся по первому тапу.
-const EditTransactionModal = defineAsyncComponent(
-  () => import('@/features/edit-transaction/ui/EditTransactionModal.vue'),
-);
-const DeleteTransactionModal = defineAsyncComponent(
-  () => import('@/features/edit-transaction/ui/DeleteTransactionModal.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
 
 const {
   position,
@@ -59,7 +61,7 @@ const {
 } = editFlow;
 
 const scrollRef = ref<HTMLElement | null>(null);
-const { y: scrollY } = useScroll(scrollRef);
+const scrollY = useScrollTop(scrollRef);
 const isScrolled = computed(() => scrollY.value > 8);
 
 async function handleRefresh() {

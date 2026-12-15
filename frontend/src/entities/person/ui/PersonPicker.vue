@@ -1,5 +1,13 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Шит на vaul тянет свой пакет и открывается по нажатию — в кадр первой
+// отрисовки формы ему попадать незачем.
+const PersonPickerSheet = lazyComponent(() => import('./PersonPickerSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed } from 'vue';
 import { UIcon, InitialAvatar } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useJustifiedRows } from '@/shared/lib/hooks/useJustifiedRows';
@@ -35,10 +43,6 @@ const emit = defineEmits<{
   select: [name: string];
   create: [name: string];
 }>();
-
-// Шит на vaul тянет свой пакет и открывается по нажатию — в кадр первой
-// отрисовки формы ему попадать незачем.
-const PersonPickerSheet = defineAsyncComponent(() => import('./PersonPickerSheet.vue'));
 
 const TOP_N = 8;
 

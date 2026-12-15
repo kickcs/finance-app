@@ -10,8 +10,10 @@ import {
 } from './src/app/plugins/appShellPrecachePlugin';
 import { fontPreloadPlugin } from './src/app/plugins/fontPreloadPlugin';
 import { inlineLoaderIconPlugin } from './src/app/plugins/inlineLoaderIconPlugin';
+import { prefetchMapPlugin } from './src/app/plugins/prefetchMapPlugin';
 import { vueRuntimeOnlyPlugin } from './src/app/plugins/vueRuntimeOnlyPlugin';
 import { appModuleSideEffects } from './src/app/plugins/barrelSideEffects';
+import { preloadHelperCleanupPlugin } from './src/app/plugins/preloadHelperCleanupPlugin';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
@@ -21,6 +23,8 @@ export default defineConfig({
     fontPreloadPlugin(),
     inlineLoaderIconPlugin(),
     appShellPrecachePlugin(),
+    preloadHelperCleanupPlugin(),
+    prefetchMapPlugin(),
     tailwindcss(),
     VueDevTools(),
     VitePWA({

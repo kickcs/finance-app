@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from 'vue';
-import { useElementSize } from '@vueuse/core';
+import { computed, ref, shallowRef, useTemplateRef } from 'vue';
+import { useResizeObserver } from '@vueuse/core';
 import { Skeleton } from '@/shared/ui';
 import { formatCurrency, COMPACT_FORMAT, COMPACT_BARE_FORMAT } from '@/shared/lib/format/currency';
 import { formatDate } from '@/shared/lib/format/date';
@@ -39,7 +39,12 @@ const AXIS_TEXT_GAP = 6;
 const FALLBACK_WIDTH = 300;
 
 const chartHost = useTemplateRef<HTMLElement>('chartHost');
-const { width: hostWidth } = useElementSize(chartHost);
+// Только ResizeObserver: useElementSize ещё читает offsetWidth в onMounted и тем
+// форсит раскладку всей въезжающей страницы. Колбэк RO приходит до отрисовки кадра.
+const hostWidth = shallowRef(0);
+useResizeObserver(chartHost, ([entry]) => {
+  if (entry) hostWidth.value = entry.contentRect.width;
+});
 
 /**
  * Ширина берётся у контейнера, а не у константы. Прежний расчёт исходил из

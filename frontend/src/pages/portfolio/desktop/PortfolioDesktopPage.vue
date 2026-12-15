@@ -1,5 +1,12 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Лоадеры создаём в module scope, чтобы они не захватывали setup компонента.
+const AddCryptoSheet = lazyComponent(() => import('@/features/add-crypto/ui/AddCryptoSheet.vue'));
+const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/ConversionSheet.vue'));
+</script>
+
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
 import { DesktopPage, DesktopColumns } from '@/shared/ui/desktop-page';
 import { UButton, UCard, UIcon, EmptyState, Skeleton } from '@/shared/ui';
 import { usePortfolioPage } from '../model/usePortfolioPage';
@@ -9,13 +16,6 @@ import PortfolioValueChart from '../ui/PortfolioValueChart.vue';
 import PositionTableRow from './PositionTableRow.vue';
 import PortfolioEmptyState from '../ui/PortfolioEmptyState.vue';
 import { TABLE_GRID } from './tableGrid';
-
-const AddCryptoSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/AddCryptoSheet.vue'),
-);
-const ConversionSheet = defineAsyncComponent(
-  () => import('@/features/add-crypto/ui/ConversionSheet.vue'),
-);
 
 const {
   portfolio,

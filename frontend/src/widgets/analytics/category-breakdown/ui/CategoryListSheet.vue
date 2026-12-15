@@ -8,11 +8,12 @@ import {
   DrawerTitle,
 } from 'vaul-vue';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
+import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import { formatCurrency, COMPACT_FORMAT } from '@/shared/lib/format/currency';
 import CategoryLegendRow from './CategoryLegendRow.vue';
 import type { DonutSegment } from '../../donut-chart/types';
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   segments: DonutSegment[];
   total: number;
@@ -26,10 +27,12 @@ const emit = defineEmits<{
 }>();
 
 const isDesktop = useIsDesktop();
+const mounted = useLazyMount(() => props.open);
 </script>
 
 <template>
   <DrawerRoot
+    v-if="mounted"
     :open="open"
     :direction="isDesktop ? 'right' : 'bottom'"
     @update:open="emit('update:open', $event)"

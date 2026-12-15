@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { DesktopPage, DesktopColumns } from '@/shared/ui/desktop-page';
 import { UButton, UIcon, UCard, IconBadge, SectionHeader, Skeleton, EmptyState } from '@/shared/ui';
@@ -10,18 +10,16 @@ import { formatCurrency } from '@/shared/lib/format/currency';
 import type { AccountWithBalances } from '@/entities/account';
 
 import { useAccountsPage } from '../model/useAccountsPage';
+import { useAccountsReorder } from '../model/useAccountsReorder';
 
 const route = useRoute();
 const router = useRouter();
+const { draggable, reorderReady, preload } = useAccountsReorder();
 
 // Выбор счёта живёт в URL, а не в локальном ref — перезагрузка и прямая ссылка
 // сохраняют выбранный счёт (в отличие от мобильного `/accounts/:id`, где выбор
 // это отдельный маршрут).
 const selectedId = computed(() => (route.query.id as string | undefined) ?? null);
-
-// Тот же ленивый импорт, что и на мобильной странице: библиотека нужна только
-// когда счета уже отрисованы.
-const draggable = defineAsyncComponent(() => import('vuedraggable'));
 
 const {
   userId,
@@ -57,6 +55,14 @@ const {
 
 function selectAccount(account: AccountWithBalances) {
   router.replace({ query: { ...route.query, id: account.id } });
+}
+
+function onRowPointerDown(event: PointerEvent) {
+  if ((event.target as Element | null)?.closest('[data-testid="account-row"]')) preload();
+}
+
+function onRowPointerOver(event: PointerEvent) {
+  if (event.pointerType === 'mouse') preload();
 }
 
 async function onDeleteConfirm() {
@@ -127,7 +133,7 @@ async function onDeleteConfirm() {
                не нужна — мышью тащат саму карточку, а `delay` отличает
                перетаскивание от обычного клика по счёту. -->
           <draggable
-            v-else-if="accounts.length > 0"
+            v-else-if="accounts.length > 0 && reorderReady"
             v-model="localAccounts"
             item-key="id"
             :animation="200"
@@ -151,6 +157,27 @@ async function onDeleteConfirm() {
               />
             </template>
           </draggable>
+          <div
+            v-else-if="accounts.length > 0"
+            class="mt-3 grid grid-cols-2 gap-3"
+            @pointerdown.capture="onRowPointerDown"
+            @pointerover.capture="onRowPointerOver"
+          >
+            <AccountCard
+              v-for="account in localAccounts"
+              :key="account.id"
+              data-testid="account-row"
+              :account="account"
+              :value="accountValue(account)"
+              :value-currency="currency"
+              :class="[
+                'transition-transform cursor-grab active:cursor-grabbing',
+                selectedId === account.id &&
+                  'ring-2 ring-primary ring-offset-2 ring-offset-background-light dark:ring-offset-background-dark',
+              ]"
+              @click="selectAccount(account)"
+            />
+          </div>
 
           <UCard v-else class="py-4 mt-3">
             <EmptyState

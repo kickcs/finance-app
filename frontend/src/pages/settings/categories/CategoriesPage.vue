@@ -1,5 +1,12 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
+const draggable = lazyComponent(() => import('vuedraggable'));
+</script>
+
 <script setup lang="ts">
-import { ref, defineAsyncComponent } from 'vue';
+import { ref } from 'vue';
 import {
   UButton,
   UIcon,
@@ -14,8 +21,6 @@ import { useSlidingIndicator, buildIndicatorRect } from '@/shared/lib/hooks/useS
 import { AppHeader } from '@/widgets/header';
 import { CategoryForm } from '@/features/manage-categories';
 import { useCategoriesPage, TAB_ITEMS } from './model/useCategoriesPage';
-
-const draggable = defineAsyncComponent(() => import('vuedraggable'));
 
 const {
   activeTab,

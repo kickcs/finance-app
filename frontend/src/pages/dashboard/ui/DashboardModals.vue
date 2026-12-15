@@ -1,9 +1,26 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Модалки не нужны первому кадру Главной, а тянут календарь, выбор категорий и
+// шторки — грузим их чанки при первом открытии
+const InstallPwaModal = lazyComponent(
+  () => import('@/features/install-pwa/ui/InstallPwaModal.vue'),
+);
+const QuickActionModal = lazyComponent(
+  () => import('@/features/configure-quick-action/ui/QuickActionModal.vue'),
+);
+const FinancialPeriodModal = lazyComponent(
+  () => import('@/features/configure-financial-period/ui/FinancialPeriodModal.vue'),
+);
+const SetBudgetSheet = lazyComponent(() => import('@/features/set-budget/ui/SetBudgetSheet.vue'));
+</script>
+
 <script setup lang="ts">
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import type { BudgetCurrentResponse } from '@/entities/budget';
 import type { QuickAction, QuickActionPayload } from '@/features/configure-quick-action';
-import { defineAsyncComponent, reactive, watchEffect } from 'vue';
+import { reactive, watchEffect } from 'vue';
 
 /**
  * Четыре модалки Главной, общие для мобильной и десктопной страниц:
@@ -32,21 +49,6 @@ const emit = defineEmits<{
   'budget-save': [amount: number];
   'budget-reset': [];
 }>();
-// Модалки не нужны первому кадру Главной, а тянут календарь, выбор категорий и
-// шторки — грузим их чанки при первом открытии
-const InstallPwaModal = defineAsyncComponent(
-  () => import('@/features/install-pwa/ui/InstallPwaModal.vue'),
-);
-const QuickActionModal = defineAsyncComponent(
-  () => import('@/features/configure-quick-action/ui/QuickActionModal.vue'),
-);
-const FinancialPeriodModal = defineAsyncComponent(
-  () => import('@/features/configure-financial-period/ui/FinancialPeriodModal.vue'),
-);
-const SetBudgetSheet = defineAsyncComponent(
-  () => import('@/features/set-budget/ui/SetBudgetSheet.vue'),
-);
-
 // Однажды открытая модалка остаётся смонтированной: иначе v-if срезал бы
 // анимацию закрытия
 const opened = reactive({ install: false, quickAction: false, period: false, budget: false });

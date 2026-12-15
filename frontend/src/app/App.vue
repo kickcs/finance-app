@@ -1,5 +1,19 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Lazy-loaded modals (rarely shown, loaded on demand)
+const ChangelogModal = lazyComponent(() => import('@/features/changelog/ui/ChangelogModal.vue'));
+const PremiumUpgradeModal = lazyComponent(
+  () => import('@/features/upgrade-to-premium/ui/PremiumUpgradeModal.vue'),
+);
+// Баннер виден только в демо-режиме — с ним UButton и иконки
+const DemoBanner = lazyComponent(() => import('@/features/demo-mode/ui/DemoBanner.vue'));
+// Тосты монтируются после первого кадра: показанные раньше ждут в сторе useToast
+const AppToaster = lazyComponent(() => import('@/shared/ui/primitives/toast/AppToaster.vue'));
+</script>
+
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, provide, defineAsyncComponent } from 'vue';
+import { ref, computed, watch, onMounted, provide } from 'vue';
 import { RouterView, useRouter } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
 // Импорты по подпутям, а не из barrel'ов: barrel тянет за собой UI фичи
@@ -18,20 +32,6 @@ import { NavigationProgress } from '@/shared/ui/navigation-progress';
 import { usePwaUpdate } from '@/shared/lib/composables/usePwaUpdate';
 import { usePremiumFeature } from '@/shared/lib/composables/usePremiumFeature';
 import { useSubscription } from '@/entities/subscription/api/useSubscription';
-
-// Lazy-loaded modals (rarely shown, loaded on demand)
-const ChangelogModal = defineAsyncComponent(
-  () => import('@/features/changelog/ui/ChangelogModal.vue'),
-);
-const PremiumUpgradeModal = defineAsyncComponent(
-  () => import('@/features/upgrade-to-premium/ui/PremiumUpgradeModal.vue'),
-);
-// Баннер виден только в демо-режиме — с ним UButton и иконки
-const DemoBanner = defineAsyncComponent(() => import('@/features/demo-mode/ui/DemoBanner.vue'));
-// Тосты монтируются после первого кадра: показанные раньше ждут в сторе useToast
-const AppToaster = defineAsyncComponent(
-  () => import('@/shared/ui/primitives/toast/AppToaster.vue'),
-);
 
 // Initialize theme synchronously on script setup (before mount)
 const { initTheme } = useTheme();

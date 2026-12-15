@@ -1,5 +1,12 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Лоадер создаём в module scope, чтобы он не захватывал setup компонента.
+const draggable = lazyComponent(() => import('vuedraggable'));
+</script>
+
 <script setup lang="ts">
-import { computed, ref, watch, defineAsyncComponent } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { AppHeader } from '@/widgets/header';
 import { UIcon, UToggle } from '@/shared/ui';
 import { QuickActionModal, useQuickActions, MAX_SLOTS } from '@/features/configure-quick-action';
@@ -10,8 +17,6 @@ import { useCategories } from '@/entities/category';
 import { navigateBack } from '@/app/router';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHaptics } from '@/shared/lib/haptics';
-
-const draggable = defineAsyncComponent(() => import('vuedraggable'));
 
 const { userId } = useCurrentUser();
 const { accounts } = useAccounts(userId);

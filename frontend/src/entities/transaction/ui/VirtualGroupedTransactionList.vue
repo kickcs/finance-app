@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef, computed, watchEffect } from 'vue';
-import { useVirtualizer } from '@tanstack/vue-virtual';
+import { elementScroll, useVirtualizer, type Rect, type Virtualizer } from '@tanstack/vue-virtual';
 import { onLongPress, useElementSize, useEventListener } from '@vueuse/core';
 import TransactionItem from './TransactionItem.vue';
 import DayGroupHeader from './DayGroupHeader.vue';
@@ -65,6 +65,54 @@ const emit = defineEmits<{
 }>();
 
 const parentRef = ref<HTMLElement | null>(null);
+
+/**
+ * Штатный `observeElementRect` читает `offsetWidth/offsetHeight` прямо в
+ * монтировании и форсит раскладку всей въезжающей страницы. Ждём первый
+ * колбэк ResizeObserver: он приходит уже после раскладки, а размеры берём
+ * из `borderBoxSize` без чтения DOM.
+ */
+function observeRectAfterLayout(
+  instance: Virtualizer<HTMLElement, Element>,
+  cb: (rect: Rect) => void,
+): (() => void) | undefined {
+  const element = instance.scrollElement;
+  const targetWindow = instance.targetWindow;
+  if (!element || !targetWindow) return;
+  const apply = (width: number, height: number) =>
+    cb({ width: Math.round(width), height: Math.round(height) });
+  if (!targetWindow.ResizeObserver) {
+    apply(element.offsetWidth, element.offsetHeight);
+    return;
+  }
+  const observer = new targetWindow.ResizeObserver((entries) => {
+    const box = entries[0]?.borderBoxSize?.[0];
+    if (box) {
+      apply(box.inlineSize, box.blockSize);
+      return;
+    }
+    apply(element.offsetWidth, element.offsetHeight);
+  });
+  observer.observe(element, { box: 'border-box' });
+  return () => observer.unobserve(element);
+}
+
+/**
+ * Подключая контейнер, виртуализатор прокручивает его к уже текущему 0, а пустой
+ * `scrollTo` тоже форсит раскладку посреди монтирования. Этот первый вызов пропускаем.
+ */
+let attachScrollSkipped = false;
+function scrollSkippingAttach(
+  offset: number,
+  options: Parameters<typeof elementScroll>[1],
+  instance: Virtualizer<HTMLElement, Element>,
+) {
+  if (!attachScrollSkipped && instance.scrollElement) {
+    attachScrollSkipped = true;
+    if (offset + (options.adjustments ?? 0) === 0) return;
+  }
+  elementScroll(offset, options, instance);
+}
 
 // Слот над днями прокручивается вместе с лентой; его высота — отступ списка для виртуализатора.
 const headerRef = ref<HTMLElement | null>(null);
@@ -150,6 +198,8 @@ const virtualizer = useVirtualizer(
     return {
       count: props.hasNextPage ? items.length + 1 : items.length,
       getScrollElement: () => parentRef.value,
+      observeElementRect: observeRectAfterLayout,
+      scrollToFn: scrollSkippingAttach,
       estimateSize: (index: number) => items[index]?.size ?? LOADING_HEIGHT,
       getItemKey: (index: number) => items[index]?.key ?? `loading-${index}`,
       scrollMargin: headerHeight.value,

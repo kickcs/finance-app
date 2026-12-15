@@ -1,16 +1,19 @@
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
+import { PREFETCH_MODULE_PATHS, type PrefetchTargetName } from './prefetchModules';
 
 export interface PrefetchTargets {
   primary: string[];
   secondary: string[];
   load: (name: string) => Promise<unknown>;
+  /** Исходный модуль цели: по нему карта префетча находит чанки и их зависимости. */
+  modulePath: (name: string) => string | undefined;
 }
 
 /**
  * Динамический импорт по строке Vite не понимает, поэтому загрузчики
  * перечислены явно. Ключ — то же имя, что и в списках ярусов ниже.
  */
-const LOADERS: Record<string, () => Promise<unknown>> = {
+const LOADERS: Record<PrefetchTargetName, () => Promise<unknown>> = {
   'history/HistoryPage': () => import('@/pages/history/HistoryPage.vue'),
   'analytics/AnalyticsPage': () => import('@/pages/analytics/AnalyticsPage.vue'),
   'profile/ProfilePage': () => import('@/pages/profile/ProfilePage.vue'),
@@ -76,6 +79,7 @@ export function getPrefetchTargets(): PrefetchTargets {
       'settings/CategoriesPage',
       'settings/ImportPage',
     ],
-    load: (name) => LOADERS[name]?.() ?? Promise.resolve(),
+    load: (name) => LOADERS[name as PrefetchTargetName]?.() ?? Promise.resolve(),
+    modulePath: (name) => PREFETCH_MODULE_PATHS[name as PrefetchTargetName],
   };
 }

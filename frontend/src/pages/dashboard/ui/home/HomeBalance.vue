@@ -1,5 +1,12 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+// Портфель нужен только владельцам криптовалюты — его чанк грузится, когда строка показана.
+const HomePortfolioLine = lazyComponent(() => import('./HomePortfolioLine.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed } from 'vue';
 import { Skeleton } from '@/shared/ui/primitives/skeleton';
 import type { AccountWithBalances } from '@/entities/account/model/types';
 import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
@@ -16,9 +23,6 @@ defineProps<{
   /** Первый вход за сессию: число поднимается, счета прописываются сверху вниз. */
   entrance?: boolean;
 }>();
-
-// Портфель нужен только владельцам криптовалюты — его чанк грузится, когда строка показана.
-const HomePortfolioLine = defineAsyncComponent(() => import('./HomePortfolioLine.vue'));
 
 const {
   totalBalance,

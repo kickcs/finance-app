@@ -1,4 +1,4 @@
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, watch, onUnmounted, nextTick } from 'vue';
 import type { Ref, MaybeRefOrGetter } from 'vue';
 import { toValue } from 'vue';
 import { useResizeObserver, useEventListener } from '@vueuse/core';
@@ -78,12 +78,11 @@ export function useSlidingIndicator(
     });
   }
 
+  // Первый замер — только из ResizeObserver: его колбэк приходит после
+  // раскладки, и getBoundingClientRect не форсит пересчёт стилей страницы,
+  // которая ещё въезжает слайдом.
   useResizeObserver(containerRef, updateIndicator);
   useEventListener(containerRef, 'scroll', onScroll, { passive: true });
-
-  onMounted(() => {
-    nextTick(updateIndicator);
-  });
 
   onUnmounted(() => {
     if (scrollRafId) cancelAnimationFrame(scrollRafId);

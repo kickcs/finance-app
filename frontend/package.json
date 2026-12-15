@@ -13,6 +13,10 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
+  "overrides": {
+    "reka-ui": "^2.9.2",
+    "@vueuse/core": "^14.1.0"
+  },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
     "@internationalized/date": "^3.10.1",

@@ -1,5 +1,17 @@
+<script lang="ts">
+import { lazyComponent } from '@/shared/lib/lazyComponent';
+
+/**
+ * Панель долга тянет PersonSelector, ToggleRow и календарь, а вкладка «Долг»
+ * почти всегда закрыта — парсить её в кадре старта слайда незачем. Обёртка
+ * одна на модуль: `KeepAlive` ниже кэширует по типу компонента, и пересоздание
+ * ссылки стирало бы кэш.
+ */
+const DebtPanel = lazyComponent(() => import('./DebtPanel.vue'));
+</script>
+
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
 import { UButton, UTabs } from '@/shared/ui';
 import { formatNumberWithSpaces } from '@/shared/lib/format/currency';
@@ -57,14 +69,6 @@ const emit = defineEmits<{
   setIsIncluded: [included: boolean];
   setSplitEnabled: [enabled: boolean];
 }>();
-
-/**
- * Панель долга тянет PersonSelector, ToggleRow и календарь, а вкладка «Долг»
- * почти всегда закрыта — парсить её в кадре старта слайда незачем. Обёртка
- * создаётся один раз на экземпляр формы: `KeepAlive` ниже кэширует по типу
- * компонента, и пересоздание ссылки внутри жизни формы стёрло бы кэш.
- */
-const DebtPanel = defineAsyncComponent(() => import('./DebtPanel.vue'));
 
 function applyTypeChange(newType: TransactionType) {
   emit('update:formData', {
@@ -334,16 +338,23 @@ onMounted(() => {
   if (shouldShowHint('split-expense')) {
     showSplitHintDelayed();
   }
-
-  // Чанк долга подтягиваем на простое: синхронный импорт стоил бы кадра при
-  // входе на страницу, а без префетча первый тап по вкладке ждал бы сеть.
-  const prefetchDebtPanel = () => void import('./DebtPanel.vue');
-  if (typeof requestIdleCallback !== 'undefined') {
-    requestIdleCallback(prefetchDebtPanel, { timeout: 2000 });
-  } else {
-    setTimeout(prefetchDebtPanel, 1000);
-  }
 });
+
+// Чанк долга подтягиваем на простое уже после слайда: во время CSS-перехода
+// главный поток свободен, и idle-колбэк грузил бы и парсил чанк в кадре въезда.
+watch(
+  () => props.ready,
+  (ready) => {
+    if (ready === false) return;
+    const prefetchDebtPanel = () => void import('./DebtPanel.vue');
+    if (typeof requestIdleCallback !== 'undefined') {
+      requestIdleCallback(prefetchDebtPanel, { timeout: 2000 });
+    } else {
+      setTimeout(prefetchDebtPanel, 1000);
+    }
+  },
+  { immediate: true },
+);
 
 onUnmounted(() => stopSplitHint());
 

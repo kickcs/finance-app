@@ -44,6 +44,26 @@ describe('UOverlay', () => {
     expect(findInBody('[data-testid="overlay-dialog"]')).toBeNull();
   });
 
+  it('не монтирует DrawerRoot закрытым и оставляет после первого открытия', async () => {
+    setIsDesktopForTests(false);
+    currentWrapper = mount(UOverlay, {
+      props: { modelValue: false, title: 'Выбор счёта' },
+      slots: { default: '<p>содержимое</p>' },
+    });
+    await flushPromises();
+
+    expect(currentWrapper.findComponent({ name: 'DrawerRootStub' }).exists()).toBe(false);
+
+    await currentWrapper.setProps({ modelValue: true });
+    await flushPromises();
+    expect(currentWrapper.findComponent({ name: 'DrawerRootStub' }).exists()).toBe(true);
+    expect(findInBody('[data-testid="overlay-sheet"]')).not.toBeNull();
+
+    await currentWrapper.setProps({ modelValue: false });
+    await flushPromises();
+    expect(currentWrapper.findComponent({ name: 'DrawerRootStub' }).exists()).toBe(true);
+  });
+
   it('на десктопе в режиме dialog рисует центрированный диалог', async () => {
     setIsDesktopForTests(true);
     mountOverlay({ desktop: 'dialog' });
