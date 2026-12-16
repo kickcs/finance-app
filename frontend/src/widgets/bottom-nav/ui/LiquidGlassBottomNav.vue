@@ -4,6 +4,8 @@ import { UIcon } from '@/shared/ui/icon';
 import { DiscoveryDot } from '@/shared/ui/discovery-dot';
 import { cn } from '@/shared/lib/utils';
 import { useBottomNav } from '../lib/useBottomNav';
+import { useLensScrub } from '../lib/useLensScrub';
+import { springCurve } from '../lib/springCurve';
 // Карта смещения режима prominent из @wxperia/liquid-glass-vue (MIT).
 import displacementMapUrl from '../assets/glass-displacement.png';
 
@@ -59,20 +61,41 @@ const rimOverlayStyle: CSSProperties = {
   background: rimGradient(0.32, 0.6),
 };
 
-const gridStyle = { gridTemplateColumns: `repeat(${navItems.length}, 1fr)` };
+// Жёсткость и демпфирование — из glisse (MIT), где они подогнаны под таб-бар iOS 26.
+const REST = springCurve(1024, 58.9);
+const DRAG = springCurve(2500, 94);
+const LIFT = springCurve(676, 47.8);
+const LENS_SPRINGS = {
+  '--lens-rest-easing': REST.easing,
+  '--lens-rest-duration': REST.duration,
+  '--lens-drag-easing': DRAG.easing,
+  '--lens-drag-duration': DRAG.duration,
+  '--lens-lift-easing': LIFT.easing,
+  '--lens-lift-duration': LIFT.duration,
+};
 
-// Индикатор едет по слотам равной ширины одним transform: анимацию ведёт композитор,
-// и занятый монтированием страницы главный поток её не останавливает.
+// Линза стоит на последней активной вкладке и гаснет, когда маршрут не из панели.
 const activeIndex = computed(() => navItems.findIndex((item) => item.id === activeItem.value));
-const indicatorSlot = ref(Math.max(activeIndex.value, 0));
+const restSlot = ref(Math.max(activeIndex.value, 0));
 watch(activeIndex, (index) => {
-  if (index >= 0) indicatorSlot.value = index;
+  if (index >= 0) restSlot.value = index;
 });
-const indicatorStyle = computed(() => ({
-  width: `${100 / navItems.length}%`,
-  transform: `translateX(${indicatorSlot.value * 100}%)`,
-  opacity: activeIndex.value >= 0 ? 1 : 0,
+const navStyle = computed(() => ({
+  gridTemplateColumns: `repeat(${navItems.length}, 1fr)`,
+  '--lens-n': navItems.length,
+  '--lens-i': restSlot.value,
 }));
+
+const navRef = ref<HTMLElement | null>(null);
+const lensRef = ref<HTMLElement | null>(null);
+const { onTabClick } = useLensScrub({
+  nav: navRef,
+  lens: lensRef,
+  count: navItems.length,
+  skip: navItems.findIndex((item) => item.id === 'add'),
+  activeIndex,
+  select: (index) => handleNavClick(navItems[index]),
+});
 </script>
 
 <template>
@@ -163,18 +186,13 @@ const indicatorStyle = computed(() => ({
       <span class="absolute inset-0" :style="warpStyle" />
 
       <nav
-        class="relative z-[1] grid h-full items-center justify-items-center"
-        :style="gridStyle"
+        ref="navRef"
+        class="lens-nav relative z-[1] grid h-full items-center justify-items-center"
+        :style="navStyle"
+        :data-lens-empty="activeIndex < 0 || undefined"
         aria-label="Навигация"
       >
-        <span
-          class="absolute inset-y-0 left-0 flex items-center justify-center pointer-events-none sliding-indicator"
-          :style="indicatorStyle"
-        >
-          <span class="size-12 rounded-2xl bg-black/[0.12] dark:bg-white/[0.14]" />
-        </span>
-
-        <template v-for="item in navItems" :key="item.id">
+        <template v-for="(item, index) in navItems" :key="item.id">
           <!-- Add Button -->
           <div v-if="item.id === 'add'" class="relative z-10">
             <button
@@ -193,23 +211,57 @@ const indicatorStyle = computed(() => ({
             type="button"
             :aria-label="item.label"
             :aria-current="activeItem === item.id ? 'page' : undefined"
-            class="relative z-10 flex items-center justify-center w-12 h-12 transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-95 focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none"
-            @click="handleNavClick(item)"
+            :data-lens-slot="index"
+            class="relative z-[1] flex items-center justify-center w-12 h-12 focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none"
+            @click="onTabClick(index, $event)"
           >
-            <!-- Неактивная иконка гаснет прозрачностью, а не цветом: opacity тоже ведёт композитор -->
+            <!-- Активную иконку рисует линза поверх; своя проступает, только когда линза ушла -->
             <UIcon
               :name="item.icon"
               size="lg"
               :filled="activeItem === item.id"
+              :data-active="activeItem === item.id || undefined"
               :class="
                 cn(
-                  'text-black dark:text-white transition-opacity duration-300 nav-icon',
+                  'lens-base-icon text-black dark:text-white transition-opacity duration-300 nav-icon',
                   activeItem !== item.id && 'opacity-55 dark:opacity-60',
                 )
               "
             />
           </button>
         </template>
+
+        <!-- Линза: стекло выделения и окно, в котором ряд иконок окрашен акцентом. Ряд едет
+             навстречу окну, поэтому иконки стоят на месте, а меняется только окно над ними. -->
+        <span
+          ref="lensRef"
+          aria-hidden="true"
+          class="lens-track pointer-events-none absolute inset-y-0 left-0 z-[2]"
+          :style="LENS_SPRINGS"
+        >
+          <span class="lens-glass">
+            <span class="absolute inset-0 rounded-[inherit] bg-black/[0.12] dark:bg-white/[0.14]" />
+            <span
+              class="lens-lift absolute inset-0 rounded-[inherit] bg-white/35 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.7),inset_0_1px_1px_rgb(255_255_255/0.5)] dark:bg-white/[0.1]"
+            />
+          </span>
+          <span class="lens-window">
+            <span class="lens-row">
+              <span
+                class="lens-glint bg-radial from-white/45 to-transparent to-70% dark:from-white/20"
+              />
+              <span v-for="item in navItems" :key="item.id" class="flex">
+                <UIcon
+                  v-if="item.id !== 'add'"
+                  :name="item.icon"
+                  size="lg"
+                  filled
+                  class="nav-icon text-primary dark:text-primary-hover"
+                />
+              </span>
+            </span>
+          </span>
+        </span>
       </nav>
     </div>
 
@@ -224,9 +276,143 @@ const indicatorStyle = computed(() => ({
   stroke-width: 2.5;
 }
 
-.sliding-indicator {
-  transition:
-    transform 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
-    opacity 150ms cubic-bezier(0.34, 1.56, 0.64, 1);
+/* Линза двигается только translate/scale/opacity: их ведёт композитор. Позиция в слотах —
+   --lens-pos во время жеста, иначе --lens-i активной вкладки. Пружины приходят linear()
+   в переменных; где linear() нет, переменная невалидна и остаётся ease. */
+.lens-nav {
+  container-type: inline-size;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.lens-track {
+  --lens-window-w: 62px;
+  --lens-window-h: 56px;
+  width: calc(100% / var(--lens-n));
+  translate: calc(var(--lens-pos, var(--lens-i)) * 100%) 0;
+  transition-property: translate, opacity;
+  transition-duration: var(--lens-rest-duration), 150ms;
+  transition-timing-function: var(--lens-rest-easing), ease;
+}
+
+.lens-row {
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--lens-window-w) / 2 - 50cqw / var(--lens-n));
+  width: 100cqw;
+  display: grid;
+  grid-template-columns: repeat(var(--lens-n), 1fr);
+  place-items: center;
+  translate: calc(var(--lens-pos, var(--lens-i)) * -100cqw / var(--lens-n)) 0;
+  transition-property: translate;
+  transition-duration: var(--lens-rest-duration);
+  transition-timing-function: var(--lens-rest-easing);
+}
+
+.lens-nav[data-lens-held] .lens-track {
+  transition-duration: var(--lens-drag-duration), 150ms;
+  transition-timing-function: var(--lens-drag-easing), ease;
+}
+
+.lens-nav[data-lens-held] .lens-row {
+  transition-duration: var(--lens-drag-duration);
+  transition-timing-function: var(--lens-drag-easing);
+}
+
+.lens-nav[data-lens-empty]:not([data-lens-held]) .lens-track {
+  opacity: 0;
+}
+
+.lens-glass {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px;
+  border-radius: 16px;
+  transition-property: scale;
+  transition-duration: var(--lens-lift-duration);
+  transition-timing-function: var(--lens-lift-easing);
+}
+
+/* Поднятое стекло дорастает ровно до окна с иконками. */
+.lens-nav[data-lens-held] .lens-glass {
+  scale: calc(62 / 48) calc(56 / 48);
+}
+
+.lens-window {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--lens-window-w);
+  height: var(--lens-window-h);
+  margin: calc(var(--lens-window-h) / -2) calc(var(--lens-window-w) / -2);
+  overflow: hidden;
+  border-radius: 20px;
+}
+
+.lens-lift,
+.lens-glint {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.lens-nav[data-lens-held] :is(.lens-lift, .lens-glint) {
+  opacity: 1;
+}
+
+/* Блик стоит в неподвижном ряду, поэтому идёт точно за пальцем, а окно его обрезает. */
+.lens-glint {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px;
+  border-radius: 50%;
+  translate: var(--lens-finger, 0px) 0;
+}
+
+.lens-base-icon[data-active] {
+  opacity: 0;
+}
+
+.lens-nav[data-lens-away] .lens-base-icon[data-active] {
+  opacity: 1;
+}
+
+@supports (corner-shape: squircle) {
+  .lens-glass {
+    corner-shape: squircle;
+    border-radius: 22px;
+  }
+
+  .lens-window {
+    corner-shape: squircle;
+    border-radius: 26px;
+  }
+}
+
+/* Без контейнерных единиц ряд не встать под окно: тогда активная иконка остаётся своей. */
+@supports not (width: 1cqw) {
+  .lens-window {
+    display: none;
+  }
+
+  .lens-base-icon[data-active] {
+    opacity: 1;
+  }
+}
+
+/* !important перебивает и длительности протяжки из правил [data-lens-held]. */
+@media (prefers-reduced-motion: reduce) {
+  .lens-track,
+  .lens-row,
+  .lens-glass {
+    transition-duration: 0s !important;
+  }
 }
 </style>
