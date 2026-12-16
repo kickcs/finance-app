@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 import {
   defineComponent,
   effectScope,
@@ -11,11 +11,15 @@ import { flushPromises } from '@vue/test-utils';
 import type * as VueUse from '@vueuse/core';
 import type * as SharedElements from '@/shared/lib/view-transition';
 import {
-  activateSharedElement,
   armSharedElement,
+  captureMorph,
+  playMorph,
   takeArmedSharedElement,
   vSharedElement,
+  type MorphCapture,
+  type MorphRun,
   type SharedElementRef,
+  type SharedPart,
 } from '@/shared/lib/view-transition';
 import { setIsDesktopForTests } from '@/shared/lib/platform/useIsDesktop';
 import {
@@ -28,15 +32,23 @@ import {
 } from './viewTransition';
 
 const reducedMotion = vi.hoisted(() => ({ value: 'no-preference' }));
+const morphMocks = vi.hoisted(() => ({
+  captureMorph: vi.fn(),
+  playMorph: vi.fn(),
+}));
 vi.mock('@vueuse/core', async (importOriginal) => ({
   ...(await importOriginal<typeof VueUse>()),
   usePreferredReducedMotion: () => reducedMotion,
 }));
 
-// Настоящий модуль общих элементов, но с записью вызовов — важен их порядок относительно старта перехода.
+// FLIP-анимации подменяем: в jsdom нет animate, а порядок захвата до смены страницы важен.
 vi.mock('@/shared/lib/view-transition', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedElements>();
-  return { ...actual, activateSharedElement: vi.fn(actual.activateSharedElement) };
+  return {
+    ...actual,
+    captureMorph: morphMocks.captureMorph,
+    playMorph: morphMocks.playMorph,
+  };
 });
 
 /** Переход браузера: колбэк зовётся после снимка старого состояния, конец анимации решает тест. */
@@ -140,6 +152,41 @@ async function finishTransitions() {
   await flushPromises();
 }
 
+const mockCaptureMorph = vi.mocked(captureMorph);
+const mockPlayMorph = vi.mocked(playMorph);
+
+type FakeCapture = MorphCapture & { dispose: Mock<() => void> };
+type FakeRun = MorphRun & { cancel: Mock<() => void>; finish(): void };
+
+let captures: FakeCapture[] = [];
+let runs: FakeRun[] = [];
+
+/** Захват-пустышка: маршруту нужны части с элементами, а анимаций в jsdom нет. */
+function makeCapture(parts: SharedPart[]): FakeCapture {
+  return {
+    sources: parts.map(({ part, el }) => ({
+      part,
+      el,
+      rect: new DOMRect(0, 0, 10, 10),
+      ghost: document.createElement('div'),
+    })),
+    dispose: vi.fn(),
+  };
+}
+
+/** Прогон-пустышка: тест сам решает, когда анимация закончится или будет отменена. */
+function makeRun(): FakeRun {
+  let settle!: () => void;
+  const finished = new Promise<void>((resolve) => (settle = resolve));
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    settle();
+  };
+  return { finished, cancel: vi.fn(finish), finish };
+}
+
 const pageTransitionAttr = () => document.documentElement.dataset.pageTransition;
 
 beforeEach(() => {
@@ -148,11 +195,26 @@ beforeEach(() => {
   autoCapture = true;
   transitions.length = 0;
   startViewTransition.mockClear();
-  vi.mocked(activateSharedElement).mockClear();
+  captures = [];
+  runs = [];
+  mockCaptureMorph.mockReset();
+  mockPlayMorph.mockReset();
+  mockCaptureMorph.mockImplementation((parts: SharedPart[]) => {
+    const capture = makeCapture(parts);
+    captures.push(capture);
+    return capture;
+  });
+  mockPlayMorph.mockImplementation(() => {
+    const run = makeRun();
+    runs.push(run);
+    return run;
+  });
 });
 
 afterEach(async () => {
   await finishTransitions();
+  runs.forEach((run) => run.finish());
+  await flushPromises();
   finishCssSlide();
   mountedElements.splice(0).forEach(unmountShared);
   takeArmedSharedElement();
@@ -197,11 +259,9 @@ describe('переходы между страницами', () => {
     expect(isPageTransitioning.value).toBe(false);
   });
 
-  it('без View Transitions слайд в оболочке остаётся, а вне её и морф — нет', async () => {
+  it('без View Transitions слайд в оболочке остаётся, а вне её — нет', async () => {
     const router = makeRouter();
     await router.push('/list');
-    mountShared({ id: 'debt-1', part: 'card' });
-    armSharedElement('debt-1');
     await router.push('/detail/1');
     expect(transitionName.value).toBe('slide-forward');
     finishCssSlide();
@@ -210,6 +270,24 @@ describe('переходы между страницами', () => {
     expect(transitionName.value).toBe('none');
     expect(isPageTransitioning.value).toBe(false);
     expect(pageTransitionAttr()).toBeUndefined();
+  });
+
+  it('без View Transitions морф общего элемента всё равно играет FLIP', async () => {
+    const router = makeRouter();
+    await router.push('/list');
+    const listCard = mountShared({ id: 'debt-1', part: 'card' });
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+
+    expect(transitionName.value).toBe('shared');
+    expect(mockCaptureMorph).toHaveBeenCalledOnce();
+
+    unmountShared(listCard);
+    mountShared({ id: 'debt-1', part: 'card' });
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+    runs[0].finish();
+    await flushPromises();
+    expect(isPageTransitioning.value).toBe(false);
   });
 
   it('при «уменьшить движение» перехода нет', async () => {
@@ -318,25 +396,42 @@ describe('переходы между страницами', () => {
     expect(isPageTransitioning.value).toBe(true);
   });
 
-  it('общий элемент получает имя до старта перехода и теряет его после конца', async () => {
+  it('морф общего элемента играет FLIP без View Transitions, а захват идёт до смены страницы', async () => {
     supportViewTransitions();
     const router = makeRouter();
     await router.push('/list');
-    mountShared({ id: 'debt-1', part: 'card' });
+    const listCard = mountShared({ id: 'debt-1', part: 'card' });
+
+    const pathAtCapture: string[] = [];
+    mockCaptureMorph.mockImplementation((parts: SharedPart[]) => {
+      pathAtCapture.push(router.currentRoute.value.path);
+      const capture = makeCapture(parts);
+      captures.push(capture);
+      return capture;
+    });
 
     armSharedElement('debt-1');
     await router.push('/detail/1');
-    await flushPromises();
 
     expect(transitionName.value).toBe('shared');
-    expect(activateSharedElement).toHaveBeenCalledWith('debt-1');
-    const activatedAt = vi.mocked(activateSharedElement).mock.invocationCallOrder[0];
-    expect(activatedAt).toBeLessThan(startViewTransition.mock.invocationCallOrder[0]);
-    expect(activateSharedElement).not.toHaveBeenCalledWith(null);
+    expect(startViewTransition).not.toHaveBeenCalled();
+    expect(mockCaptureMorph).toHaveBeenCalledOnce();
+    expect(mockCaptureMorph.mock.calls[0][0]).toEqual([{ part: 'card', el: listCard }]);
+    expect(pathAtCapture).toEqual(['/list']);
+    expect(captures[0].dispose).not.toHaveBeenCalled();
 
-    transitions[0].finish();
+    unmountShared(listCard);
+    const detailCard = mountShared({ id: 'debt-1', part: 'card' });
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+
+    expect(mockPlayMorph.mock.calls[0][0]).toBe(captures[0]);
+    expect([...mockPlayMorph.mock.calls[0][1].entries()]).toEqual([['card', detailCard]]);
+    expect(runs[0].cancel).not.toHaveBeenCalled();
+    expect(isPageTransitioning.value).toBe(true);
+
+    runs[0].finish();
     await flushPromises();
-    expect(activateSharedElement).toHaveBeenLastCalledWith(null);
+    expect(isPageTransitioning.value).toBe(false);
   });
 
   it('без элемента на уходящей странице взведённый id не превращает переход в морф', async () => {
@@ -348,7 +443,7 @@ describe('переходы между страницами', () => {
     await router.push('/detail/1');
 
     expect(transitionName.value).toBe('slide-forward');
-    expect(activateSharedElement).not.toHaveBeenCalledWith('debt-1');
+    expect(mockCaptureMorph).not.toHaveBeenCalled();
   });
 
   it('«назад» в приложении проигрывает морф в обратную сторону', async () => {
@@ -358,39 +453,144 @@ describe('переходы между страницами', () => {
     const listCard = mountShared({ id: 'debt-1', part: 'card' });
     armSharedElement('debt-1');
     await router.push('/detail/1');
+
     unmountShared(listCard);
-    mountShared({ id: 'debt-1', part: 'card' });
-    await finishTransitions();
-    vi.mocked(activateSharedElement).mockClear();
+    const detailCard = mountShared({ id: 'debt-1', part: 'card' });
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+    runs[0].finish();
+    await flushPromises();
+    mockCaptureMorph.mockClear();
+    mockPlayMorph.mockClear();
+    captures = [];
+    runs = [];
 
     requestBackTransition();
     router.back();
-    await vi.waitFor(() => expect(startViewTransition).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(mockCaptureMorph).toHaveBeenCalledOnce());
 
     expect(transitionName.value).toBe('shared');
-    expect(activateSharedElement).toHaveBeenCalledWith('debt-1');
-    expect(vi.mocked(activateSharedElement).mock.invocationCallOrder[0]).toBeLessThan(
-      startViewTransition.mock.invocationCallOrder[1],
-    );
+    expect(mockCaptureMorph.mock.calls[0][0]).toEqual([{ part: 'card', el: detailCard }]);
+
+    unmountShared(detailCard);
+    const listCardAgain = mountShared({ id: 'debt-1', part: 'card' });
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+    expect(mockPlayMorph.mock.calls[0][0]).toBe(captures[0]);
+    expect([...mockPlayMorph.mock.calls[0][1].entries()]).toEqual([['card', listCardAgain]]);
+
+    runs[0].finish();
+    await flushPromises();
+    expect(isPageTransitioning.value).toBe(false);
   });
 
-  it('системный жест «назад» морф не повторяет — анимацию даёт сам браузер', async () => {
+  it('системный жест «назад» морф не повторяет', async () => {
     supportViewTransitions();
     const router = makeRouter();
     await router.push('/list');
     const listCard = mountShared({ id: 'debt-1', part: 'card' });
     armSharedElement('debt-1');
     await router.push('/detail/1');
+
     unmountShared(listCard);
     mountShared({ id: 'debt-1', part: 'card' });
-    await finishTransitions();
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+    runs[0].finish();
+    await flushPromises();
+    mockCaptureMorph.mockClear();
+    mockPlayMorph.mockClear();
 
     window.dispatchEvent(new PopStateEvent('popstate'));
     router.back();
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/list'));
 
     expect(transitionName.value).toBe('none');
-    expect(startViewTransition).toHaveBeenCalledOnce();
+    expect(mockCaptureMorph).not.toHaveBeenCalled();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(startViewTransition).not.toHaveBeenCalled();
+  });
+
+  it('новая навигация во время морфа отменяет идущую анимацию', async () => {
+    supportViewTransitions();
+    const router = makeRouter();
+    await router.push('/list');
+    const listCard = mountShared({ id: 'debt-1', part: 'card' });
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+
+    unmountShared(listCard);
+    mountShared({ id: 'debt-1', part: 'card' });
+    await vi.waitFor(() => expect(mockPlayMorph).toHaveBeenCalledOnce());
+
+    await router.push('/analytics');
+    await flushPromises();
+
+    expect(runs[0].cancel).toHaveBeenCalledOnce();
+    expect(captures[0].dispose).not.toHaveBeenCalled();
+    expect(transitionName.value).toBe('slide-forward');
+    expect(isPageTransitioning.value).toBe(true);
+
+    finishCssSlide();
+    expect(isPageTransitioning.value).toBe(false);
+  });
+
+  it('новая навигация до старта анимации освобождает захват морфа', async () => {
+    supportViewTransitions();
+    const router = makeRouter();
+    await router.push('/list');
+    mountShared({ id: 'debt-1', part: 'card' });
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+
+    await router.push('/analytics');
+    await flushPromises();
+
+    expect(mockCaptureMorph).toHaveBeenCalledOnce();
+    expect(captures[0].dispose).toHaveBeenCalledOnce();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(runs).toHaveLength(0);
+    expect(transitionName.value).toBe('slide-forward');
+
+    // Дожидаемся таймаута целей: устаревший afterEach не должен запустить анимацию.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+
+    finishCssSlide();
+  });
+
+  it('сорванная после захвата навигация освобождает морф и снимает флаг', async () => {
+    const router = makeRouter();
+    await router.push('/list');
+    const listCard = mountShared({ id: 'debt-1', part: 'card' });
+    router.beforeResolve((to) => to.path !== '/detail/1');
+
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+    await flushPromises();
+
+    expect(mockCaptureMorph).toHaveBeenCalledOnce();
+    expect(mockCaptureMorph.mock.calls[0][0]).toEqual([{ part: 'card', el: listCard }]);
+    expect(captures[0].dispose).toHaveBeenCalledOnce();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/list');
+    expect(isPageTransitioning.value).toBe(false);
+  });
+
+  it('ошибка в guard после захвата освобождает морф и снимает флаг', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = makeRouter();
+    await router.push('/list');
+    mountShared({ id: 'debt-1', part: 'card' });
+    router.beforeResolve((to) => {
+      if (to.path === '/detail/1') throw new Error('boom');
+    });
+
+    armSharedElement('debt-1');
+    await expect(router.push('/detail/1')).rejects.toThrow('boom');
+    await flushPromises();
+
+    expect(captures[0].dispose).toHaveBeenCalledOnce();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(isPageTransitioning.value).toBe(false);
+    expect(consoleError).toHaveBeenCalled();
   });
 
   it('на десктопе — кроссфейд, а взведённый id сгорает без морфа', async () => {
@@ -404,7 +604,7 @@ describe('переходы между страницами', () => {
     await router.push('/detail/1');
 
     expect(transitionName.value).toBe('fade');
-    expect(activateSharedElement).not.toHaveBeenCalledWith('account-1');
+    expect(mockCaptureMorph).not.toHaveBeenCalled();
     expect(takeArmedSharedElement()).toBeNull();
   });
 

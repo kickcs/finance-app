@@ -44,6 +44,7 @@ vi.mock('@/shared/lib/view-transition', async (importOriginal) => ({
 vi.mock('@/app/router', () => ({
   navigateBack: navigateBackMock,
   transitionName: { value: 'fade' },
+  isSlideOrMorph: { value: false },
   resetOnboardingVerified: vi.fn(),
 }));
 

@@ -1,5 +1,5 @@
-/* Слайды страниц внутри оболочки — `<Transition>` в AppShell (движок — app/router/viewTransition.ts).
-   Только transform и opacity, чтобы слайд не ждал главный поток. */
+/* Переходы страниц внутри оболочки — `<Transition>` в AppShell (движок — app/router/viewTransition.ts).
+   Только transform и opacity, чтобы переход не ждал главный поток. */
 
 .slide-forward-enter-active,
 .slide-forward-leave-active,
@@ -95,6 +95,30 @@
 
 .slide-tab-backward-leave-to {
   transform: translateX(40px) scale(0.98);
+  opacity: 0;
+}
+
+/* ---- Морф общего элемента: страница только гаснет и проявляется, летят клоны в FLIP-слое ---- */
+
+.shared-enter-active,
+.shared-leave-active {
+  position: absolute;
+  inset: 0;
+  will-change: opacity;
+}
+
+.shared-leave-active {
+  transition: opacity 0.15s ease-out;
+  z-index: 5;
+}
+
+.shared-enter-active {
+  transition: opacity 0.22s ease-in-out 0.08s;
+  z-index: 10;
+}
+
+.shared-enter-from,
+.shared-leave-to {
   opacity: 0;
 }
 

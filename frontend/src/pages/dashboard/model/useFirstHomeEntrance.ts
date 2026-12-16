@@ -1,6 +1,6 @@
 import { computed } from 'vue';
 import { usePreferredReducedMotion } from '@vueuse/core';
-import { transitionName } from '@/app/router';
+import { isSlideOrMorph } from '@/app/router';
 
 let claimed = false;
 
@@ -11,8 +11,7 @@ let claimed = false;
 export function useFirstHomeEntrance() {
   const isFirst = !claimed;
   claimed = true;
-  const arrivedBySlide =
-    transitionName.value.startsWith('slide') || transitionName.value === 'shared';
+  const arrivedBySlide = isSlideOrMorph.value;
   const reducedMotion = usePreferredReducedMotion();
   return computed(() => isFirst && !arrivedBySlide && reducedMotion.value !== 'reduce');
 }
