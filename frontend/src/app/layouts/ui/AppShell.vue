@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type Ref } from 'vue';
 import { RouterView, useRoute, useRouter, type RouteLocationNormalizedLoaded } from 'vue-router';
-import { finishCssSlide, transitionName } from '@/app/router';
+import { finishCssSlide, isSlideOrMorph, transitionName } from '@/app/router';
 import BackgroundRouteView from './BackgroundRouteView.vue';
 
 const props = defineProps<{
@@ -14,11 +14,6 @@ const props = defineProps<{
 }>();
 
 const isDemo = inject<Ref<boolean>>('isDemo', ref(false));
-
-/** Слайды и морф играет `<Transition>`; кроссфейд — View Transitions, страница меняется мгновенно. */
-const isCssTransition = computed(
-  () => transitionName.value.startsWith('slide') || transitionName.value === 'shared',
-);
 
 const route = useRoute();
 const router = useRouter();
@@ -98,7 +93,7 @@ const backgroundLocation = computed<RouteLocationNormalizedLoaded>(() => {
         >
           <!-- `vt-page` — область страницы для View Transition (router/viewTransition.ts):
                навигация вокруг неё в снимок страницы не попадает и стоит на месте. -->
-          <Transition :name="transitionName" :css="isCssTransition" @after-enter="finishCssSlide">
+          <Transition :name="transitionName" :css="isSlideOrMorph" @after-enter="finishCssSlide">
             <div :key="backgroundLocation.path" class="vt-page w-full h-full flex flex-col">
               <component :is="BackgroundComponent" />
             </div>

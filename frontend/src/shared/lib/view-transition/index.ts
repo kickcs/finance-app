@@ -8,4 +8,10 @@ export {
   vSharedElement,
   type SharedElementRef,
 } from './sharedElements';
-export * from './flipMorph';
+export {
+  captureMorph,
+  playMorph,
+  type MorphCapture,
+  type MorphRun,
+  type SharedPart,
+} from './flipMorph';

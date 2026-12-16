@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MORPH_OPTIONS, captureMorph, morphKeyframes, playMorph } from './flipMorph';
+import {
+  MORPH_OPTIONS,
+  captureMorph,
+  cardKeyframes,
+  containKeyframes,
+  playMorph,
+} from './flipMorph';
 
 function rect(x: number, y: number, width: number, height: number): DOMRect {
   return {
@@ -57,12 +63,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('morphKeyframes', () => {
+describe('containKeyframes', () => {
   it('contain: вписывает старый призрак в цель и новый в источник с центрированием', () => {
     const S = { x: 10, y: 20, width: 200, height: 40 };
     const T = { x: 50, y: 30, width: 100, height: 100 };
 
-    expect(morphKeyframes('contain', S, T)).toEqual({
+    expect(containKeyframes(S, T)).toEqual({
       old: [
         { transform: 'translate(10px, 20px) scale(1)', opacity: 1 },
         { transform: 'translate(50px, 70px) scale(0.5)', opacity: 0 },
@@ -78,37 +84,61 @@ describe('morphKeyframes', () => {
     const S = { x: 0, y: 10, width: 100, height: 200 };
     const T = { x: 20, y: 30, width: 100, height: 100 };
 
-    expect(morphKeyframes('contain', S, T).new).toEqual([
+    expect(containKeyframes(S, T).new).toEqual([
       { transform: 'translate(0px, 60px) scale(1)', opacity: 0 },
       { transform: 'translate(20px, 30px) scale(1)', opacity: 1 },
     ]);
   });
 
-  it('card: масштабирует по ширине от левого верхнего угла', () => {
-    const S = { x: 10, y: 20, width: 100, height: 40 };
-    const T = { x: 50, y: 30, width: 250, height: 120 };
-
-    expect(morphKeyframes('card', S, T)).toEqual({
-      old: [
-        { transform: 'translate(10px, 20px) scale(1)', opacity: 1 },
-        { transform: 'translate(50px, 30px) scale(2.5)', opacity: 0 },
-      ],
-      new: [
-        { transform: 'translate(10px, 20px) scale(0.4)', opacity: 0 },
-        { transform: 'translate(50px, 30px) scale(1)', opacity: 1 },
-      ],
-    });
-  });
-
   it('защищает масштаб от нуля и NaN', () => {
-    const result = morphKeyframes(
-      'contain',
+    const result = containKeyframes(
       { x: 0, y: 0, width: 100, height: 0 },
       { x: 10, y: 10, width: 100, height: 100 },
     );
     const all = [...result.old, ...result.new].map((frame) => String(frame.transform));
     expect(all.every((transform) => transform.includes('scale(1)'))).toBe(true);
     expect(all.join(' ')).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe('cardKeyframes', () => {
+  const S = { x: 10, y: 20, width: 100, height: 40 };
+  const T = { x: 50, y: 30, width: 250, height: 120 };
+
+  it('коробка растёт от источника к цели, а размер у неё — большая из сторон', () => {
+    const { size, box, content } = cardKeyframes(S, T);
+
+    expect(size).toEqual({ width: 250, height: 120 });
+    expect(box[0]).toEqual({
+      offset: 0,
+      transform: `translate(10px, 20px) scale(0.4, ${40 / 120})`,
+    });
+    expect(box.at(-1)).toEqual({ offset: 1, transform: 'translate(50px, 30px) scale(1, 1)' });
+    expect(content[0]).toEqual({ offset: 0, transform: 'scale(2.5, 3)' });
+    expect(content.at(-1)).toEqual({ offset: 1, transform: 'scale(1, 1)' });
+  });
+
+  it('содержимое в каждом кадре компенсирует масштаб коробки', () => {
+    const { box, content } = cardKeyframes(T, S, (t) => t);
+    const scales = (transform: unknown) =>
+      String(transform)
+        .match(/scale\(([^,]+), ([^)]+)\)/)!
+        .slice(1)
+        .map(Number);
+
+    expect(box.length).toBeGreaterThan(2);
+    box.forEach((frame, i) => {
+      const [bx, by] = scales(frame.transform);
+      const [cx, cy] = scales(content[i].transform);
+      expect(bx).toBeLessThanOrEqual(1);
+      expect(by).toBeLessThanOrEqual(1);
+      expect(bx * cx).toBeCloseTo(1);
+      expect(by * cy).toBeCloseTo(1);
+    });
+    // Линейный прогресс: середина коробки — середина пути.
+    const mid = box[box.length >> 1];
+    expect(mid.offset).toBe(0.5);
+    expect(String(mid.transform)).toContain('translate(30px, 25px)');
   });
 });
 
@@ -161,10 +191,11 @@ describe('captureMorph', () => {
     expect(ghost.textContent).toContain('Hello');
   });
 
-  it('dispose убирает слой и возвращает прежнюю inline visibility, повторный вызов безопасен', () => {
+  it('dispose убирает слой и возвращает прежние inline visibility и transition, повторный вызов безопасен', () => {
     const first = document.createElement('div');
     const second = document.createElement('div');
     second.style.visibility = 'visible';
+    second.style.transition = 'opacity 1s';
     document.body.append(first, second);
     place(first, rect(0, 0, 10, 10));
     place(second, rect(10, 0, 10, 10));
@@ -175,6 +206,8 @@ describe('captureMorph', () => {
     ]);
     expect(first.style.visibility).toBe('hidden');
     expect(second.style.visibility).toBe('hidden');
+    // Переход visibility оставил бы оригинал видимым под улетающим призраком.
+    expect(second.style.transition).toBe('none');
 
     capture.dispose();
     capture.dispose();
@@ -182,6 +215,7 @@ describe('captureMorph', () => {
     expect(document.querySelector('[data-morph-layer]')).toBeNull();
     expect(first.style.visibility).toBe('');
     expect(second.style.visibility).toBe('visible');
+    expect(second.style.transition).toBe('opacity 1s');
   });
 });
 
@@ -215,7 +249,7 @@ describe('playMorph', () => {
     expect(layer.children).toHaveLength(2);
 
     expect(calls).toHaveLength(2);
-    const frames = morphKeyframes('contain', S, T);
+    const frames = containKeyframes(S, T);
     expect(calls[0].keyframes).toEqual(frames.old);
     expect(calls[1].keyframes).toEqual(frames.new);
     for (const call of calls) {
@@ -305,22 +339,52 @@ describe('playMorph', () => {
     expect(source.style.visibility).toBe('');
   });
 
-  it('card: масштабирует по ширине и обрезает призраки скруглением', async () => {
+  it('card: оба призрака в обрезающей коробке, коробка и содержимое идут линейно по кадрам', async () => {
     const { calls } = stubAnimate();
 
     const capture = captureMorph([{ part: 'card', el: source }]);
+    const oldGhost = capture.sources[0].ghost;
     const run = playMorph(capture, new Map([['card', target]]));
 
     const layer = document.querySelector('[data-morph-layer]') as HTMLElement;
-    for (const ghost of Array.from(layer.children) as HTMLElement[]) {
-      expect(ghost.style.borderRadius).toBe('0.75rem');
-      expect(ghost.style.overflow).toBe('hidden');
-    }
-    const frames = morphKeyframes('card', S, T);
-    expect(calls[0].keyframes).toEqual(frames.old);
-    expect(calls[1].keyframes).toEqual(frames.new);
+    expect(layer.children).toHaveLength(1);
+    const box = layer.children[0] as HTMLElement;
+    expect(box.style.overflow).toBe('hidden');
+    expect(box.style.borderRadius).toBe('0.75rem');
+    expect(box.style.width).toBe('300px');
+    expect(box.style.height).toBe('160px');
+    const content = box.children[0] as HTMLElement;
+    const ghosts = Array.from(content.children) as HTMLElement[];
+    expect(ghosts[0]).toBe(oldGhost);
+    expect(ghosts.map((ghost) => ghost.style.transform)).toEqual(['none', 'none']);
+    expect(target.style.visibility).toBe('hidden');
+
+    const frames = cardKeyframes(S, T);
+    expect(calls.map((call) => call.keyframes)).toEqual([
+      frames.box,
+      frames.content,
+      [{ opacity: 1 }, { opacity: 0 }],
+      [{ opacity: 0 }, { opacity: 1 }],
+    ]);
+    expect(calls[0].options.easing).toBe('linear');
+    expect(calls[1].options.easing).toBe('linear');
+    expect(calls[2].options.easing).toBe(MORPH_OPTIONS.easing);
 
     await run.finished;
+    expect(document.querySelector('[data-morph-layer]')).toBeNull();
+    expect(target.style.visibility).toBe('');
+  });
+
+  it('по уже освобождённому захвату ничего не играет', async () => {
+    const { calls } = stubAnimate();
+
+    const capture = captureMorph([{ part: 'amount', el: source }]);
+    capture.dispose();
+    const run = playMorph(capture, new Map([['amount', target]]));
+
+    expect(calls).toHaveLength(0);
+    expect(target.style.visibility).toBe('');
+    await expect(run.finished).resolves.toBeUndefined();
   });
 
   it('не отклоняется, если анимация завершилась ошибкой', async () => {

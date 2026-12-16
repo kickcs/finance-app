@@ -2,14 +2,21 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ref } from 'vue';
 import type * as VueUse from '@vueuse/core';
 
-// Композабл читает только `.value` — хватает простого объекта, доступного поднятому vi.mock.
-const transitionName = vi.hoisted(() => ({ value: 'none' }));
-vi.mock('@/app/router', () => ({ transitionName }));
+import type { PageTransition } from '@/app/router';
+
+// Вместо всего роутера — его модуль переходов: признак «слайд или морф» берём настоящий.
+vi.mock('@/app/router', () => import('@/app/router/viewTransition'));
+
+/** Флаг ставим через тот же замоканный модуль, что читает композабл. */
+async function arriveWith(kind: PageTransition) {
+  const { transitionName } = await import('@/app/router');
+  transitionName.value = kind;
+  return import('./useFirstHomeEntrance');
+}
 
 describe('useFirstHomeEntrance', () => {
   beforeEach(() => {
     vi.resetModules();
-    transitionName.value = 'none';
   });
 
   afterEach(() => {
@@ -17,24 +24,23 @@ describe('useFirstHomeEntrance', () => {
   });
 
   it('играет вход только при первом показе главной за сессию', async () => {
-    const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
+    const { useFirstHomeEntrance } = await arriveWith('none');
 
     expect(useFirstHomeEntrance().value).toBe(true);
     expect(useFirstHomeEntrance().value).toBe(false);
   });
 
   it('не играет вход, когда на главную пришли слайдом — и не оставляет его на потом', async () => {
-    transitionName.value = 'slide-tab-backward';
-    const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
+    const { useFirstHomeEntrance } = await arriveWith('slide-tab-backward');
 
     expect(useFirstHomeEntrance().value).toBe(false);
+    const { transitionName } = await import('@/app/router');
     transitionName.value = 'none';
     expect(useFirstHomeEntrance().value).toBe(false);
   });
 
   it('не играет вход, когда главная открылась морфом общего элемента', async () => {
-    transitionName.value = 'shared';
-    const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
+    const { useFirstHomeEntrance } = await arriveWith('shared');
 
     expect(useFirstHomeEntrance().value).toBe(false);
   });
@@ -44,7 +50,7 @@ describe('useFirstHomeEntrance', () => {
       ...(await importOriginal<typeof VueUse>()),
       usePreferredReducedMotion: () => ref('reduce'),
     }));
-    const { useFirstHomeEntrance } = await import('./useFirstHomeEntrance');
+    const { useFirstHomeEntrance } = await arriveWith('none');
 
     expect(useFirstHomeEntrance().value).toBe(false);
   });

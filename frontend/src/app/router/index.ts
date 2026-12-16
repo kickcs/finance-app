@@ -19,6 +19,7 @@ import { installPageTransitions, requestBackTransition } from './viewTransition'
 
 export {
   transitionName,
+  isSlideOrMorph,
   isPageTransitioning,
   usePageTransitionDone,
   finishCssSlide,

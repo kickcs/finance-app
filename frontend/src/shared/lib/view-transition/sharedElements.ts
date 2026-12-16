@@ -59,16 +59,16 @@ export function collectSharedElements(id: string): SharedPart[] {
 }
 
 /**
- * Ждёт пары на новой странице: список счетов рисует строки тиком позже (асинхронный draggable).
- * Старые источники исключаются — они ещё в DOM, пока старая страница уходит.
+ * Ждёт пары захваченным частям на новой странице: список счетов рисует строки тиком позже
+ * (асинхронный draggable). Сами источники исключаются — они ещё в DOM, пока старая страница уходит.
  */
 export function waitForSharedTargets(
   id: string,
-  parts: string[],
-  exclude: ReadonlySet<HTMLElement>,
+  sources: readonly SharedPart[],
   timeoutMs: number,
 ): Promise<Map<string, HTMLElement>> {
-  const wanted = new Set(parts);
+  const wanted = new Set(sources.map((source) => source.part));
+  const exclude = new Set(sources.map((source) => source.el));
   const pick = () => {
     const found = new Map<string, HTMLElement>();
     visibleByPart(id, exclude).forEach((el, part) => {
@@ -99,10 +99,7 @@ export function waitForSharedTargets(
 }
 
 /** Ждёт декодирования картинок: иконки валют грузятся лениво, и клон успел бы быть пустым. */
-export async function decodeImages(
-  elements: Iterable<HTMLElement>,
-  timeoutMs = IMAGE_DECODE_TIMEOUT_MS,
-): Promise<void> {
+export async function decodeImages(elements: Iterable<HTMLElement>): Promise<void> {
   const images: HTMLImageElement[] = [];
   for (const el of elements) {
     if (el instanceof HTMLImageElement) images.push(el);
@@ -113,7 +110,7 @@ export async function decodeImages(
     Promise.allSettled(
       images.map((img) => (typeof img.decode === 'function' ? img.decode() : Promise.resolve())),
     ),
-    promiseTimeout(timeoutMs),
+    promiseTimeout(IMAGE_DECODE_TIMEOUT_MS),
   ]);
 }
 
@@ -123,10 +120,12 @@ export const vSharedElement: Directive<HTMLElement, SharedElementRef> = {
     registry.set(el, { id: value.id, part: value.part });
     notifyWaiters();
   },
+  // Будим и без смены значения: цель могла стать видимой при перерисовке (`v-show`).
   updated(el, { value }) {
     const prev = registry.get(el);
-    if (prev && prev.id === value.id && prev.part === value.part) return;
-    registry.set(el, { id: value.id, part: value.part });
+    if (!prev || prev.id !== value.id || prev.part !== value.part) {
+      registry.set(el, { id: value.id, part: value.part });
+    }
     notifyWaiters();
   },
   beforeUnmount(el) {

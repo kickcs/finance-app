@@ -1,22 +1,17 @@
-// FLIP-морф общих частей: клоны в fixed-слое летят только transform/opacity, чтобы WebKit
-// анимировал их в Core Animation и анимация не замирала от работы main-thread.
+// FLIP-морф общих частей: клоны в fixed-слое анимируют только transform и opacity — такая
+// анимация не замирает, пока монтируется новая страница.
 
 export interface SharedPart {
   part: string;
   el: HTMLElement;
 }
 
+export type CapturedPart = SharedPart & { rect: DOMRect; ghost: HTMLElement };
+
 export interface MorphCapture {
-  readonly sources: ReadonlyArray<SharedPart & { rect: DOMRect; ghost: HTMLElement }>;
+  readonly sources: ReadonlyArray<CapturedPart>;
   /** Убирает слой призраков и возвращает источники; повторный вызов ничего не делает. */
   dispose(): void;
-}
-
-export interface MorphOptions {
-  duration: number;
-  easing: string;
-  /** Угасание части, у которой нет пары на новой странице. */
-  fadeOutMs: number;
 }
 
 export interface MorphRun {
@@ -28,11 +23,17 @@ export interface MorphRun {
 
 export type RectLike = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
 
-export const MORPH_OPTIONS: MorphOptions = {
+const EASING_POINTS = [0.32, 0.72, 0, 1] as const;
+
+export const MORPH_OPTIONS = {
   duration: 320,
-  easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
+  easing: `cubic-bezier(${EASING_POINTS.join(', ')})`,
+  /** Угасание части, у которой нет пары на новой странице. */
   fadeOutMs: 150,
-};
+} as const;
+
+// Кадров у коробки карточки: обратный масштаб нелинеен, между кадрами он бы «плыл».
+const CARD_STEPS = 20;
 
 // Слой должен перекрывать стекло навигации, тосты и модалки, но быть прозрачным для тапов.
 const LAYER_Z_INDEX = '2147483000';
@@ -54,9 +55,11 @@ const INHERITED_PROPERTIES = [
   '-webkit-font-smoothing',
 ] as const;
 
+type InlineStyles = Map<HTMLElement, { visibility: string; transition: string }>;
+
 interface CaptureState {
   layer: HTMLElement;
-  restore: Map<HTMLElement, string>;
+  restore: InlineStyles;
   disposed: boolean;
 }
 
@@ -80,20 +83,25 @@ function stripIdentifiers(root: HTMLElement): void {
   });
 }
 
-// Прячем через visibility, а не удаление: страница и её layout остаются на месте.
-function hideElement(el: HTMLElement, restore: Map<HTMLElement, string>): void {
-  if (!restore.has(el)) restore.set(el, el.style.visibility);
+// Прячем через visibility, а не удаление: страница и её layout остаются на месте. Переход
+// снимаем: с `transition-all` карточка гасла бы ещё 150 мс, пока её призрак уже летит.
+function hideElement(el: HTMLElement, restore: InlineStyles): void {
+  if (!restore.has(el)) {
+    restore.set(el, { visibility: el.style.visibility, transition: el.style.transition });
+  }
+  el.style.transition = 'none';
   el.style.visibility = 'hidden';
 }
 
-function restoreElements(restore: Map<HTMLElement, string>): void {
+function restoreElements(restore: InlineStyles): void {
   restore.forEach((previous, el) => {
-    el.style.visibility = previous;
+    el.style.visibility = previous.visibility;
+    el.style.transition = previous.transition;
   });
   restore.clear();
 }
 
-function createGhost(original: HTMLElement, rect: DOMRect, part: string): HTMLElement {
+function createGhost(original: HTMLElement, rect: DOMRect): HTMLElement {
   const computed = getComputedStyle(original);
   const ghost = original.cloneNode(true) as HTMLElement;
   stripIdentifiers(ghost);
@@ -116,19 +124,14 @@ function createGhost(original: HTMLElement, rect: DOMRect, part: string): HTMLEl
   ghost.style.maxHeight = 'none';
   ghost.style.transformOrigin = '0 0';
   ghost.style.willChange = 'transform, opacity';
+  // Классы клона несут и переходы: перенос в коробку карточки сдвинул бы его плавно, а не сразу.
+  ghost.style.transition = 'none';
   ghost.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
-
-  // Карточка растёт в разы — клипуем её по скруглению, как это делал VT-снимок.
-  if (part === 'card') {
-    ghost.style.borderRadius = '0.75rem';
-    ghost.style.overflow = 'hidden';
-  }
-
   return ghost;
 }
 
 // Нулевая или NaN-сторона даёт бесконечный/битый масштаб — тогда оставляем элемент как есть.
-function safeK(value: number): number {
+function safeScale(value: number): number {
   return Number.isFinite(value) && value > 0 ? value : 1;
 }
 
@@ -136,53 +139,87 @@ function translate(x: number, y: number): string {
   return `translate(${x}px, ${y}px)`;
 }
 
-export function morphKeyframes(
-  fit: 'contain' | 'card',
-  S: RectLike,
-  T: RectLike,
-): { old: Keyframe[]; new: Keyframe[] } {
-  // Карточка масштабируется по ширине с привязкой к левому верхнему углу: её контент не ужимается.
-  if (fit === 'card') {
-    const kOld = safeK(T.width / S.width);
-    const kNew = safeK(S.width / T.width);
-    return {
-      old: [
-        { transform: `${translate(S.x, S.y)} scale(1)`, opacity: 1 },
-        { transform: `${translate(T.x, T.y)} scale(${kOld})`, opacity: 0 },
-      ],
-      new: [
-        { transform: `${translate(S.x, S.y)} scale(${kNew})`, opacity: 0 },
-        { transform: `${translate(T.x, T.y)} scale(1)`, opacity: 1 },
-      ],
-    };
-  }
+const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
 
-  // Остальные части вписываем целиком и центрируем по недостающей оси — без растяжения.
-  const kOld = safeK(Math.min(T.height / S.height, T.width / S.width));
-  const kNew = safeK(Math.min(S.height / T.height, S.width / T.width));
-  const oldToY = T.y + (T.height - S.height * kOld) / 2;
-  const newFromY = S.y + (S.height - T.height * kNew) / 2;
+/** Прогресс CSS `cubic-bezier` во времени `t`: кадры коробки считаются в JS и играются линейно. */
+function cubicBezier([x1, y1, x2, y2]: readonly number[]): (t: number) => number {
+  const at = (a: number, b: number, s: number) =>
+    3 * a * s * (1 - s) ** 2 + 3 * b * s ** 2 * (1 - s) + s ** 3;
+  return (t) => {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    let lo = 0;
+    let hi = 1;
+    let s = t;
+    for (let i = 0; i < 24; i++) {
+      s = (lo + hi) / 2;
+      if (at(x1, x2, s) < t) lo = s;
+      else hi = s;
+    }
+    return at(y1, y2, s);
+  };
+}
+
+const morphProgress = cubicBezier(EASING_POINTS);
+
+/** Текст и иконки: призрак вписывается в другую сторону целиком, по вертикали — по центру. */
+export function containKeyframes(
+  from: RectLike,
+  to: RectLike,
+): { old: Keyframe[]; new: Keyframe[] } {
+  const oldScale = safeScale(Math.min(to.height / from.height, to.width / from.width));
+  const newScale = safeScale(Math.min(from.height / to.height, from.width / to.width));
+  const oldToY = to.y + (to.height - from.height * oldScale) / 2;
+  const newFromY = from.y + (from.height - to.height * newScale) / 2;
   return {
     old: [
-      { transform: `${translate(S.x, S.y)} scale(1)`, opacity: 1 },
-      { transform: `${translate(T.x, oldToY)} scale(${kOld})`, opacity: 0 },
+      { transform: `${translate(from.x, from.y)} scale(1)`, opacity: 1 },
+      { transform: `${translate(to.x, oldToY)} scale(${oldScale})`, opacity: 0 },
     ],
     new: [
-      { transform: `${translate(S.x, newFromY)} scale(${kNew})`, opacity: 0 },
-      { transform: `${translate(T.x, T.y)} scale(1)`, opacity: 1 },
+      { transform: `${translate(from.x, newFromY)} scale(${newScale})`, opacity: 0 },
+      { transform: `${translate(to.x, to.y)} scale(1)`, opacity: 1 },
     ],
   };
+}
+
+/**
+ * Карточка: обрезающая коробка растёт от `from` к `to`, а содержимое обратным масштабом держит
+ * натуральную величину — строка раскрывается в шапку без растяжения текста. Коробка размером
+ * с большую из сторон, чтобы её масштаб не превышал 1 и не раздувал скругление.
+ */
+export function cardKeyframes(
+  from: RectLike,
+  to: RectLike,
+  progress: (t: number) => number = morphProgress,
+): { size: { width: number; height: number }; box: Keyframe[]; content: Keyframe[] } {
+  const size = {
+    width: Math.max(from.width, to.width),
+    height: Math.max(from.height, to.height),
+  };
+  const box: Keyframe[] = [];
+  const content: Keyframe[] = [];
+  for (let i = 0; i <= CARD_STEPS; i++) {
+    const offset = i / CARD_STEPS;
+    const p = progress(offset);
+    const scaleX = safeScale(lerp(from.width, to.width, p) / size.width);
+    const scaleY = safeScale(lerp(from.height, to.height, p) / size.height);
+    const at = translate(lerp(from.x, to.x, p), lerp(from.y, to.y, p));
+    box.push({ offset, transform: `${at} scale(${scaleX}, ${scaleY})` });
+    content.push({ offset, transform: `scale(${1 / scaleX}, ${1 / scaleY})` });
+  }
+  return { size, box, content };
 }
 
 /** До подмены страницы: меряет источники, кладёт поверх каждого клон в fixed-слое и прячет оригинал. */
 export function captureMorph(parts: SharedPart[]): MorphCapture {
   const layer = createLayer();
   const state: CaptureState = { layer, restore: new Map(), disposed: false };
-  const sources: Array<SharedPart & { rect: DOMRect; ghost: HTMLElement }> = [];
+  const sources: CapturedPart[] = [];
 
   for (const { part, el } of parts) {
     const rect = el.getBoundingClientRect();
-    const ghost = createGhost(el, rect, part);
+    const ghost = createGhost(el, rect);
     layer.appendChild(ghost);
     hideElement(el, state.restore);
     sources.push({ part, el, rect, ghost });
@@ -203,15 +240,33 @@ export function captureMorph(parts: SharedPart[]): MorphCapture {
   return capture;
 }
 
+const ABSOLUTE_AT_ORIGIN =
+  'position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform';
+
+/** Коробка карточки: оба призрака встают в её левый верхний угол в натуральную величину. */
+function mountCardBox(
+  layer: HTMLElement,
+  ghosts: [HTMLElement, HTMLElement],
+  size: { width: number; height: number },
+): { box: HTMLElement; content: HTMLElement } {
+  const box = document.createElement('div');
+  box.style.cssText = `${ABSOLUTE_AT_ORIGIN};width:${size.width}px;height:${size.height}px;overflow:hidden;border-radius:0.75rem`;
+  const content = document.createElement('div');
+  content.style.cssText = ABSOLUTE_AT_ORIGIN;
+  for (const ghost of ghosts) ghost.style.transform = 'none';
+  content.append(...ghosts);
+  box.append(content);
+  layer.append(box);
+  return { box, content };
+}
+
 /** После монтирования новой страницы: каждая часть летит к цели с тем же именем части. */
 export function playMorph(
   capture: MorphCapture,
   targets: ReadonlyMap<string, HTMLElement>,
-  options: MorphOptions = MORPH_OPTIONS,
 ): MorphRun {
   const state = captureStates.get(capture);
-  const layer = state?.layer ?? capture.sources[0]?.ghost.parentElement ?? null;
-  const targetRestore = new Map<HTMLElement, string>();
+  const targetRestore: InlineStyles = new Map();
   const animations: Animation[] = [];
   let done = false;
   let resolveFinished!: () => void;
@@ -222,28 +277,40 @@ export function playMorph(
   const cleanup = () => {
     if (done) return;
     done = true;
-    for (const animation of animations) {
-      if (typeof animation.cancel === 'function') animation.cancel();
-    }
+    for (const animation of animations) animation.cancel();
     restoreElements(targetRestore);
     capture.dispose();
     resolveFinished();
   };
 
   // В jsdom нет WAAPI — анимации не будет, но слой и скрытые элементы должны сразу исчезнуть.
-  if (typeof HTMLElement.prototype.animate !== 'function') {
+  if (!state || state.disposed || typeof HTMLElement.prototype.animate !== 'function') {
     cleanup();
     return { finished, cancel: cleanup };
   }
 
-  for (const source of capture.sources) {
+  const timing: KeyframeAnimationOptions = {
+    duration: MORPH_OPTIONS.duration,
+    easing: MORPH_OPTIONS.easing,
+    fill: 'both',
+  };
+
+  // Сначала все замеры, потом записи: чередование заставило бы новую страницу пересчитывать раскладку.
+  const pairs = capture.sources.map((source) => {
     const target = targets.get(source.part);
+    if (!target) return { source, target: null };
+    const rect = target.getBoundingClientRect();
+    return { source, target, rect, ghost: createGhost(target, rect) };
+  });
+
+  for (const pair of pairs) {
+    const { source } = pair;
 
     // Части без пары на новой странице просто гаснут на месте, не дожидаясь страницы.
-    if (!target) {
+    if (!pair.target) {
       animations.push(
         source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: options.fadeOutMs,
+          duration: MORPH_OPTIONS.fadeOutMs,
           easing: 'ease-out',
           fill: 'both',
         }),
@@ -251,32 +318,31 @@ export function playMorph(
       continue;
     }
 
-    const targetRect = target.getBoundingClientRect();
-    const fit = source.part === 'card' ? 'card' : 'contain';
-    const frames = morphKeyframes(fit, source.rect, targetRect);
+    hideElement(pair.target, targetRestore);
 
-    // Новый призрак снимаем до скрытия цели, чтобы скопированные стили и картинки были живыми.
-    const newGhost = createGhost(target, targetRect, source.part);
-    layer?.appendChild(newGhost);
-    hideElement(target, targetRestore);
+    if (source.part === 'card') {
+      const frames = cardKeyframes(source.rect, pair.rect);
+      const { box, content } = mountCardBox(state.layer, [source.ghost, pair.ghost], frames.size);
+      // Прогресс уже заложен в кадры коробки: им нужна линейная шкала, а не кривая поверх.
+      const linear: KeyframeAnimationOptions = { ...timing, easing: 'linear' };
+      animations.push(
+        box.animate(frames.box, linear),
+        content.animate(frames.content, linear),
+        source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], timing),
+        pair.ghost.animate([{ opacity: 0 }, { opacity: 1 }], timing),
+      );
+      continue;
+    }
 
+    const frames = containKeyframes(source.rect, pair.rect);
+    state.layer.appendChild(pair.ghost);
     animations.push(
-      source.ghost.animate(frames.old, {
-        duration: options.duration,
-        easing: options.easing,
-        fill: 'both',
-      }),
-      newGhost.animate(frames.new, {
-        duration: options.duration,
-        easing: options.easing,
-        fill: 'both',
-      }),
+      source.ghost.animate(frames.old, timing),
+      pair.ghost.animate(frames.new, timing),
     );
   }
 
-  const settled = animations.map((animation) =>
-    animation.finished ? animation.finished.catch(() => undefined) : Promise.resolve(),
-  );
+  const settled = animations.map((animation) => animation.finished.catch(() => undefined));
   void Promise.all(settled).then(cleanup);
 
   return { finished, cancel: cleanup };

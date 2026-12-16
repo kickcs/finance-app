@@ -1,4 +1,4 @@
-import { nextTick, readonly, ref, watch, type Ref } from 'vue';
+import { computed, nextTick, readonly, ref, watch, type Ref } from 'vue';
 import {
   isNavigationFailure,
   NavigationFailureType,
@@ -25,9 +25,9 @@ import {
   type MorphRun,
 } from '@/shared/lib/view-transition';
 
-// Слайды и морф внутри оболочки — CSS-переходы и FLIP-слой (WAAPI): на iPhone View Transitions
-// анимируются на главном потоке и замирают. Десктопный кроссфейд и переходы вне оболочки —
-// View Transitions: старт в `beforeResolve` (чанк уже загружен), снимок новой страницы — из `afterEach`.
+// Слайды и морф внутри оболочки — CSS-переходы AppShell и FLIP-слой: на iPhone они не замирают,
+// пока монтируется новая страница. Десктопный кроссфейд и переходы вне оболочки — View Transitions:
+// старт в `beforeResolve` (чанк уже загружен), снимок новой страницы — из `afterEach`.
 
 export type PageTransition =
   | 'slide-forward'
@@ -40,6 +40,11 @@ export type PageTransition =
 
 /** Переход текущей навигации; `none` — мгновенная смена. */
 export const transitionName = ref<PageTransition>('none');
+
+/** Страница едет слайдом или под морфом общего элемента, а не меняется кроссфейдом или мгновенно. */
+export const isSlideOrMorph = computed(
+  () => transitionName.value.startsWith('slide') || transitionName.value === 'shared',
+);
 
 /**
  * Идёт ли переход между страницами.
@@ -163,7 +168,6 @@ function pickSharedElement(
   const pair = lastShared;
   lastShared = null;
   // Слайды бывают только на телефоне: на десктопе взведённый id просто сгорает.
-  // Морф — FLIP, поэтому View Transitions для него больше не нужны.
   const kind = transitionName.value;
   if (!kind.startsWith('slide') || !isShellPair(to, from)) return null;
 
@@ -291,9 +295,9 @@ export function installPageTransitions(router: Router): void {
     if (kind.startsWith('slide') && isShellPair(to, from)) {
       // Снимок старой страницы — до подмены DOM: иначе мерить уже нечего.
       const parts = sharedId ? collectSharedElements(sharedId) : [];
-      if (parts.length > 0) {
+      if (sharedId && parts.length > 0) {
         transitionName.value = 'shared';
-        runningMorph = { to, id: sharedId!, capture: captureMorph(parts), run: null };
+        runningMorph = { to, id: sharedId, capture: captureMorph(parts), run: null };
         return;
       }
       cssSlideTo = to;
@@ -331,13 +335,14 @@ export function installPageTransitions(router: Router): void {
       if (runningMorph !== morph) return;
       const targets = await waitForSharedTargets(
         morph.id,
-        morph.capture.sources.map((source) => source.part),
-        new Set(morph.capture.sources.map((source) => source.el)),
+        morph.capture.sources,
         SHARED_TARGET_TIMEOUT_MS,
       );
       if (runningMorph !== morph) return;
       await decodeImages(targets.values());
       if (runningMorph !== morph) return;
+      // Отсчёт заново: монтирование и ожидание целей съели бы страховку посреди полёта.
+      if (isPageTransitioning.value) guard.start();
       const run = playMorph(morph.capture, targets);
       morph.run = run;
       await run.finished;

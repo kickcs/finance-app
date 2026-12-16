@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import BottomNav from '@/widgets/bottom-nav/ui/BottomNav.vue';
 import LiquidGlassBottomNav from '@/widgets/bottom-nav/ui/LiquidGlassBottomNav.vue';
-import { isPageTransitioning, transitionName } from '@/app/router';
+import { isPageTransitioning, isSlideOrMorph } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { isBottomNavSuppressed, useNavbarStyle } from '@/shared/lib/composables';
 import { useFeatureHints } from '@/features/feature-hints';
@@ -36,11 +36,7 @@ const hideBottomNav = computed(
 );
 
 /** Стекло уезжает вниз вместе со слайдом или морфом страницы; в остальное время — мгновенно. */
-const slideNav = computed(
-  () =>
-    isPageTransitioning.value &&
-    (transitionName.value.startsWith('slide') || transitionName.value === 'shared'),
-);
+const slideNav = computed(() => isPageTransitioning.value && isSlideOrMorph.value);
 
 function handleAddTransaction() {
   router.push({ name: ROUTE_NAMES.NEW_TRANSACTION });

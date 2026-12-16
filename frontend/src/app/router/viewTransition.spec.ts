@@ -556,6 +556,43 @@ describe('переходы между страницами', () => {
     finishCssSlide();
   });
 
+  it('сорванная после захвата навигация освобождает морф и снимает флаг', async () => {
+    const router = makeRouter();
+    await router.push('/list');
+    const listCard = mountShared({ id: 'debt-1', part: 'card' });
+    router.beforeResolve((to) => to.path !== '/detail/1');
+
+    armSharedElement('debt-1');
+    await router.push('/detail/1');
+    await flushPromises();
+
+    expect(mockCaptureMorph).toHaveBeenCalledOnce();
+    expect(mockCaptureMorph.mock.calls[0][0]).toEqual([{ part: 'card', el: listCard }]);
+    expect(captures[0].dispose).toHaveBeenCalledOnce();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/list');
+    expect(isPageTransitioning.value).toBe(false);
+  });
+
+  it('ошибка в guard после захвата освобождает морф и снимает флаг', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = makeRouter();
+    await router.push('/list');
+    mountShared({ id: 'debt-1', part: 'card' });
+    router.beforeResolve((to) => {
+      if (to.path === '/detail/1') throw new Error('boom');
+    });
+
+    armSharedElement('debt-1');
+    await expect(router.push('/detail/1')).rejects.toThrow('boom');
+    await flushPromises();
+
+    expect(captures[0].dispose).toHaveBeenCalledOnce();
+    expect(mockPlayMorph).not.toHaveBeenCalled();
+    expect(isPageTransitioning.value).toBe(false);
+    expect(consoleError).toHaveBeenCalled();
+  });
+
   it('на десктопе — кроссфейд, а взведённый id сгорает без морфа', async () => {
     supportViewTransitions();
     setIsDesktopForTests(true);

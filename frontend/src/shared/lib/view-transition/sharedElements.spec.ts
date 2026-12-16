@@ -1,5 +1,11 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { defineComponent, h, withDirectives } from 'vue';
+import {
+  defineComponent,
+  h,
+  withDirectives,
+  type DirectiveBinding,
+  type ObjectDirective,
+} from 'vue';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import {
   armSharedElement,
@@ -54,6 +60,10 @@ function mountParts(items: PartSpec[]) {
   return wrapper;
 }
 
+/** Захваченные части старой страницы; вне DOM, чтобы не мешать поиску целей. */
+const sources = (...parts: string[]) =>
+  parts.map((part) => ({ part, el: document.createElement('span') }));
+
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   vi.useRealTimers();
@@ -106,7 +116,7 @@ describe('sharedElements', () => {
     vi.useFakeTimers();
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue(fakeRects);
 
-    const pending = waitForSharedTargets('debt-1', ['amount', 'title'], new Set(), 1000);
+    const pending = waitForSharedTargets('debt-1', sources('amount', 'title'), 1000);
     const wrapper = mountParts([
       { id: 'debt-1', part: 'amount' },
       { id: 'debt-1', part: 'title' },
@@ -127,7 +137,7 @@ describe('sharedElements', () => {
     const source = oldPage.find('span').element;
 
     let settled = false;
-    const pending = waitForSharedTargets('debt-1', ['amount'], new Set([source]), 1000);
+    const pending = waitForSharedTargets('debt-1', [{ part: 'amount', el: source }], 1000);
     void pending.then(() => (settled = true));
     await Promise.resolve();
     expect(settled).toBe(false);
@@ -145,7 +155,7 @@ describe('sharedElements', () => {
 
     const wrapper = mountParts([{ id: 'debt-1', part: 'amount' }]);
     let settled = false;
-    const pending = waitForSharedTargets('debt-1', ['amount', 'title'], new Set(), 50);
+    const pending = waitForSharedTargets('debt-1', sources('amount', 'title'), 50);
     void pending.then(() => (settled = true));
 
     await vi.advanceTimersByTimeAsync(49);
@@ -155,5 +165,40 @@ describe('sharedElements', () => {
     const targets = await pending;
     expect([...targets.keys()]).toEqual(['amount']);
     expect(targets.get('amount')).toBe(wrapper.find('span').element);
+  });
+
+  it('находит цель, ставшую видимой при перерисовке без смены значения', async () => {
+    vi.useFakeTimers();
+    const target = document.createElement('span');
+    document.body.append(target);
+    let visible = false;
+    target.getClientRects = () => (visible ? fakeRects : ([] as unknown as DOMRectList));
+    const binding = { value: { id: 'debt-1', part: 'amount' } };
+    const directive = vSharedElement as ObjectDirective<HTMLElement, SharedElementRef>;
+    directive.mounted?.(target, binding as DirectiveBinding<SharedElementRef>, null as never, null);
+
+    let settled = false;
+    const pending = waitForSharedTargets('debt-1', sources('amount'), 1000);
+    void pending.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    visible = true;
+    directive.updated?.(
+      target,
+      binding as DirectiveBinding<SharedElementRef>,
+      null as never,
+      null as never,
+    );
+    const targets = await pending;
+
+    expect(targets.get('amount')).toBe(target);
+    directive.beforeUnmount?.(
+      target,
+      binding as DirectiveBinding<SharedElementRef>,
+      null as never,
+      null,
+    );
+    target.remove();
   });
 });
