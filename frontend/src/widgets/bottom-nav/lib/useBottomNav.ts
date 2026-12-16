@@ -41,7 +41,7 @@ export function useBottomNav(emit: { (e: 'add-click'): void; (e: 'add-dot-dismis
     if (item.path === '') return;
     if (item.id === activeItem.value && item.id !== 'home') return;
     trigger('selection');
-    router.push(item.path);
+    return router.push(item.path);
   }
 
   return { navItems, activeItem, handleAddClick, handleNavClick };

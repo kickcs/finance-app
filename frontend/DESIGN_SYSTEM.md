@@ -457,3 +457,5 @@ component: platformPage(
 | `border-gray-200 dark:border-gray-700` | `border-border-light dark:border-border-dark` | Хардкод бордера |
 
 **Исключение**: `TooltipContent.vue` использует инвертированные цвета (`bg-gray-900 dark:bg-gray-100`) — это корректный UX-паттерн для тултипов.
+
+**Исключение**: стеклянная навигация (`widgets/bottom-nav`: `LiquidGlassBottomNav.vue`, `GlassNavLens.vue`) тонирует слои белым и чёрным с прозрачностью (`bg-white/35`, `bg-black/[0.12]`, `text-black dark:text-white`). Стекло лежит поверх любого контента и должно высветлять или затемнять его, а не перекрашивать поверхностью темы.
