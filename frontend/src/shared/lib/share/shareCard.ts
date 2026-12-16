@@ -73,7 +73,12 @@ function mulberry32(seed: number): () => number {
  * читалась бы как декор. Форма сеется датой снимка — одни данные дают одну
  * картинку.
  */
-function tearPoints(x: number, w: number, amp: number, seed: number): Array<[number, number]> {
+export function tearPoints(
+  x: number,
+  w: number,
+  amp: number,
+  seed: number,
+): Array<[number, number]> {
   const rng = mulberry32(seed);
   const points: Array<[number, number]> = [[x, amp * 0.5]];
   let px = x;
