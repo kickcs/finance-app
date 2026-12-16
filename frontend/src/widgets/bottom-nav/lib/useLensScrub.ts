@@ -9,17 +9,13 @@ const RELEASE_SLACK = 24;
 const TAP_CLICK_WAIT = 400;
 
 /**
- * Позиция линзы в слотах для пальца на `raw`. Слот `skip` («+») линза не занимает: пока палец
- * между его соседями, она стоит на ближайшем из них.
+ * Позиция линзы в слотах для пальца на `raw`. Слот `addSlot` («+», он в середине панели) линза
+ * не занимает: пока палец между его соседями, она стоит на ближайшем из них.
  */
-export function lensPosition(raw: number, count: number, skip: number): number {
+export function lensPosition(raw: number, count: number, addSlot: number): number {
   const pos = Math.min(Math.max(raw, 0), count - 1);
-  if (skip < 0 || Math.abs(pos - skip) >= 1) return pos;
-  const before = skip - 1;
-  const after = skip + 1;
-  if (after > count - 1) return before;
-  if (before < 0) return after;
-  return pos < skip ? before : after;
+  if (addSlot < 0 || Math.abs(pos - addSlot) >= 1) return pos;
+  return pos < addSlot ? addSlot - 1 : addSlot + 1;
 }
 
 interface Gesture {
@@ -28,6 +24,8 @@ interface Gesture {
   anchor: number;
   pos: number;
   moved: boolean;
+  /** Нажата сама кнопка вкладки: тогда касание переходит её click, иначе — на отпускании. */
+  onButton: boolean;
   rect: DOMRect;
 }
 
@@ -36,7 +34,7 @@ interface LensScrubOptions {
   /** Элемент линзы: на нём живут `--lens-pos` и `--lens-finger`. */
   lens: Readonly<Ref<HTMLElement | null>>;
   count: number;
-  skip: number;
+  addSlot: number;
   activeIndex: Readonly<Ref<number>>;
   select: (index: number) => unknown;
 }
@@ -45,10 +43,10 @@ interface LensScrubOptions {
  * Протяжка пальцем по стеклянной панели, как в таб-баре iOS 26. JS только пишет цель линзы в
  * CSS-переменную, а едет она CSS-переходом: занятый новой страницей главный поток её не держит.
  */
-export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: LensScrubOptions) {
+export function useLensScrub({ nav, lens, count, addSlot, activeIndex, select }: LensScrubOptions) {
   let gesture: Gesture | null = null;
   let placed: number | null = null;
-  let navigation = 0;
+  let navigationSeq = 0;
   let swallowClick = false;
 
   /** `null` возвращает линзу на активную вкладку, которую ведёт `--lens-i` в шаблоне. */
@@ -72,10 +70,10 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
 
   /** Линза ждёт на выбранной вкладке, пока роутер не ответит: потом её снова ведёт маршрут. */
   function go(index: number) {
-    const mine = ++navigation;
+    const mine = ++navigationSeq;
     place(index);
     void Promise.resolve(select(index)).finally(() => {
-      if (mine === navigation && !gesture) place(null);
+      if (mine === navigationSeq && !gesture) place(null);
     });
   }
 
@@ -90,21 +88,23 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
 
   useEventListener(nav, 'pointerdown', (event: PointerEvent) => {
     if (!event.isPrimary || event.button !== 0 || gesture || !nav.value) return;
-    const tab = (event.target as Element).closest<HTMLElement>('[data-lens-slot]');
-    if (!tab) return;
-    const anchor = Number(tab.dataset.lensSlot);
+    // Жест начинается из любой точки слота, как в iOS, а не только с кнопки 48×48.
     const rect = nav.value.getBoundingClientRect();
+    const slot = Math.floor(((event.clientX - rect.left) / rect.width) * count);
+    const anchor = Math.min(Math.max(slot, 0), count - 1);
+    if (anchor === addSlot) return;
     gesture = {
       pointerId: event.pointerId,
       startX: event.clientX,
       anchor,
       pos: anchor,
       moved: false,
+      onButton: (event.target as Element).closest('[data-lens-slot]') !== null,
       rect,
     };
     swallowClick = false;
     tapUnanswered.stop();
-    navigation++;
+    navigationSeq++;
     hold(true);
     place(anchor);
     follow(event.clientX, rect);
@@ -125,7 +125,11 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
         }
       }
       if (gesture.moved) {
-        gesture.pos = lensPosition(gesture.anchor + dx / (gesture.rect.width / count), count, skip);
+        gesture.pos = lensPosition(
+          gesture.anchor + dx / (gesture.rect.width / count),
+          count,
+          addSlot,
+        );
         place(gesture.pos);
       }
       follow(event.clientX, gesture.rect);
@@ -135,7 +139,7 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
 
   useEventListener(window, 'pointerup', (event: PointerEvent) => {
     if (event.pointerId !== gesture?.pointerId) return;
-    const { moved, pos, rect } = gesture;
+    const { moved, pos, anchor, onButton, rect } = gesture;
     gesture = null;
     hold(false);
     const near =
@@ -144,9 +148,11 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
       // Протяжка переходит сама, и click после неё, если браузер его пришлёт, уже лишний.
       swallowClick = true;
       go(Math.round(pos));
-    } else if (near) {
-      // Касание переходит обычным click кнопки: так хаптика остаётся в жесте пользователя.
+    } else if (near && onButton) {
+      // Касание кнопки переходит её click: так хаптика остаётся в жесте пользователя.
       tapUnanswered.start();
+    } else if (near) {
+      go(anchor);
     } else {
       place(null);
     }
@@ -155,8 +161,9 @@ export function useLensScrub({ nav, lens, count, skip, activeIndex, select }: Le
   useEventListener(window, 'pointercancel', (event: PointerEvent) => {
     if (event.pointerId === gesture?.pointerId) cancel();
   });
+  // Неявный захват касания у кнопки тоже теряется и всплывает сюда: обрывает только свой.
   useEventListener(nav, 'lostpointercapture', (event: PointerEvent) => {
-    if (event.pointerId === gesture?.pointerId) cancel();
+    if (event.pointerId === gesture?.pointerId && event.target === nav.value) cancel();
   });
   useEventListener(window, 'blur', cancel);
   useEventListener(document, 'visibilitychange', () => {

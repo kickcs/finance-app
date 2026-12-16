@@ -19,11 +19,6 @@ describe('lensPosition', () => {
     expect(lensPosition(2.7, 5, 2)).toBe(3);
   });
 
-  it('у края «+» перепрыгивает на единственного соседа', () => {
-    expect(lensPosition(3.5, 5, 4)).toBe(3);
-    expect(lensPosition(0.5, 5, 0)).toBe(1);
-  });
-
   it('без «+» просто ограничивает позицию', () => {
     expect(lensPosition(2.5, 4, -1)).toBe(2.5);
   });

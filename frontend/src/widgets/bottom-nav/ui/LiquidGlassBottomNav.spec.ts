@@ -129,6 +129,40 @@ describe('LiquidGlassBottomNav: протяжка линзы', () => {
     expect(router.currentRoute.value.path).toBe('/');
   });
 
+  it('потеря захвата кнопкой не обрывает протяжку', async () => {
+    const { nav, lens, tab } = await mountNav();
+
+    pointer('pointerdown', tab('Главная'), 50);
+    pointer('pointermove', tab('Главная'), 160);
+    // Неявный захват касания у кнопки снимается, когда захват берёт панель; событие всплывает.
+    pointer('lostpointercapture', tab('Главная'), 160);
+    expect(nav.hasAttribute('data-lens-held')).toBe(true);
+    pointer('pointermove', tab('Главная'), 360);
+    expect(lens.style.getPropertyValue('--lens-pos')).toBe('3.1');
+
+    pointer('lostpointercapture', nav, 360);
+    expect(nav.hasAttribute('data-lens-held')).toBe(false);
+  });
+
+  it('касание мимо кнопки, в зазоре слота, переходит на отпускании', async () => {
+    const { nav } = await mountNav();
+
+    pointer('pointerdown', nav, 305);
+    pointer('pointerup', nav, 306);
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe('/history');
+  });
+
+  it('нажатие на «+» не трогает линзу', async () => {
+    const { nav, lens } = await mountNav();
+    const add = wrapper.find('button[aria-label="Добавить"]').element as HTMLElement;
+
+    pointer('pointerdown', add, 250);
+    expect(nav.hasAttribute('data-lens-held')).toBe(false);
+    expect(lens.style.getPropertyValue('--lens-pos')).toBe('');
+  });
+
   it('палец, уведённый далеко от панели, отменяет касание', async () => {
     const { tab } = await mountNav();
 

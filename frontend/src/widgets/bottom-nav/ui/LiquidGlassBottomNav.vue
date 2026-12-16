@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch, type CSSProperties } from 'vue';
+import { computed, ref, useId, watch, type ComponentPublicInstance, type CSSProperties } from 'vue';
 import { UIcon } from '@/shared/ui/icon';
 import { DiscoveryDot } from '@/shared/ui/discovery-dot';
 import { cn } from '@/shared/lib/utils';
 import { useBottomNav } from '../lib/useBottomNav';
 import { useLensScrub } from '../lib/useLensScrub';
-import { springCurve } from '../lib/springCurve';
+import GlassNavLens from './GlassNavLens.vue';
 // Карта смещения режима prominent из @wxperia/liquid-glass-vue (MIT).
 import displacementMapUrl from '../assets/glass-displacement.png';
 
@@ -61,19 +61,6 @@ const rimOverlayStyle: CSSProperties = {
   background: rimGradient(0.32, 0.6),
 };
 
-// Жёсткость и демпфирование — из glisse (MIT), где они подогнаны под таб-бар iOS 26.
-const REST = springCurve(1024, 58.9);
-const DRAG = springCurve(2500, 94);
-const LIFT = springCurve(676, 47.8);
-const LENS_SPRINGS = {
-  '--lens-rest-easing': REST.easing,
-  '--lens-rest-duration': REST.duration,
-  '--lens-drag-easing': DRAG.easing,
-  '--lens-drag-duration': DRAG.duration,
-  '--lens-lift-easing': LIFT.easing,
-  '--lens-lift-duration': LIFT.duration,
-};
-
 // Линза стоит на последней активной вкладке и гаснет, когда маршрут не из панели.
 const activeIndex = computed(() => navItems.findIndex((item) => item.id === activeItem.value));
 const restSlot = ref(Math.max(activeIndex.value, 0));
@@ -87,12 +74,12 @@ const navStyle = computed(() => ({
 }));
 
 const navRef = ref<HTMLElement | null>(null);
-const lensRef = ref<HTMLElement | null>(null);
+const lensRef = ref<ComponentPublicInstance | null>(null);
 const { onTabClick } = useLensScrub({
   nav: navRef,
-  lens: lensRef,
+  lens: computed(() => (lensRef.value?.$el as HTMLElement | undefined) ?? null),
   count: navItems.length,
-  skip: navItems.findIndex((item) => item.id === 'add'),
+  addSlot: navItems.findIndex((item) => item.id === 'add'),
   activeIndex,
   select: (index) => handleNavClick(navItems[index]),
 });
@@ -211,11 +198,10 @@ const { onTabClick } = useLensScrub({
             type="button"
             :aria-label="item.label"
             :aria-current="activeItem === item.id ? 'page' : undefined"
-            :data-lens-slot="index"
+            data-lens-slot
             class="relative z-[1] flex items-center justify-center w-12 h-12 focus-visible:ring-2 focus-visible:ring-white/30 focus-visible:outline-none"
             @click="onTabClick(index, $event)"
           >
-            <!-- Активную иконку рисует линза поверх; своя проступает, только когда линза ушла -->
             <UIcon
               :name="item.icon"
               size="lg"
@@ -231,37 +217,7 @@ const { onTabClick } = useLensScrub({
           </button>
         </template>
 
-        <!-- Линза: стекло выделения и окно, в котором ряд иконок окрашен акцентом. Ряд едет
-             навстречу окну, поэтому иконки стоят на месте, а меняется только окно над ними. -->
-        <span
-          ref="lensRef"
-          aria-hidden="true"
-          class="lens-track pointer-events-none absolute inset-y-0 left-0 z-[2]"
-          :style="LENS_SPRINGS"
-        >
-          <span class="lens-glass">
-            <span class="absolute inset-0 rounded-[inherit] bg-black/[0.12] dark:bg-white/[0.14]" />
-            <span
-              class="lens-lift absolute inset-0 rounded-[inherit] bg-white/35 shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.7),inset_0_1px_1px_rgb(255_255_255/0.5)] dark:bg-white/[0.1]"
-            />
-          </span>
-          <span class="lens-window">
-            <span class="lens-row">
-              <span
-                class="lens-glint bg-radial from-white/45 to-transparent to-70% dark:from-white/20"
-              />
-              <span v-for="item in navItems" :key="item.id" class="flex">
-                <UIcon
-                  v-if="item.id !== 'add'"
-                  :name="item.icon"
-                  size="lg"
-                  filled
-                  class="nav-icon text-primary dark:text-primary-hover"
-                />
-              </span>
-            </span>
-          </span>
-        </span>
+        <GlassNavLens ref="lensRef" :items="navItems" />
       </nav>
     </div>
 
@@ -276,9 +232,7 @@ const { onTabClick } = useLensScrub({
   stroke-width: 2.5;
 }
 
-/* Линза двигается только translate/scale/opacity: их ведёт композитор. Позиция в слотах —
-   --lens-pos во время жеста, иначе --lens-i активной вкладки. Пружины приходят linear()
-   в переменных; где linear() нет, переменная невалидна и остаётся ease. */
+/* Панель — контейнер для единиц cqw линзы; touch-action отдаёт протяжку жесту, а не прокрутке. */
 .lens-nav {
   container-type: inline-size;
   touch-action: none;
@@ -287,95 +241,7 @@ const { onTabClick } = useLensScrub({
   -webkit-touch-callout: none;
 }
 
-.lens-track {
-  --lens-window-w: 62px;
-  --lens-window-h: 56px;
-  width: calc(100% / var(--lens-n));
-  translate: calc(var(--lens-pos, var(--lens-i)) * 100%) 0;
-  transition-property: translate, opacity;
-  transition-duration: var(--lens-rest-duration), 150ms;
-  transition-timing-function: var(--lens-rest-easing), ease;
-}
-
-.lens-row {
-  position: absolute;
-  inset-block: 0;
-  left: calc(var(--lens-window-w) / 2 - 50cqw / var(--lens-n));
-  width: 100cqw;
-  display: grid;
-  grid-template-columns: repeat(var(--lens-n), 1fr);
-  place-items: center;
-  translate: calc(var(--lens-pos, var(--lens-i)) * -100cqw / var(--lens-n)) 0;
-  transition-property: translate;
-  transition-duration: var(--lens-rest-duration);
-  transition-timing-function: var(--lens-rest-easing);
-}
-
-.lens-nav[data-lens-held] .lens-track {
-  transition-duration: var(--lens-drag-duration), 150ms;
-  transition-timing-function: var(--lens-drag-easing), ease;
-}
-
-.lens-nav[data-lens-held] .lens-row {
-  transition-duration: var(--lens-drag-duration);
-  transition-timing-function: var(--lens-drag-easing);
-}
-
-.lens-nav[data-lens-empty]:not([data-lens-held]) .lens-track {
-  opacity: 0;
-}
-
-.lens-glass {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 48px;
-  height: 48px;
-  margin: -24px;
-  border-radius: 16px;
-  transition-property: scale;
-  transition-duration: var(--lens-lift-duration);
-  transition-timing-function: var(--lens-lift-easing);
-}
-
-/* Поднятое стекло дорастает ровно до окна с иконками. */
-.lens-nav[data-lens-held] .lens-glass {
-  scale: calc(62 / 48) calc(56 / 48);
-}
-
-.lens-window {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--lens-window-w);
-  height: var(--lens-window-h);
-  margin: calc(var(--lens-window-h) / -2) calc(var(--lens-window-w) / -2);
-  overflow: hidden;
-  border-radius: 20px;
-}
-
-.lens-lift,
-.lens-glint {
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-
-.lens-nav[data-lens-held] :is(.lens-lift, .lens-glint) {
-  opacity: 1;
-}
-
-/* Блик стоит в неподвижном ряду, поэтому идёт точно за пальцем, а окно его обрезает. */
-.lens-glint {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 56px;
-  height: 56px;
-  margin: -28px;
-  border-radius: 50%;
-  translate: var(--lens-finger, 0px) 0;
-}
-
+/* Активную иконку рисует линза поверх; своя проступает, только когда линза ушла. */
 .lens-base-icon[data-active] {
   opacity: 0;
 }
@@ -384,35 +250,9 @@ const { onTabClick } = useLensScrub({
   opacity: 1;
 }
 
-@supports (corner-shape: squircle) {
-  .lens-glass {
-    corner-shape: squircle;
-    border-radius: 22px;
-  }
-
-  .lens-window {
-    corner-shape: squircle;
-    border-radius: 26px;
-  }
-}
-
-/* Без контейнерных единиц ряд не встать под окно: тогда активная иконка остаётся своей. */
 @supports not (width: 1cqw) {
-  .lens-window {
-    display: none;
-  }
-
   .lens-base-icon[data-active] {
     opacity: 1;
-  }
-}
-
-/* !important перебивает и длительности протяжки из правил [data-lens-held]. */
-@media (prefers-reduced-motion: reduce) {
-  .lens-track,
-  .lens-row,
-  .lens-glass {
-    transition-duration: 0s !important;
   }
 }
 </style>
