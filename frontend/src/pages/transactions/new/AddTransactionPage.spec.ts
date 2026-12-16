@@ -20,6 +20,7 @@ vi.mock('@/app/router', () => ({
   // Переход считаем завершённым: форма должна быть отрисована целиком, включая
   // хвост, который на живом экране дорисовывается после слайда.
   isPageTransitioning: { value: false },
+  usePageTransitionDone: () => ({ value: true }),
   resetOnboardingVerified: vi.fn(),
 }));
 

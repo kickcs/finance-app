@@ -1,4 +1,4 @@
-import { nextTick, ref } from 'vue';
+import { nextTick, readonly, ref, watch, type Ref } from 'vue';
 import {
   isNavigationFailure,
   NavigationFailureType,
@@ -47,6 +47,16 @@ export const transitionName = ref<PageTransition>('none');
  * кадры, в которых страница движется.
  */
 export const isPageTransitioning = ref(false);
+
+/** Защёлка «переход, в котором смонтирован вызывающий, закончился»: уход со страницы снова
+ *  поднимает флаг перехода, а уже показанное не должно пропадать с уезжающего экрана. */
+export function usePageTransitionDone(): Readonly<Ref<boolean>> {
+  const done = ref(false);
+  watch(isPageTransitioning, (transitioning) => !transitioning && (done.value = true), {
+    immediate: true,
+  });
+  return readonly(done);
+}
 
 /** Дольше браузер не ждёт колбэк сам только при сбое; навигация не должна виснуть вместе с ним. */
 const CAPTURE_TIMEOUT_MS = 1000;
