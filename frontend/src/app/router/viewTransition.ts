@@ -14,17 +14,20 @@ import {
 import { MAIN_NAV_ITEMS } from '@/shared/config/navigation';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
 import {
-  activateSharedElement,
-  decodeSharedImages,
+  captureMorph,
+  collectSharedElements,
+  decodeImages,
   hasSharedElement,
+  playMorph,
   takeArmedSharedElement,
-  waitForSharedTarget,
+  waitForSharedTargets,
+  type MorphCapture,
+  type MorphRun,
 } from '@/shared/lib/view-transition';
 
-// Слайды внутри оболочки — CSS-переходы AppShell (app/styles/page-transitions.css): на iPhone
-// они плавнее View Transitions. Морф общего элемента, десктопный кроссфейд и переходы вне
-// оболочки — View Transitions: старт в `beforeResolve` (чанк уже загружен), снимок новой
-// страницы — из `afterEach`.
+// Слайды и морф внутри оболочки — CSS-переходы и FLIP-слой (WAAPI): на iPhone View Transitions
+// анимируются на главном потоке и замирают. Десктопный кроссфейд и переходы вне оболочки —
+// View Transitions: старт в `beforeResolve` (чанк уже загружен), снимок новой страницы — из `afterEach`.
 
 export type PageTransition =
   | 'slide-forward'
@@ -61,7 +64,7 @@ export function usePageTransitionDone(): Readonly<Ref<boolean>> {
 /** Дольше браузер не ждёт колбэк сам только при сбое; навигация не должна виснуть вместе с ним. */
 const CAPTURE_TIMEOUT_MS = 1000;
 
-/** Сколько ждать пару общего элемента на новой странице: всё это время на экране застывший старый кадр. */
+/** Сколько ждать пару общего элемента на новой странице: всё это время призраки стоят на месте источников. */
 const SHARED_TARGET_TIMEOUT_MS = 100;
 
 const TAB_PATHS = MAIN_NAV_ITEMS.map((item) => item.path);
@@ -160,8 +163,9 @@ function pickSharedElement(
   const pair = lastShared;
   lastShared = null;
   // Слайды бывают только на телефоне: на десктопе взведённый id просто сгорает.
+  // Морф — FLIP, поэтому View Transitions для него больше не нужны.
   const kind = transitionName.value;
-  if (!kind.startsWith('slide') || !hasViewTransitions()) return null;
+  if (!kind.startsWith('slide') || !isShellPair(to, from)) return null;
 
   if (armed && hasSharedElement(armed)) {
     lastShared = { id: armed, fromFullPath: from.fullPath, toFullPath: to.fullPath };
@@ -182,11 +186,27 @@ function pickSharedElement(
 interface RunningTransition {
   vt: ViewTransition;
   to: RouteLocationNormalized;
-  shared: boolean;
   release: () => void;
 }
 
 let running: RunningTransition | null = null;
+
+interface RunningMorph {
+  to: RouteLocationNormalized;
+  id: string;
+  capture: MorphCapture;
+  run: MorphRun | null;
+}
+
+let runningMorph: RunningMorph | null = null;
+
+/** Отменяет морф: пока `playMorph` не запущен, слоем владеет его снимок. */
+function cancelMorph(morph: RunningMorph | null = runningMorph): void {
+  if (!morph) return;
+  if (runningMorph === morph) runningMorph = null;
+  if (morph.run) morph.run.cancel();
+  else morph.capture.dispose();
+}
 
 /** Навигация, чей слайд играет AppShell на CSS: флаг перехода снимает конец въезда, а не `finished`. */
 let cssSlideTo: RouteLocationNormalized | null = null;
@@ -204,7 +224,6 @@ function settle(entry: RunningTransition) {
   const root = document.documentElement;
   delete root.dataset.pageTransition;
   delete root.dataset.pageScope;
-  if (entry.shared) activateSharedElement(null);
   finishPageTransition();
 }
 
@@ -220,14 +239,11 @@ function startPageTransition(
   to: RouteLocationNormalized,
   from: RouteLocationNormalized,
   kind: PageTransition,
-  sharedId: string | null,
 ): Promise<unknown> {
   const root = document.documentElement;
   transitionName.value = kind;
   root.dataset.pageTransition = kind;
   root.dataset.pageScope = isShellRoute(to) && isShellRoute(from) ? 'shell' : 'document';
-  // Имена — до старта: старый снимок снимается уже с ними.
-  if (sharedId) activateSharedElement(sharedId);
 
   let release!: () => void;
   const domUpdated = new Promise<void>((resolve) => (release = resolve));
@@ -238,7 +254,7 @@ function startPageTransition(
     captured();
     return domUpdated;
   });
-  const entry: RunningTransition = { vt, to, shared: sharedId !== null, release };
+  const entry: RunningTransition = { vt, to, release };
   running = entry;
 
   // Пропуск, дубль имени (InvalidStateError), таймаут обновления — штатные исходы, а не ошибки приложения.
@@ -257,6 +273,7 @@ export function installPageTransitions(router: Router): void {
 
     // Новая навигация обрывает недоигранный переход: его снимки застыли бы поверх новой страницы.
     if (running) stop(running);
+    cancelMorph();
     cssSlideTo = null;
     transitionName.value = kind;
     if (kind === 'none') finishPageTransition();
@@ -271,11 +288,18 @@ export function installPageTransitions(router: Router): void {
     const sharedId = pickSharedElement(to, from, armed);
     const kind = transitionName.value;
     if (kind === 'none') return;
-    if (!sharedId && kind.startsWith('slide') && isShellPair(to, from)) {
+    if (kind.startsWith('slide') && isShellPair(to, from)) {
+      // Снимок старой страницы — до подмены DOM: иначе мерить уже нечего.
+      const parts = sharedId ? collectSharedElements(sharedId) : [];
+      if (parts.length > 0) {
+        transitionName.value = 'shared';
+        runningMorph = { to, id: sharedId!, capture: captureMorph(parts), run: null };
+        return;
+      }
       cssSlideTo = to;
       return;
     }
-    await startPageTransition(to, from, sharedId ? 'shared' : kind, sharedId);
+    await startPageTransition(to, from, kind);
   });
 
   router.afterEach(async (to, _from, failure) => {
@@ -285,32 +309,58 @@ export function installPageTransitions(router: Router): void {
       backRequested = false;
     }
     const entry = running?.to === to ? running : null;
+    const morph = runningMorph?.to === to ? runningMorph : null;
 
     if (failure) {
       // Сорванная навигация страницу не меняет — конца въезда не будет. Дубль и вытесненная — чужие.
       if (cssSlideTo === to) cssSlideTo = null;
-      if (entry) stop(entry);
+      if (morph) {
+        cancelMorph(morph);
+        finishPageTransition();
+      } else if (entry) stop(entry);
       else if (isNavigationFailure(failure, NavigationFailureType.aborted)) finishPageTransition();
       return;
     }
 
     // Отсчёт страховки — от подтверждения навигации: между beforeEach и ним грузится чанк страницы.
     if (isPageTransitioning.value) guard.start();
+
+    if (morph) {
+      await nextTick();
+      // Морф заменила новая навигация — она уже убрала его слой, играть нечего.
+      if (runningMorph !== morph) return;
+      const targets = await waitForSharedTargets(
+        morph.id,
+        morph.capture.sources.map((source) => source.part),
+        new Set(morph.capture.sources.map((source) => source.el)),
+        SHARED_TARGET_TIMEOUT_MS,
+      );
+      if (runningMorph !== morph) return;
+      await decodeImages(targets.values());
+      if (runningMorph !== morph) return;
+      const run = playMorph(morph.capture, targets);
+      morph.run = run;
+      await run.finished;
+      // Флаг снимает только актуальный морф: новый переход живёт своим таймером.
+      if (runningMorph === morph) {
+        runningMorph = null;
+        finishPageTransition();
+      }
+      return;
+    }
+
     if (!entry) return;
 
     await nextTick();
-    if (entry.shared) {
-      await waitForSharedTarget(SHARED_TARGET_TIMEOUT_MS);
-      // Остальные части пары монтируются в том же проходе, что и первая.
-      await nextTick();
-      await decodeSharedImages();
-    }
     entry.release();
   });
 
   router.onError((error, to) => {
-    if (!running) finishPageTransition();
-    else if (running.to === to) stop(running);
+    if (!running && !runningMorph) finishPageTransition();
+    else if (runningMorph?.to === to) {
+      cancelMorph();
+      finishPageTransition();
+    } else if (running?.to === to) stop(running);
     // Свой обработчик гасит штатный console.error роутера — возвращаем его.
     // eslint-disable-next-line no-console
     console.error(error);

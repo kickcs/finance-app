@@ -15,8 +15,10 @@ const props = defineProps<{
 
 const isDemo = inject<Ref<boolean>>('isDemo', ref(false));
 
-/** Слайды играет `<Transition>`; морф и кроссфейд — View Transitions, страница меняется мгновенно. */
-const isCssSlide = computed(() => transitionName.value.startsWith('slide'));
+/** Слайды и морф играет `<Transition>`; кроссфейд — View Transitions, страница меняется мгновенно. */
+const isCssTransition = computed(
+  () => transitionName.value.startsWith('slide') || transitionName.value === 'shared',
+);
 
 const route = useRoute();
 const router = useRouter();
@@ -96,7 +98,7 @@ const backgroundLocation = computed<RouteLocationNormalizedLoaded>(() => {
         >
           <!-- `vt-page` — область страницы для View Transition (router/viewTransition.ts):
                навигация вокруг неё в снимок страницы не попадает и стоит на месте. -->
-          <Transition :name="transitionName" :css="isCssSlide" @after-enter="finishCssSlide">
+          <Transition :name="transitionName" :css="isCssTransition" @after-enter="finishCssSlide">
             <div :key="backgroundLocation.path" class="vt-page w-full h-full flex flex-col">
               <component :is="BackgroundComponent" />
             </div>

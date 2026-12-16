@@ -16,10 +16,6 @@ html[data-page-scope='document'] {
   view-transition-name: page;
 }
 
-html[data-page-scope='shell'] .vt-bottom-nav {
-  view-transition-name: bottom-nav;
-}
-
 html[data-page-transition] .vt-toasts {
   view-transition-name: toasts;
 }
@@ -105,71 +101,6 @@ html[data-page-transition='fade']::view-transition-new(page) {
   animation: vt-fade-in 0.18s ease-out both;
 }
 
-/* ---- Общий элемент: страница проявляется через фон, пока карточка перетекает ---- */
-
-html[data-page-transition='shared']::view-transition-old(page) {
-  animation: vt-fade-out 0.15s ease-out both;
-}
-
-html[data-page-transition='shared']::view-transition-new(page) {
-  animation: vt-fade-in 0.22s ease-in-out 0.08s both;
-}
-
-/* Правила с классами — отдельными блоками: браузер без view-transition-class выбросит
-   их целиком, не задев соседей по списку селекторов. */
-::view-transition-group(*.shared) {
-  animation-duration: 0.32s;
-  animation-timing-function: var(--vt-ease);
-}
-
-/* Текст и иконки вписываются целиком, без растяжения: источник часто ужат по тексту, цель — во всю ширину. */
-::view-transition-old(*.shared),
-::view-transition-new(*.shared) {
-  height: 100%;
-  object-fit: contain;
-  object-position: left center;
-}
-
-/* Карточка растёт в разы (строка 76px → шапка ~300px): кадры в натуральную величину, коробка обрезает. */
-::view-transition-group(*.shared-card) {
-  overflow: clip;
-  border-radius: 0.75rem;
-}
-
-::view-transition-old(*.shared-card),
-::view-transition-new(*.shared-card) {
-  object-fit: none;
-  object-position: left top;
-}
-
-/* Части без пары (или новая страница ещё грузится) уходят вместе со страницей, а не висят на месте. */
-::view-transition-old(*.shared):only-child {
-  animation: vt-fade-out 0.15s ease-out both;
-}
-
-/* ---- Нижняя навигация ---- */
-
-/* С обеих сторон — стоит. Показываем только живую новую: два наложенных стекла дали бы двойной тон. */
-::view-transition-group(bottom-nav),
-::view-transition-new(bottom-nav) {
-  animation: none;
-}
-
-::view-transition-old(bottom-nav) {
-  animation: none;
-  opacity: 0;
-}
-
-/* С одной стороны — уезжает вниз на полноэкранный сценарий и выезжает обратно. */
-::view-transition-old(bottom-nav):only-child {
-  opacity: 1;
-  animation: vt-nav-out 0.26s var(--vt-ease) both;
-}
-
-::view-transition-new(bottom-nav):only-child {
-  animation: vt-nav-in 0.26s var(--vt-ease) both;
-}
-
 /* ---- Тосты: стоят поверх, своё появление и скрытие играют вживую ---- */
 
 ::view-transition-group(toasts),
@@ -242,18 +173,5 @@ html[data-page-transition='shared']::view-transition-new(page) {
 @keyframes vt-tab-to-right {
   to {
     transform: translateX(40px) scale(0.98);
-  }
-}
-
-/* Стеклянная навигация висит на 1rem выше края — уводим с запасом под тень. */
-@keyframes vt-nav-in {
-  from {
-    transform: translateY(calc(100% + 2rem));
-  }
-}
-
-@keyframes vt-nav-out {
-  to {
-    transform: translateY(calc(100% + 2rem));
   }
 }

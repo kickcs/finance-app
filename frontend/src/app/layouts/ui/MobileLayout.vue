@@ -35,9 +35,11 @@ const hideBottomNav = computed(
   () => FULLSCREEN_FLOWS.includes(route.name as string) || isBottomNavSuppressed.value,
 );
 
-/** Стекло уезжает вниз вместе со слайдом страницы; в остальное время (выделение в истории) — мгновенно. */
+/** Стекло уезжает вниз вместе со слайдом или морфом страницы; в остальное время — мгновенно. */
 const slideNav = computed(
-  () => isPageTransitioning.value && transitionName.value.startsWith('slide'),
+  () =>
+    isPageTransitioning.value &&
+    (transitionName.value.startsWith('slide') || transitionName.value === 'shared'),
 );
 
 function handleAddTransaction() {
@@ -48,14 +50,12 @@ function handleAddTransaction() {
 <template>
   <AppShell>
     <template #nav-bottom>
-      <!-- `vt-bottom-nav`: в морфе навигация — свой слой поверх страницы; на полноэкранный
-           сценарий уезжает вниз, а не пропадает. Класс — на сам fixed-элемент. Классическая
+      <!-- На полноэкранный сценарий стекло уезжает вниз, а не пропадает. Классическая
            навигация стоит в потоке: её уезд растянул бы страницу посреди слайда. -->
       <Transition name="nav-slide" :css="slideNav">
         <LiquidGlassBottomNav
           v-if="!hideBottomNav && navbarStyle === 'liquid-glass'"
           data-testid="bottom-nav"
-          class="vt-bottom-nav"
           :show-add-dot="showAddDot"
           @add-click="handleAddTransaction"
           @add-dot-dismiss="dismissDot('add-button')"
@@ -67,7 +67,6 @@ function handleAddTransaction() {
         class="shrink-0 border-t border-border-light dark:border-border-dark relative z-40 bg-background-light dark:bg-background-dark"
       >
         <BottomNav
-          class="vt-bottom-nav"
           :show-add-dot="showAddDot"
           @add-click="handleAddTransaction"
           @add-dot-dismiss="dismissDot('add-button')"
