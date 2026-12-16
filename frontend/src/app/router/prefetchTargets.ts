@@ -75,8 +75,8 @@ export function getPrefetchTargets(): PrefetchTargets {
       ...(desktop ? [] : ['accounts/AccountDetailPage']),
       'debts/DebtsListPage',
       'debts/DebtDetailPage',
-      // Морф с колец главной ждёт чанк до первого кадра: без префетча — сетевая пауза после деплоя.
-      'debts/DebtPersonPage',
+      // Морф с колец главной ждёт чанк до первого кадра; кольца есть только на мобиле.
+      ...(desktop ? [] : ['debts/DebtPersonPage']),
       'changelog/ChangelogPage',
       'settings/CurrencySettingsPage',
       'settings/CategoriesPage',

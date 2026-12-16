@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { UButton, UIcon } from '@/shared/ui';
 import { Skeleton } from '@/shared/ui/primitives/skeleton';
 import { AppHeader } from '@/widgets/header';
 import { TransactionForm } from '@/features/add-transaction';
-import { goBackOr, isPageTransitioning } from '@/app/router';
+import { goBackOr, usePageTransitionDone } from '@/app/router';
 import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { useAddTransactionPage } from './model/useAddTransactionPage';
 
@@ -15,15 +14,8 @@ const router = useRouter();
  * Клавиатуру открываем и тяжёлый хвост формы дорисовываем после слайда: во
  * время перехода клавиатура пересчитывает `h-dvh`, а монтирование календаря и
  * vaul-шита съедает те же кадры, в которых страница едет.
- *
- * Защёлка в одну сторону: обратный переход (уход со страницы) снова поднимает
- * флаг, и простой `computed` выдернул бы хвост формы из уже уезжающего экрана —
- * ровно тот дефект, который здесь и лечится.
  */
-const isReady = ref(false);
-watch(isPageTransitioning, (transitioning) => !transitioning && (isReady.value = true), {
-  immediate: true,
-});
+const isReady = usePageTransitionDone();
 
 /**
  * На этом экране нижняя навигация скрыта (сфокусированный поток), поэтому

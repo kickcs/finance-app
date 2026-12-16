@@ -30,15 +30,14 @@ const emit = defineEmits<{
   'open-closed': [];
 }>();
 
-// useQueries заводит запрос на каждый долг и выключенным, а с закрытыми их десятки —
-// до первого открытия шторки не заводим вовсе, иначе они рождаются посреди морфа.
+// С закрытыми у человека десятки долгов: запросы по ним заводим с первым открытием
+// шторки, а не при входе на страницу посреди морфа; грузим — только открытой.
 const wasOpened = ref(props.modelValue);
 watch(
   () => props.modelValue,
   (open) => open && (wasOpened.value = true),
 );
 
-// Записи грузим только открытой шторкой: у человека бывает десяток долгов.
 const { transactions, isLoading } = useDebtsTransactions(
   () => (wasOpened.value ? props.debts.map((d) => d.id) : []),
   () => props.modelValue,

@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { defineComponent, type DirectiveBinding, type ObjectDirective } from 'vue';
+import {
+  defineComponent,
+  effectScope,
+  nextTick,
+  type DirectiveBinding,
+  type ObjectDirective,
+} from 'vue';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { flushPromises } from '@vue/test-utils';
 import type * as VueUse from '@vueuse/core';
@@ -18,6 +24,7 @@ import {
   isPageTransitioning,
   requestBackTransition,
   transitionName,
+  usePageTransitionDone,
 } from './viewTransition';
 
 const reducedMotion = vi.hoisted(() => ({ value: 'no-preference' }));
@@ -411,5 +418,33 @@ describe('переходы между страницами', () => {
     expect(transitionName.value).toBe('none');
     expect(startViewTransition).not.toHaveBeenCalled();
     expect(isPageTransitioning.value).toBe(false);
+  });
+});
+
+describe('usePageTransitionDone', () => {
+  afterEach(() => {
+    isPageTransitioning.value = false;
+  });
+
+  it('защёлкивается концом перехода и не сбрасывается уходом со страницы', async () => {
+    isPageTransitioning.value = true;
+    const scope = effectScope();
+    const done = scope.run(() => usePageTransitionDone())!;
+    expect(done.value).toBe(false);
+
+    isPageTransitioning.value = false;
+    await nextTick();
+    expect(done.value).toBe(true);
+
+    isPageTransitioning.value = true;
+    await nextTick();
+    expect(done.value).toBe(true);
+    scope.stop();
+  });
+
+  it('без перехода готово сразу', () => {
+    const scope = effectScope();
+    expect(scope.run(() => usePageTransitionDone())!.value).toBe(true);
+    scope.stop();
   });
 });
