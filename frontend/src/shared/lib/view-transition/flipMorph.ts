@@ -96,6 +96,10 @@ function hideElement(el: HTMLElement, restore: InlineStyles): void {
 function restoreElements(restore: InlineStyles): void {
   restore.forEach((previous, el) => {
     el.style.visibility = previous.visibility;
+  });
+  // Переход — после пересчёта стиля: иначе `transition-all` сыграл бы visibility и спрятал оригинал ещё на кадр.
+  restore.forEach((_, el) => void getComputedStyle(el).visibility);
+  restore.forEach((previous, el) => {
     el.style.transition = previous.transition;
   });
   restore.clear();
@@ -211,16 +215,25 @@ export function cardKeyframes(
   return { size, box, content };
 }
 
+const CARD_PART = 'card';
+
 /** До подмены страницы: меряет источники, кладёт поверх каждого клон в fixed-слое и прячет оригинал. */
 export function captureMorph(parts: SharedPart[]): MorphCapture {
   const layer = createLayer();
   const state: CaptureState = { layer, restore: new Map(), disposed: false };
   const sources: CapturedPart[] = [];
 
-  for (const { part, el } of parts) {
+  // Карточку снимаем последней и кладём под остальных: вложенные части в её клоне — дыры,
+  // их рисуют свои летящие призраки, как было с View Transitions.
+  const ordered = [
+    ...parts.filter(({ part }) => part !== CARD_PART),
+    ...parts.filter(({ part }) => part === CARD_PART),
+  ];
+  for (const { part, el } of ordered) {
     const rect = el.getBoundingClientRect();
     const ghost = createGhost(el, rect);
-    layer.appendChild(ghost);
+    if (part === CARD_PART) layer.prepend(ghost);
+    else layer.append(ghost);
     hideElement(el, state.restore);
     sources.push({ part, el, rect, ghost });
   }
@@ -256,7 +269,7 @@ function mountCardBox(
   for (const ghost of ghosts) ghost.style.transform = 'none';
   content.append(...ghosts);
   box.append(content);
-  layer.append(box);
+  layer.prepend(box);
   return { box, content };
 }
 
@@ -296,49 +309,49 @@ export function playMorph(
   };
 
   // Сначала все замеры, потом записи: чередование заставило бы новую страницу пересчитывать раскладку.
-  const pairs = capture.sources.map((source) => {
+  const pairs = capture.sources.flatMap((source) => {
     const target = targets.get(source.part);
-    if (!target) return { source, target: null };
-    const rect = target.getBoundingClientRect();
-    return { source, target, rect, ghost: createGhost(target, rect) };
+    return target ? [{ source, target, rect: target.getBoundingClientRect() }] : [];
+  });
+  const card = pairs.find((pair) => pair.source.part === CARD_PART);
+  const flying = pairs.filter((pair) => pair !== card);
+  const flyingGhosts = flying.map((pair) => createGhost(pair.target, pair.rect));
+  for (const pair of flying) hideElement(pair.target, targetRestore);
+  // Клон карточки — после скрытия вложенных целей: на их месте в нём дыры, как и в старом.
+  const cardGhost = card && createGhost(card.target, card.rect);
+  if (card) hideElement(card.target, targetRestore);
+
+  // Части без пары на новой странице просто гаснут на месте, не дожидаясь страницы.
+  for (const source of capture.sources) {
+    if (targets.has(source.part)) continue;
+    animations.push(
+      source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: MORPH_OPTIONS.fadeOutMs,
+        easing: 'ease-out',
+        fill: 'both',
+      }),
+    );
+  }
+
+  flying.forEach((pair, i) => {
+    const frames = containKeyframes(pair.source.rect, pair.rect);
+    state.layer.appendChild(flyingGhosts[i]);
+    animations.push(
+      pair.source.ghost.animate(frames.old, timing),
+      flyingGhosts[i].animate(frames.new, timing),
+    );
   });
 
-  for (const pair of pairs) {
-    const { source } = pair;
-
-    // Части без пары на новой странице просто гаснут на месте, не дожидаясь страницы.
-    if (!pair.target) {
-      animations.push(
-        source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: MORPH_OPTIONS.fadeOutMs,
-          easing: 'ease-out',
-          fill: 'both',
-        }),
-      );
-      continue;
-    }
-
-    hideElement(pair.target, targetRestore);
-
-    if (source.part === 'card') {
-      const frames = cardKeyframes(source.rect, pair.rect);
-      const { box, content } = mountCardBox(state.layer, [source.ghost, pair.ghost], frames.size);
-      // Прогресс уже заложен в кадры коробки: им нужна линейная шкала, а не кривая поверх.
-      const linear: KeyframeAnimationOptions = { ...timing, easing: 'linear' };
-      animations.push(
-        box.animate(frames.box, linear),
-        content.animate(frames.content, linear),
-        source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], timing),
-        pair.ghost.animate([{ opacity: 0 }, { opacity: 1 }], timing),
-      );
-      continue;
-    }
-
-    const frames = containKeyframes(source.rect, pair.rect);
-    state.layer.appendChild(pair.ghost);
+  if (card && cardGhost) {
+    const frames = cardKeyframes(card.source.rect, card.rect);
+    const { box, content } = mountCardBox(state.layer, [card.source.ghost, cardGhost], frames.size);
+    // Прогресс уже заложен в кадры коробки: им нужна линейная шкала, а не кривая поверх.
+    const linear: KeyframeAnimationOptions = { ...timing, easing: 'linear' };
     animations.push(
-      source.ghost.animate(frames.old, timing),
-      pair.ghost.animate(frames.new, timing),
+      box.animate(frames.box, linear),
+      content.animate(frames.content, linear),
+      card.source.ghost.animate([{ opacity: 1 }, { opacity: 0 }], timing),
+      cardGhost.animate([{ opacity: 0 }, { opacity: 1 }], timing),
     );
   }
 

@@ -375,6 +375,53 @@ describe('playMorph', () => {
     expect(target.style.visibility).toBe('');
   });
 
+  it('card: вложенные части летят поверх коробки, а в клонах карточки на их месте дыры', async () => {
+    stubAnimate();
+    const sourceCard = document.createElement('div');
+    const sourceAmount = document.createElement('span');
+    sourceCard.append(sourceAmount);
+    const targetCard = document.createElement('div');
+    const targetAmount = document.createElement('span');
+    targetCard.append(targetAmount);
+    document.body.append(sourceCard, targetCard);
+    place(sourceCard, S);
+    place(sourceAmount, rect(20, 30, 40, 10));
+    place(targetCard, T);
+    place(targetAmount, rect(220, 120, 80, 20));
+
+    // Карточка первой — как регистрирует родителя директива при обновлении.
+    const capture = captureMorph([
+      { part: 'card', el: sourceCard },
+      { part: 'amount', el: sourceAmount },
+    ]);
+    const layer = document.querySelector('[data-morph-layer]') as HTMLElement;
+    const oldCard = capture.sources.find((source) => source.part === 'card')!.ghost;
+    expect(layer.firstElementChild).toBe(oldCard);
+    expect(oldCard.querySelector('span')!.style.visibility).toBe('hidden');
+
+    const run = playMorph(
+      capture,
+      new Map([
+        ['card', targetCard],
+        ['amount', targetAmount],
+      ]),
+    );
+
+    const box = layer.firstElementChild as HTMLElement;
+    expect(box.contains(oldCard)).toBe(true);
+    expect(layer.children).toHaveLength(3);
+    const newCard = box.firstElementChild!.children[1] as HTMLElement;
+    expect(newCard.style.visibility).toBe('');
+    expect(newCard.querySelector('span')!.style.visibility).toBe('hidden');
+
+    await run.finished;
+    expect(document.querySelector('[data-morph-layer]')).toBeNull();
+    for (const el of [sourceCard, sourceAmount, targetCard, targetAmount]) {
+      expect(el.style.visibility).toBe('');
+      expect(el.style.transition).toBe('');
+    }
+  });
+
   it('по уже освобождённому захвату ничего не играет', async () => {
     const { calls } = stubAnimate();
 
