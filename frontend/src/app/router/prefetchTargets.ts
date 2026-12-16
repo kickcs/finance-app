@@ -27,6 +27,7 @@ const LOADERS: Record<PrefetchTargetName, () => Promise<unknown>> = {
   'accounts/AccountDetailPage': () => import('@/pages/accounts/AccountDetailPage.vue'),
   'debts/DebtsListPage': () => import('@/pages/debts/list/DebtsListPage.vue'),
   'debts/DebtDetailPage': () => import('@/pages/debts/detail/DebtDetailPage.vue'),
+  'debts/DebtPersonPage': () => import('@/pages/debts/person/DebtPersonPage.vue'),
   'changelog/ChangelogPage': () => import('@/pages/changelog/ChangelogPage.vue'),
   'settings/CurrencySettingsPage': () =>
     import('@/pages/settings/currency/CurrencySettingsPage.vue'),
@@ -74,6 +75,8 @@ export function getPrefetchTargets(): PrefetchTargets {
       ...(desktop ? [] : ['accounts/AccountDetailPage']),
       'debts/DebtsListPage',
       'debts/DebtDetailPage',
+      // Морф с колец главной ждёт чанк до первого кадра: без префетча — сетевая пауза после деплоя.
+      'debts/DebtPersonPage',
       'changelog/ChangelogPage',
       'settings/CurrencySettingsPage',
       'settings/CategoriesPage',

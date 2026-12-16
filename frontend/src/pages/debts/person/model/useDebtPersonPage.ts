@@ -1,7 +1,7 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
-import { goBackOr } from '@/app/router';
+import { goBackOr, isPageTransitioning } from '@/app/router';
 import { useAccounts } from '@/entities/account';
 import {
   getDebtDisplayName,
@@ -47,8 +47,6 @@ export function useDebtPersonPage() {
 
   // Тот же ключ, что у главной: с колец экран рисуется из кэша, без заглушки.
   const { debts: active, isPending: activePending } = useDebts(userId, { status: 'active' });
-  // Весь список, а не первая страница: счётчик закрытых и история не должны обрываться.
-  const { debts: closed, isPending: closedPending } = useDebts(userId, { status: 'closed' });
 
   const personDebts = computed(() =>
     active.value.filter((d) => !d.is_closed && getDebtDisplayName(d) === personName.value),
@@ -56,6 +54,18 @@ export function useDebtPersonPage() {
   const debts = computed(() =>
     sortDebtsOldestFirst(personDebts.value.filter((d) => d.debt_type === direction.value)),
   );
+
+  // Защёлка, а не computed: уход со страницы снова поднимает флаг перехода.
+  const transitionDone = ref(false);
+  watch(isPageTransitioning, (transitioning) => !transitioning && (transitionDone.value = true), {
+    immediate: true,
+  });
+  // Весь список: счётчик закрытых и история не должны обрываться. Сотни долгов разбираются
+  // в главном потоке, где в iOS идёт и морф, — ждём конца перехода, если есть что показать.
+  const { debts: closed, isPending: closedPending } = useDebts(userId, {
+    status: 'closed',
+    enabled: () => transitionDone.value || debts.value.length === 0,
+  });
   const counterDebts = computed(() => personDebts.value.filter((d) => d.debt_type === other.value));
   const closedDebts = computed(() =>
     closed.value.filter(

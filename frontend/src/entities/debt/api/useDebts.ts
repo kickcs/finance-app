@@ -12,10 +12,12 @@ export interface UseDebtsOptions {
    * экраны долга, где долг может быть уже закрыт.
    */
   status?: DebtStatus;
+  /** Дополнительное условие запроса — например, «после перехода страницы». */
+  enabled?: MaybeRefOrGetter<boolean>;
 }
 
 export function useDebts(userId: MaybeRefOrGetter<string | null>, options: UseDebtsOptions = {}) {
-  const { status } = options;
+  const { status, enabled = true } = options;
 
   const queryKey = computed(() => {
     const uid = toValue(userId);
@@ -29,7 +31,7 @@ export function useDebts(userId: MaybeRefOrGetter<string | null>, options: UseDe
       if (!uid) return [];
       return debtsApi.getAll(status);
     },
-    enabled: computed(() => !!toValue(userId)),
+    enabled: computed(() => !!toValue(userId) && toValue(enabled)),
   });
 
   const debts = computed(() => data.value ?? []);

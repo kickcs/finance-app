@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UIcon } from '@/shared/ui/icon';
 import { Skeleton } from '@/shared/ui/primitives/skeleton';
@@ -30,9 +30,17 @@ const emit = defineEmits<{
   'open-closed': [];
 }>();
 
+// useQueries заводит запрос на каждый долг и выключенным, а с закрытыми их десятки —
+// до первого открытия шторки не заводим вовсе, иначе они рождаются посреди морфа.
+const wasOpened = ref(props.modelValue);
+watch(
+  () => props.modelValue,
+  (open) => open && (wasOpened.value = true),
+);
+
 // Записи грузим только открытой шторкой: у человека бывает десяток долгов.
 const { transactions, isLoading } = useDebtsTransactions(
-  () => props.debts.map((d) => d.id),
+  () => (wasOpened.value ? props.debts.map((d) => d.id) : []),
   () => props.modelValue,
 );
 

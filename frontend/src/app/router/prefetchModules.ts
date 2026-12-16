@@ -14,6 +14,7 @@ export const PREFETCH_MODULE_PATHS = {
   'accounts/AccountDetailPage': 'src/pages/accounts/AccountDetailPage.vue',
   'debts/DebtsListPage': 'src/pages/debts/list/DebtsListPage.vue',
   'debts/DebtDetailPage': 'src/pages/debts/detail/DebtDetailPage.vue',
+  'debts/DebtPersonPage': 'src/pages/debts/person/DebtPersonPage.vue',
   'changelog/ChangelogPage': 'src/pages/changelog/ChangelogPage.vue',
   'settings/CurrencySettingsPage': 'src/pages/settings/currency/CurrencySettingsPage.vue',
   'settings/CategoriesPage': 'src/pages/settings/categories/CategoriesPage.vue',
