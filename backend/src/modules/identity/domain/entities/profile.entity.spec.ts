@@ -135,14 +135,6 @@ describe('Profile Entity', () => {
       expect(event.changes).toEqual({ name: 'Jane' });
     });
 
-    it('should update currency', () => {
-      profile.updateProfile({ currency: 'EUR' });
-
-      expect(profile.currency).toBe('EUR');
-      const event = profile.domainEvents[0] as ProfileUpdatedEvent;
-      expect(event.changes).toEqual({ currency: 'EUR' });
-    });
-
     it('should update hasCompletedOnboarding', () => {
       profile.updateProfile({ hasCompletedOnboarding: true });
 

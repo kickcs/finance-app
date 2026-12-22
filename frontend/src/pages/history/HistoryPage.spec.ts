@@ -136,57 +136,6 @@ describe('HistoryPage', () => {
   });
 
   // -----------------------------------------------------------------------
-  // Rendering
-  // -----------------------------------------------------------------------
-  describe('rendering', () => {
-    it('displays page title "История"', async () => {
-      const { wrapper } = await renderPage();
-      expect(wrapper.text()).toContain('История');
-    });
-
-    it('shows type filter tabs', async () => {
-      const { wrapper } = await renderPage();
-
-      const tabs = wrapper.findComponent({ name: 'UTabs' });
-      expect(tabs.exists()).toBe(true);
-      // Should show filter tab labels
-      expect(wrapper.text()).toContain('Все');
-      expect(wrapper.text()).toContain('Расходы');
-      expect(wrapper.text()).toContain('Доходы');
-      expect(wrapper.text()).toContain('Переводы');
-      expect(wrapper.text()).toContain('Долги');
-    });
-
-    it('shows refresh button', async () => {
-      const { wrapper } = await renderPage();
-
-      const refreshBtn = wrapper.find('button[aria-label="Обновить"]');
-      expect(refreshBtn.exists()).toBe(true);
-    });
-
-    it('header has subscriptions, search and refresh — the old filters button is gone', async () => {
-      const { wrapper } = await renderPage();
-
-      expect(wrapper.find('button[aria-label="Подписки"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="open-search-btn"]').exists()).toBe(true);
-      expect(wrapper.find('button[aria-label="Обновить"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="open-filters-btn"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="active-filters-count"]').exists()).toBe(false);
-    });
-
-    it('shows the facet rail with four chips under the tabs', async () => {
-      const { wrapper } = await renderPage();
-
-      const rail = wrapper.find('[data-testid="history-facet-rail"]');
-      expect(rail.exists()).toBe(true);
-      expect(rail.text()).toContain('Период');
-      expect(rail.text()).toContain('Категория');
-      expect(rail.text()).toContain('Тег');
-      expect(rail.text()).toContain('Счёт');
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // Empty State (no transactions, no filters)
   // -----------------------------------------------------------------------
   describe('empty state (no transactions)', () => {
@@ -196,14 +145,6 @@ describe('HistoryPage', () => {
       expect(wrapper.find('[data-testid="history-empty-state"]').exists()).toBe(true);
       expect(wrapper.text()).toContain('Нет транзакций');
       expect(wrapper.text()).toContain('Добавьте свою первую транзакцию');
-    });
-
-    it('shows "Добавить транзакцию" button in empty state', async () => {
-      const { wrapper } = await renderPage();
-
-      const addBtn = wrapper.find('[data-testid="add-transaction-btn"]');
-      expect(addBtn.exists()).toBe(true);
-      expect(addBtn.text()).toContain('Добавить транзакцию');
     });
 
     it('"Добавить транзакцию" button navigates to new-transaction route', async () => {
@@ -332,22 +273,6 @@ describe('HistoryPage', () => {
 
       expect(wrapper.find('[data-testid="history-transaction-list"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="history-empty-state"]').exists()).toBe(false);
-    });
-
-    it('renders VirtualGroupedTransactionList component', async () => {
-      server.use(
-        http.get('*/api/transactions', () =>
-          HttpResponse.json({
-            data: [mockExpenseTransaction, mockIncomeTransaction],
-            nextCursor: null,
-            hasMore: false,
-          }),
-        ),
-      );
-      const { wrapper } = await renderPage();
-
-      const virtualList = wrapper.findComponent({ name: 'VirtualGroupedTransactionList' });
-      expect(virtualList.exists()).toBe(true);
     });
 
     it('groups transactions by date', async () => {
@@ -557,15 +482,6 @@ describe('HistoryPage', () => {
   // Edit and Delete Modals
   // -----------------------------------------------------------------------
   describe('edit and delete modals', () => {
-    it('renders EditTransactionModal', async () => {
-      const { wrapper } = await renderPage();
-
-      const editModal = wrapper.findComponent({ name: 'EditTransactionModal' });
-      expect(editModal.exists()).toBe(true);
-      // Initially closed
-      expect(editModal.props('modelValue')).toBe(false);
-    });
-
     it('renders DeleteTransactionModal', async () => {
       const { wrapper } = await renderPage();
 

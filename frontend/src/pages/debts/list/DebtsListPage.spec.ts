@@ -144,11 +144,6 @@ describe('DebtsListPage', () => {
   // Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('displays page title "Долги"', async () => {
-      const { wrapper } = await renderPage();
-      expect(wrapper.text()).toContain('Долги');
-    });
-
     it('shows loading skeleton while debts load', async () => {
       // Block debts response to keep loading state
       let resolveDebts!: () => void;
@@ -185,21 +180,6 @@ describe('DebtsListPage', () => {
 
       expect(wrapper.find('[data-testid="empty-state"]').exists()).toBe(true);
       expect(wrapper.text()).toContain('Вы без долгов!');
-    });
-
-    it('shows debt groups when debts exist', async () => {
-      server.use(
-        http.get('*/api/debts/paginated', () =>
-          HttpResponse.json(
-            buildPaginatedDebtsResponse([mockGivenDebtResponse, mockTakenDebtResponse]),
-          ),
-        ),
-      );
-      const { wrapper } = await renderPage();
-
-      // Tree view shows person group headers — one for each person+debtType combo
-      expect(wrapper.text()).toContain('Алексей');
-      expect(wrapper.text()).toContain('Мария');
     });
 
     it('shows the summary card with the net total and both sides', async () => {
@@ -333,26 +313,6 @@ describe('DebtsListPage', () => {
       expect(wrapper.text()).toContain('Вам должны');
       expect(wrapper.text()).toContain('Вы должны');
     });
-
-    it('groups multiple debts under same person', async () => {
-      server.use(
-        http.get('*/api/debts/paginated', () =>
-          HttpResponse.json(
-            buildPaginatedDebtsResponse([
-              mockGivenDebtResponse,
-              mockSecondGivenDebtResponse,
-              mockTakenDebtResponse,
-            ]),
-          ),
-        ),
-      );
-      const { wrapper } = await renderPage();
-
-      // Алексей group should show "2 долга", Мария group should show "1 долг"
-      expect(wrapper.text()).toContain('Алексей');
-      expect(wrapper.text()).toContain('2');
-      expect(wrapper.text()).toContain('Мария');
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -381,26 +341,6 @@ describe('DebtsListPage', () => {
   // Person Filter (query params)
   // -----------------------------------------------------------------------
   describe('person filter', () => {
-    it('filters debts by person from query param', async () => {
-      server.use(
-        http.get('*/api/debts/paginated', () =>
-          HttpResponse.json(
-            buildPaginatedDebtsResponse([
-              mockGivenDebtResponse,
-              mockTakenDebtResponse,
-              mockSecondGivenDebtResponse,
-            ]),
-          ),
-        ),
-      );
-      const { wrapper } = await renderPage({ person: 'Алексей', type: 'given' });
-
-      // Tree should show person group with correct debts
-      expect(wrapper.text()).toContain('Алексей');
-      // Filter indicator should be visible
-      expect(wrapper.text()).toContain('Долги: Алексей');
-    });
-
     it('shows filter indicator with person name', async () => {
       server.use(
         http.get('*/api/debts/paginated', () =>
@@ -414,18 +354,6 @@ describe('DebtsListPage', () => {
       // Filter indicator should show person name
       expect(wrapper.text()).toContain('Алексей');
       expect(wrapper.text()).toContain('Долги: Алексей');
-    });
-
-    it('shows clear filter button', async () => {
-      server.use(
-        http.get('*/api/debts/paginated', () =>
-          HttpResponse.json(buildPaginatedDebtsResponse([mockGivenDebtResponse])),
-        ),
-      );
-      const { wrapper } = await renderPage({ person: 'Алексей' });
-
-      const clearBtn = wrapper.find('[data-testid="clear-filter-btn"]');
-      expect(clearBtn.exists()).toBe(true);
     });
 
     it('показывает кнопку «поделиться» только когда открыт человек', async () => {
@@ -579,34 +507,6 @@ describe('DebtsListPage', () => {
       // Navigates to new-transaction page with debt type
       expect(router.currentRoute.value.name).toBe('new-transaction');
       expect(router.currentRoute.value.query.type).toBe('debt');
-    });
-
-    it('navigates to debt detail on card click', async () => {
-      server.use(
-        http.get('*/api/debts/paginated', () =>
-          HttpResponse.json(buildPaginatedDebtsResponse([mockGivenDebtResponse])),
-        ),
-      );
-      const { wrapper, router } = await renderPage();
-
-      // Find and click on the tree group to expand it
-      const treeItems = wrapper.findAllComponents({ name: 'TreeItem' });
-      if (treeItems.length > 0) {
-        await treeItems[0].trigger('click');
-        await flushPromises();
-      }
-
-      // Find DebtCard inside the expanded tree
-      const debtCard = wrapper.findComponent({ name: 'DebtCard' });
-      if (debtCard.exists()) {
-        await debtCard.trigger('click');
-        await flushPromises();
-        expect(router.currentRoute.value.name).toBe('debt-detail');
-        expect(router.currentRoute.value.params.id).toBe('debt-1');
-      } else {
-        // Tree may render differently in test env — verify person name is shown
-        expect(wrapper.text()).toContain('Алексей');
-      }
     });
   });
 

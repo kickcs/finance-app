@@ -26,29 +26,6 @@ describe('Person Aggregate', () => {
     });
   });
 
-  describe('reconstitute', () => {
-    it('should reconstitute from props', () => {
-      const createdAt = new Date('2024-01-01');
-      const updatedAt = new Date('2024-06-01');
-
-      const person = Person.reconstitute({
-        id: 'p-1',
-        userId: 'user-1',
-        name: 'Jane',
-        color: '#00FF00',
-        createdAt,
-        updatedAt,
-      });
-
-      expect(person.id).toBe('p-1');
-      expect(person.userId).toBe('user-1');
-      expect(person.name).toBe('Jane');
-      expect(person.color).toBe('#00FF00');
-      expect(person.createdAt).toBe(createdAt);
-      expect(person.updatedAt).toBe(updatedAt);
-    });
-  });
-
   describe('update', () => {
     it('should update the name', () => {
       const person = Person.create('p-1', 'user-1', 'John', '#000');

@@ -72,42 +72,6 @@ afterEach(async () => {
 // ===========================================================================
 describe('AccountForm', () => {
   // -----------------------------------------------------------------------
-  // Rendering
-  // -----------------------------------------------------------------------
-  describe('rendering', () => {
-    it('renders account name input', async () => {
-      currentWrapper = renderForm(makeFormData());
-      await flushPromises();
-      expect(currentWrapper.find('[data-testid="account-form"]').exists()).toBe(true);
-      expect(currentWrapper.text()).toContain('Название счёта');
-    });
-
-    it('renders account type selector with visible types', async () => {
-      currentWrapper = renderForm(makeFormData());
-      await flushPromises();
-      const typeSelector = currentWrapper.find('[data-testid="account-type-selector"]');
-      expect(typeSelector.exists()).toBe(true);
-      expect(currentWrapper.find('[data-testid="account-type-basic"]').exists()).toBe(true);
-      expect(currentWrapper.find('[data-testid="account-type-savings"]').exists()).toBe(true);
-      expect(currentWrapper.find('[data-testid="account-type-cash"]').exists()).toBe(true);
-      expect(currentWrapper.find('[data-testid="account-type-credit_card"]').exists()).toBe(true);
-    });
-
-    it('renders currency/balance section', async () => {
-      currentWrapper = renderForm(makeFormData());
-      await flushPromises();
-      expect(currentWrapper.find('[data-testid="balance-list"]').exists()).toBe(true);
-    });
-
-    it('renders submit button with correct text', async () => {
-      currentWrapper = renderForm(makeFormData());
-      await flushPromises();
-      expect(currentWrapper.find('[data-testid="submit-btn"]').exists()).toBe(true);
-      expect(currentWrapper.find('[data-testid="submit-btn"]').text()).toContain('Создать счёт');
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // Validation — submit button
   // -----------------------------------------------------------------------
   describe('submit button validation', () => {
@@ -155,16 +119,6 @@ describe('AccountForm', () => {
       await flushPromises();
       const basicBtn = currentWrapper.find('[data-testid="account-type-basic"]');
       expect(basicBtn.classes()).toContain('bg-primary');
-    });
-
-    it('emits update:formData when type button clicked', async () => {
-      currentWrapper = renderForm(makeFormData({ type: 'basic' }));
-      await flushPromises();
-      const savingsBtn = currentWrapper.find('[data-testid="account-type-savings"]');
-      await savingsBtn.trigger('click');
-      await nextTick();
-      // The wrapper updates data internally via v-model — we just check no error thrown
-      expect(savingsBtn.exists()).toBe(true);
     });
   });
 

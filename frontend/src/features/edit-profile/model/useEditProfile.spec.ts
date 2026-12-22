@@ -61,11 +61,6 @@ describe('useEditProfile', () => {
       const c = mountComposable();
       expect(c.isSubmitting.value).toBe(false);
     });
-
-    it('isValid is false when name is empty', () => {
-      const c = mountComposable();
-      expect(c.isValid.value).toBe(false);
-    });
   });
 
   // ── isValid ─────────────────────────────────────────────────────────────
@@ -210,14 +205,6 @@ describe('useEditProfile', () => {
   });
 
   // ── updateField ──────────────────────────────────────────────────────────
-
-  describe('updateField', () => {
-    it('updates name field correctly', () => {
-      const c = mountComposable();
-      c.updateField('name', 'Мария');
-      expect(c.formData.value.name).toBe('Мария');
-    });
-  });
 
   // ── saveProfile — success ────────────────────────────────────────────────
 

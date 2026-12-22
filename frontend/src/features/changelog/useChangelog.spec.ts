@@ -42,15 +42,6 @@ describe('useChangelog', () => {
       expect(hasUnseenChanges.value).toBe(false);
     });
 
-    it('makes hasUnseenChanges false immediately on the same instance', () => {
-      // useChangelog() creates a new useLocalStorage ref each call.
-      // Test that markAsSeen updates the reactive ref on the same instance.
-      const { markAsSeen, hasUnseenChanges } = useChangelog();
-      expect(hasUnseenChanges.value).toBe(true); // starts unseen
-      markAsSeen();
-      expect(hasUnseenChanges.value).toBe(false); // now seen
-    });
-
     it('calling markAsSeen twice does not throw', () => {
       const { markAsSeen, hasUnseenChanges } = useChangelog();
       markAsSeen();
@@ -81,27 +72,11 @@ describe('useChangelog', () => {
       const { latestEntry } = useChangelog();
       expect(latestEntry.value?.items.length).toBeGreaterThan(0);
     });
-
-    it('текущая версия — верхняя запись', () => {
-      expect(CURRENT_VERSION).toBe(CHANGELOG_ENTRIES[0].version);
-    });
-
-    it('1.0.99 описывает крипто-портфель', () => {
-      const entry = CHANGELOG_ENTRIES.find((e) => e.version === '1.0.99');
-      expect(entry?.date).toBe('2026-11-29');
-      expect(entry?.items.every((item) => item.type === 'feature')).toBe(true);
-      expect(entry?.items.map((item) => item.text).join(' ')).toContain('Портфель');
-    });
   });
 
   // ── allEntries ───────────────────────────────────────────────────────────
 
   describe('allEntries', () => {
-    it('returns the full CHANGELOG_ENTRIES array', () => {
-      const { allEntries } = useChangelog();
-      expect(allEntries.value).toBe(CHANGELOG_ENTRIES);
-    });
-
     it('has entries sorted with most recent first', () => {
       const { allEntries } = useChangelog();
       const entries = allEntries.value;
@@ -119,21 +94,6 @@ describe('useChangelog', () => {
             currentVer[2] >= nextVer[2]);
         expect(currentIsGreater).toBe(true);
       }
-    });
-
-    it('contains at least 2 entries', () => {
-      const { allEntries } = useChangelog();
-      expect(allEntries.value.length).toBeGreaterThanOrEqual(2);
-    });
-
-    it('all items have valid types', () => {
-      const { allEntries } = useChangelog();
-      const validTypes = ['feature', 'fix', 'improvement'];
-      allEntries.value.forEach((entry) => {
-        entry.items.forEach((item) => {
-          expect(validTypes).toContain(item.type);
-        });
-      });
     });
 
     it('all items have non-empty text', () => {

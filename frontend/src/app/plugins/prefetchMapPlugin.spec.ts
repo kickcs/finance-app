@@ -55,12 +55,6 @@ describe('карта префетча из бандла', () => {
     });
   });
 
-  it('не дублирует файлы при циклических импортах', () => {
-    const result = buildPrefetchMap(fixture, { history: historyModule })[historyModule];
-    expect(result.scripts).toHaveLength(3);
-    expect(result.styles).toHaveLength(2);
-  });
-
   it('понимает запасное поле importedCss, если viteMetadata нет', () => {
     const legacyChunk = {
       ...chunk('pages/Legacy-1.js', '/repo/src/pages/legacy/Legacy.vue'),

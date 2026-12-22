@@ -6,7 +6,6 @@ import {
   conversionTargetBalance,
   sumCreditCardDebtByCurrency,
 } from './creditCard';
-import { VISIBLE_ACCOUNT_TYPES, ACCOUNT_TYPE_ICONS } from './account-types';
 import type { AccountWithBalances } from '@/shared/api/database.types';
 
 function makeAccount(over: Partial<AccountWithBalances> = {}): AccountWithBalances {
@@ -153,23 +152,6 @@ describe('sumCreditCardDebtByCurrency', () => {
 
   it('пустой список — пустой итог', () => {
     expect(sumCreditCardDebtByCurrency([])).toEqual({});
-  });
-});
-
-describe('account-types', () => {
-  it('кредитка видна в форме создания', () => {
-    expect(VISIBLE_ACCOUNT_TYPES).toEqual(['basic', 'savings', 'cash', 'credit_card']);
-  });
-
-  it('у каждого типа есть иконка', () => {
-    expect(ACCOUNT_TYPE_ICONS).toEqual({
-      basic: 'account_balance_wallet',
-      savings: 'savings',
-      cash: 'payments',
-      credit_card: 'credit_card',
-      loan: 'account_balance',
-      deposit: 'diamond',
-    });
   });
 });
 

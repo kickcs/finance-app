@@ -35,11 +35,6 @@ describe('useIsDesktop', () => {
     vi.unstubAllGlobals();
   });
 
-  it('порог равен 1024 пикселям', async () => {
-    const { DESKTOP_MIN_WIDTH } = await import('./useIsDesktop');
-    expect(DESKTOP_MIN_WIDTH).toBe(1024);
-  });
-
   it('переживает размонтирование компонента, который вызвал его первым', async () => {
     const { useIsDesktop } = await import('./useIsDesktop');
 

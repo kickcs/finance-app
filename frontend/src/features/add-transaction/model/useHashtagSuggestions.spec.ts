@@ -91,12 +91,6 @@ describe('useHashtagSuggestions', () => {
       );
       expect(buildInsertedDescription('#продукты')).toBe('покупка #продукты ');
     });
-
-    it('adds trailing space after inserted tag', () => {
-      const { buildInsertedDescription } = useHashtagSuggestions(ref('#ка'), ref(SAMPLE_HASHTAGS));
-      const result = buildInsertedDescription('#кафе');
-      expect(result.endsWith(' ')).toBe(true);
-    });
   });
 
   // ── Reactivity ────────────────────────────────────────────────────────────

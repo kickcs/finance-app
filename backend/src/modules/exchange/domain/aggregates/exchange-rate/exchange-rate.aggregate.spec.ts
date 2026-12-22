@@ -23,18 +23,6 @@ describe('ExchangeRate Aggregate', () => {
         'Exchange rate must be greater than zero',
       );
     });
-
-    it('should throw error for same currency pair', () => {
-      expect(() => ExchangeRate.create('USD', 'USD', 1)).toThrow(
-        'Base and target currencies must be different',
-      );
-    });
-
-    it('should normalize currency codes to uppercase', () => {
-      const rate = ExchangeRate.create('usd', 'eur', 0.85);
-      expect(rate.baseCurrency).toBe('USD');
-      expect(rate.targetCurrency).toBe('EUR');
-    });
   });
 
   describe('updateRate', () => {

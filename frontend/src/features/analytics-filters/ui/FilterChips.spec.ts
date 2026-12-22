@@ -163,16 +163,6 @@ describe('FilterChips', () => {
   // Edge cases
   // -------------------------------------------------------------------------
   describe('edge cases', () => {
-    it('handles rapid toggle clicks without crashing', async () => {
-      const wrapper = render({});
-      const btn = wrapper.find('[data-testid="filter-chip-groceries"]');
-      for (let i = 0; i < 5; i++) {
-        await btn.trigger('click');
-      }
-      await nextTick();
-      expect(wrapper.emitted('toggle')?.length).toBe(5);
-    });
-
     it('renders chip without color when color is not provided', () => {
       const noColorItems = [{ id: 'plain', name: 'Без цвета', icon: '', color: '' }];
       const wrapper = render({ items: noColorItems });

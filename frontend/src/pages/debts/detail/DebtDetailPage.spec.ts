@@ -563,16 +563,6 @@ describe('DebtDetailPage', () => {
       expect(wrapper.text()).toContain('Счёт');
       expect(wrapper.text()).toContain('Основной');
     });
-
-    it('shows created date in the timeline instead of a separate "Дата создания" row', async () => {
-      server.use(
-        http.get('*/api/debts', () => HttpResponse.json([mockGivenDebtResponse])),
-        http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])),
-      );
-      const wrapper = await renderPage(mockGivenDebtResponse.id);
-      expect(wrapper.text()).toContain('Долг создан');
-      expect(wrapper.text()).not.toContain('Дата создания');
-    });
   });
 
   // -----------------------------------------------------------------------

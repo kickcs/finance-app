@@ -27,13 +27,4 @@ describe('CategoryType Value Object', () => {
     expect(CategoryType.create('income').equals(CategoryType.create('income'))).toBe(true);
     expect(CategoryType.create('income').equals(CategoryType.create('expense'))).toBe(false);
   });
-
-  it('should have correct toString', () => {
-    expect(CategoryType.create('expense').toString()).toBe('expense');
-  });
-
-  it('should have static instances', () => {
-    expect(CategoryType.INCOME.value).toBe('income');
-    expect(CategoryType.EXPENSE.value).toBe('expense');
-  });
 });

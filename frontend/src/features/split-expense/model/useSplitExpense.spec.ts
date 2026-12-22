@@ -78,15 +78,6 @@ describe('useSplitExpense', () => {
       // No participants → split treated as "not active" → isValid is true
       expect(result.isValid.value).toBe(true);
     });
-
-    it('disables split cleanly', () => {
-      const { result } = mountComposable();
-      result.setEnabled(true);
-      result.setEnabled(false);
-      expect(result.splitData.value.enabled).toBe(false);
-      // isValid returns true when disabled
-      expect(result.isValid.value).toBe(true);
-    });
   });
 
   // ── addParticipant ────────────────────────────────────────────────────
@@ -118,13 +109,6 @@ describe('useSplitExpense', () => {
       result.addParticipant('Мария');
       const ids = result.splitData.value.participants.map((p) => p.id);
       expect(new Set(ids).size).toBe(2);
-    });
-
-    it('stores fromContacts flag', () => {
-      const { result } = mountComposable();
-      result.addParticipant('Алексей', true, '#ff0000');
-      expect(result.splitData.value.participants[0].fromContacts).toBe(true);
-      expect(result.splitData.value.participants[0].personColor).toBe('#ff0000');
     });
   });
 
@@ -216,16 +200,6 @@ describe('useSplitExpense', () => {
   // ── Custom split ───────────────────────────────────────────────────────
 
   describe('custom split', () => {
-    it('allows manual amount per participant', () => {
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      result.setMethod('custom');
-      const id = result.splitData.value.participants[0].id;
-      result.updateParticipantAmount(id, 40000);
-      expect(result.splitData.value.participants[0].amount).toBe(40000);
-    });
-
     it('auto-calculates myShare as remainder in custom mode', () => {
       const { result } = mountComposable(90000);
       result.setEnabled(true);

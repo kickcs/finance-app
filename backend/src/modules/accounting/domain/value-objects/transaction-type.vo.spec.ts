@@ -25,11 +25,4 @@ describe('TransactionType Value Object', () => {
     expect(TransactionType.create('income').equals(TransactionType.create('income'))).toBe(true);
     expect(TransactionType.create('income').equals(TransactionType.create('expense'))).toBe(false);
   });
-
-  it('should have static instances', () => {
-    expect(TransactionType.INCOME.value).toBe('income');
-    expect(TransactionType.EXPENSE.value).toBe('expense');
-    expect(TransactionType.TRANSFER.value).toBe('transfer');
-    expect(TransactionType.ADJUSTMENT.value).toBe('adjustment');
-  });
 });

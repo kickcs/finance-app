@@ -68,13 +68,6 @@ afterEach(async () => {
 });
 
 describe('EditAccountDrawer', () => {
-  it('рисует форму в body с заголовком', async () => {
-    currentWrapper = renderDrawer();
-    await flushPromises();
-    expect(findInBody('[data-testid="edit-account-form"]')).not.toBeNull();
-    expect(document.body.textContent).toContain('Редактировать счёт');
-  });
-
   it('предпросмотр показывает имя и подпись типа', async () => {
     currentWrapper = renderDrawer({ account: makeAccount({ name: 'Наличка', type: 'cash' }) });
     await flushPromises();

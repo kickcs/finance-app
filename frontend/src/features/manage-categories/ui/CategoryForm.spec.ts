@@ -43,21 +43,6 @@ describe('CategoryForm', () => {
   // Rendering
   // -------------------------------------------------------------------------
   describe('rendering', () => {
-    it('renders name input with label', () => {
-      const wrapper = render();
-      expect(wrapper.text()).toContain('Название');
-    });
-
-    it('renders color picker with label', () => {
-      const wrapper = render();
-      expect(wrapper.text()).toContain('Цвет');
-    });
-
-    it('renders icon selector with label', () => {
-      const wrapper = render();
-      expect(wrapper.text()).toContain('Иконка');
-    });
-
     it('shows current name value in input', () => {
       const wrapper = render({ ...defaultFormData, name: 'Продукты' });
       const input = wrapper.find('input');

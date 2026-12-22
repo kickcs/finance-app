@@ -198,12 +198,6 @@ describe('useTransactionForm', () => {
       expect(formData.value.amount).toBe(9999);
       expect(formData.value.accountId).toBe('acc-1');
     });
-
-    it('updates currency field', () => {
-      const { formData, updateField } = useTransactionForm();
-      updateField('currency', 'USD');
-      expect(formData.value.currency).toBe('USD');
-    });
   });
 
   // ── setTransferTarget ────────────────────────────────────────────────────

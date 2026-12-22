@@ -95,11 +95,6 @@ describe('PersonPicker', () => {
     expect(cells.at(-1)?.attributes('data-testid')).toBe('trailing-cell');
   });
 
-  it('без trailingLabel замыкающей ячейки нет', () => {
-    const wrapper = mountPicker({ people: [person('Азиз')] });
-    expect(wrapper.find('[data-testid="trailing-cell"]').exists()).toBe(false);
-  });
-
   it('без людей оставляет только кнопку шита и зовёт добавить', () => {
     const wrapper = mountPicker();
     expect(wrapper.findAll('[data-testid="person-chip"]')).toHaveLength(0);

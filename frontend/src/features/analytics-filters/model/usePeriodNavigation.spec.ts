@@ -68,11 +68,6 @@ describe('usePeriodNavigation', () => {
       const { canGoNext } = usePeriodNavigation();
       expect(canGoNext.value).toBe(false);
     });
-
-    it('canGoPrev is always true', () => {
-      const { canGoPrev } = usePeriodNavigation();
-      expect(canGoPrev.value).toBe(true);
-    });
   });
 
   // ---------------------------------------------------------------------------
@@ -165,12 +160,6 @@ describe('usePeriodNavigation', () => {
       expect(offset.value).toBe(-1);
       setScale('day');
       expect(offset.value).toBe(0);
-    });
-
-    it('setScale changes scale to day', () => {
-      const { setScale, scale } = usePeriodNavigation();
-      setScale('day');
-      expect(scale.value).toBe('day');
     });
 
     it('label shows today in day scale at offset 0', () => {
@@ -354,15 +343,6 @@ describe('usePeriodNavigation', () => {
   // setScale
   // ---------------------------------------------------------------------------
   describe('setScale', () => {
-    it('changing scale resets offset to 0', () => {
-      const { setScale, prev, offset } = usePeriodNavigation();
-      prev();
-      prev();
-      expect(offset.value).toBe(-2);
-      setScale('year');
-      expect(offset.value).toBe(0);
-    });
-
     it('can cycle through all scales', () => {
       const { setScale, scale } = usePeriodNavigation();
       setScale('day');

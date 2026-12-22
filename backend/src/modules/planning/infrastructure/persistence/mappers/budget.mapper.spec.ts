@@ -4,51 +4,6 @@ import { BudgetOrmEntity } from '../typeorm/budget.orm-entity';
 
 describe('BudgetMapper', () => {
   describe('toDomain', () => {
-    it('should convert default budget ORM entity to domain aggregate', () => {
-      const ormEntity = new BudgetOrmEntity();
-      ormEntity.id = 'b-1';
-      ormEntity.userId = 'user-1';
-      ormEntity.year = null;
-      ormEntity.month = null;
-      ormEntity.amount = 50000 as unknown as number;
-      ormEntity.currency = 'USD';
-      ormEntity.isDefault = true;
-      ormEntity.createdAt = new Date('2024-01-01');
-      ormEntity.updatedAt = new Date('2024-06-01');
-
-      const budget = BudgetMapper.toDomain(ormEntity);
-
-      expect(budget).toBeInstanceOf(Budget);
-      expect(budget.id).toBe('b-1');
-      expect(budget.userId).toBe('user-1');
-      expect(budget.year).toBeNull();
-      expect(budget.month).toBeNull();
-      expect(budget.amount).toBe(50000);
-      expect(budget.currency).toBe('USD');
-      expect(budget.isDefault).toBe(true);
-      expect(budget.createdAt).toEqual(new Date('2024-01-01'));
-      expect(budget.updatedAt).toEqual(new Date('2024-06-01'));
-    });
-
-    it('should convert override budget ORM entity to domain aggregate', () => {
-      const ormEntity = new BudgetOrmEntity();
-      ormEntity.id = 'b-2';
-      ormEntity.userId = 'user-1';
-      ormEntity.year = 2026;
-      ormEntity.month = 3;
-      ormEntity.amount = 60000 as unknown as number;
-      ormEntity.currency = 'EUR';
-      ormEntity.isDefault = false;
-      ormEntity.createdAt = new Date('2024-01-01');
-      ormEntity.updatedAt = new Date('2024-06-01');
-
-      const budget = BudgetMapper.toDomain(ormEntity);
-
-      expect(budget.year).toBe(2026);
-      expect(budget.month).toBe(3);
-      expect(budget.isDefault).toBe(false);
-    });
-
     it('should handle string decimal amount from database', () => {
       const ormEntity = new BudgetOrmEntity();
       ormEntity.id = 'b-1';

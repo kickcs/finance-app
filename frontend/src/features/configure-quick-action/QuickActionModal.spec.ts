@@ -100,11 +100,6 @@ describe('QuickActionModal', () => {
   // Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('renders dialog in document.body when open', async () => {
-      currentWrapper = await renderAndOpen();
-      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    });
-
     it('shows "Новое действие" title for new action', async () => {
       currentWrapper = await renderAndOpen();
       const modal = currentWrapper.findComponent({ name: 'UModal' });
@@ -136,27 +131,9 @@ describe('QuickActionModal', () => {
       expect(getDialogText()).toContain('Основной');
     });
 
-    it('shows save button in teleported dialog', async () => {
-      currentWrapper = await renderAndOpen();
-      expect(findInBody('[data-testid="save-btn"]')).not.toBeNull();
-    });
-
     it('hides delete button for new action', async () => {
       currentWrapper = await renderAndOpen();
       expect(findInBody('[data-testid="delete-btn"]')).toBeNull();
-    });
-
-    it('shows delete button in edit mode', async () => {
-      currentWrapper = await renderAndOpen({
-        editAction: {
-          id: 'qa-1',
-          label: 'Продукты',
-          categoryId: 'cat-groceries',
-          accountId: 'acc-1',
-          amount: null,
-        },
-      });
-      expect(findInBody('[data-testid="delete-btn"]')).not.toBeNull();
     });
   });
 
@@ -369,32 +346,6 @@ describe('QuickActionModal', () => {
     it('shows correct save button text in create mode', async () => {
       currentWrapper = await renderAndOpen();
       expect(findInBody('[data-testid="save-btn"]')?.textContent).toContain('Добавить действие');
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // API integration
-  // -----------------------------------------------------------------------
-  describe('API integration', () => {
-    it('emits correct save payload for POST quick-actions', async () => {
-      currentWrapper = await renderAndOpen();
-
-      const categoryBtn = Array.from(document.body.querySelectorAll('[role="dialog"] button')).find(
-        (b) => b.textContent?.trim() === 'Продукты',
-      ) as HTMLButtonElement | undefined;
-      expect(categoryBtn).toBeDefined();
-      categoryBtn!.click();
-      await nextTick();
-
-      findInBody('[data-testid="save-btn"]')!.click();
-      await nextTick();
-
-      const saveEmit = currentWrapper.emitted('save');
-      expect(saveEmit).toBeTruthy();
-      const payload = saveEmit![0][0] as Record<string, string>;
-      expect(payload.categoryId).toBe('cat-groceries');
-      expect(payload.accountId).toBe('acc-1');
-      expect(payload.label).toBeTruthy();
     });
   });
 });

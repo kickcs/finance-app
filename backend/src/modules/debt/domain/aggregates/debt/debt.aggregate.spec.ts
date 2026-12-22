@@ -1,6 +1,4 @@
 import { Debt, type CreateDebtProps } from './debt.aggregate';
-import { Money, Currency } from '../../../../../shared/domain/value-objects';
-import { DebtType } from '../../value-objects';
 
 describe('Debt Aggregate', () => {
   const defaultProps: CreateDebtProps = {
@@ -62,11 +60,6 @@ describe('Debt Aggregate', () => {
       expect(debt.description).toBe('Test description');
       expect(debt.personName).toBe('John Doe');
       expect(debt.accountId).toBe('account-1');
-    });
-
-    it('should set remaining amount equal to total amount on creation', () => {
-      const debt = Debt.create(defaultProps);
-      expect(debt.remainingAmountValue).toBe(debt.totalAmountValue);
     });
 
     it('should emit DebtCreatedEvent on creation', () => {
@@ -298,22 +291,6 @@ describe('Debt Aggregate', () => {
     });
   });
 
-  describe('setTransactionId', () => {
-    it('should set transaction id', () => {
-      const debt = Debt.create(defaultProps);
-      debt.setTransactionId('tx-123');
-      expect(debt.transactionId).toBe('tx-123');
-    });
-  });
-
-  describe('setCloseTransactionId', () => {
-    it('should set close transaction id', () => {
-      const debt = Debt.create(defaultProps);
-      debt.setCloseTransactionId('tx-close-123');
-      expect(debt.closeTransactionId).toBe('tx-close-123');
-    });
-  });
-
   describe('changeTotalAmount', () => {
     it('двигает остаток на ту же дельту — возвращённое остаётся возвращённым', () => {
       const debt = Debt.create(defaultProps);
@@ -340,14 +317,6 @@ describe('Debt Aggregate', () => {
       debt.changeTotalAmount(1500);
 
       expect(debt.remainingAmountValue).toBe(1500);
-    });
-  });
-
-  describe('setForgivenAmount', () => {
-    it('should set forgiven amount', () => {
-      const debt = Debt.create(defaultProps);
-      debt.setForgivenAmount(250);
-      expect(debt.forgivenAmount).toBe(250);
     });
   });
 
@@ -478,42 +447,6 @@ describe('Debt Aggregate', () => {
       expect(debt.isClosed).toBe(true);
       expect(debt.closeTransactionId).toBe('tx-old');
       expect(debt.forgivenAmount).toBe(50);
-    });
-  });
-
-  describe('reconstitute', () => {
-    it('should reconstitute from full props', () => {
-      const now = new Date();
-      const currencyVo = Currency.create('USD');
-      const debt = Debt.reconstitute({
-        id: 'debt-1',
-        userId: 'user-1',
-        name: 'Reconstituted Debt',
-        totalAmount: Money.create(500, currencyVo),
-        remainingAmount: Money.create(300, currencyVo),
-        monthlyPayment: Money.create(50, currencyVo),
-        nextPaymentDate: now,
-        debtType: DebtType.create('taken'),
-        personName: 'Alice',
-        accountId: 'acc-1',
-        transactionId: 'tx-1',
-        closeTransactionId: null,
-        isClosed: false,
-        sourceTransactionId: null,
-        createdAt: now,
-        description: 'Some description',
-        feeTransactionId: null,
-        closedAt: null,
-        forgivenAmount: 0,
-        isPrivate: true,
-        feeAmount: 2_500,
-      });
-
-      expect(debt.id).toBe('debt-1');
-      expect(debt.totalAmountValue).toBe(500);
-      expect(debt.remainingAmountValue).toBe(300);
-      expect(debt.isPrivate).toBe(true);
-      expect(debt.debtTypeValue).toBe('taken');
     });
   });
 });

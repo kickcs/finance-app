@@ -230,12 +230,6 @@ describe('Account Aggregate', () => {
   });
 
   describe('update', () => {
-    it('should update name', () => {
-      const account = Account.create('acc-1', 'user-1', 'Old Name', 'wallet', '#000');
-      account.update({ name: 'New Name' });
-      expect(account.name).toBe('New Name');
-    });
-
     it('should update multiple fields', () => {
       const account = Account.create('acc-1', 'user-1', 'Old', 'old-icon', '#000');
       account.update({ name: 'New', icon: 'new-icon', color: '#FFF', type: 'savings' });

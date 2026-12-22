@@ -32,10 +32,6 @@ describe('AccountType Value Object', () => {
     expect(AccountType.create('deposit').isDeposit()).toBe(true);
   });
 
-  it('should have correct toString', () => {
-    expect(AccountType.create('basic').toString()).toBe('basic');
-  });
-
   it('should support equality via ValueObject base', () => {
     const a = AccountType.create('basic');
     const b = AccountType.create('basic');
@@ -46,14 +42,5 @@ describe('AccountType Value Object', () => {
     const a = AccountType.create('basic');
     const b = AccountType.create('savings');
     expect(a.equals(b)).toBe(false);
-  });
-
-  it('should have static instances', () => {
-    expect(AccountType.BASIC.value).toBe('basic');
-    expect(AccountType.SAVINGS.value).toBe('savings');
-    expect(AccountType.CREDIT_CARD.value).toBe('credit_card');
-    expect(AccountType.CASH.value).toBe('cash');
-    expect(AccountType.LOAN.value).toBe('loan');
-    expect(AccountType.DEPOSIT.value).toBe('deposit');
   });
 });

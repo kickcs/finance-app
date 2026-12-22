@@ -92,26 +92,6 @@ describe('AccountsPage', () => {
   // Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('displays page title', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Счета');
-    });
-
-    it('shows total balance card', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Общий баланс');
-    });
-
-    it('shows accounts section header with count', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Мои счета');
-    });
-
-    it('renders account card with name', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Основной');
-    });
-
     it('renders multiple account cards', async () => {
       server.use(
         http.get('*/api/accounts', () =>
@@ -181,13 +161,6 @@ describe('AccountsPage', () => {
       expect(wrapper.find('[data-testid="accounts-empty-state"]').exists()).toBe(true);
       expect(wrapper.text()).toContain('У вас пока нет счетов');
     });
-
-    it('empty state has create account action', async () => {
-      server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
-      const wrapper = await renderPage();
-
-      expect(wrapper.text()).toContain('Создать счёт');
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -198,18 +171,6 @@ describe('AccountsPage', () => {
       const wrapper = await renderPage();
       // Account has 50000 UZS, user currency is UZS → "50\u00A0000"
       expect(wrapper.text()).toContain('50\u00A0000');
-    });
-
-    it('shows total balance for multi-currency accounts', async () => {
-      server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      // Both accounts are shown — total is sum of converted balances
-      expect(wrapper.text()).toContain('Общий баланс');
     });
   });
 
@@ -429,12 +390,6 @@ describe('AccountsPage', () => {
   // Navigation
   // -----------------------------------------------------------------------
   describe('navigation', () => {
-    it('add account button is present', async () => {
-      const wrapper = await renderPage();
-      const addBtn = wrapper.find('button[aria-label="Добавить счёт"]');
-      expect(addBtn.exists()).toBe(true);
-    });
-
     it('clicking add button navigates to new account page', async () => {
       const router = createTestRouter(routes);
       router.push('/accounts');

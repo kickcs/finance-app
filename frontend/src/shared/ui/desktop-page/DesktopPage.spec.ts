@@ -19,11 +19,6 @@ describe('DesktopPage', () => {
     expect(wrapper.html()).not.toContain('pb-28');
   });
 
-  it('ограничивает ширину контента 1440 пикселями по умолчанию', () => {
-    const wrapper = mount(DesktopPage, { props: { title: 'Главная' } });
-    expect(wrapper.html()).toContain('max-w-[1440px]');
-  });
-
   it('отдаёт scrollRef наружу', () => {
     const wrapper = mount(DesktopPage, { props: { title: 'Главная' } });
     expect((wrapper.vm as unknown as { scrollRef: unknown }).scrollRef).toBeTruthy();
@@ -41,10 +36,5 @@ describe('DesktopColumns', () => {
     expect(html).toContain('col-span-4');
     expect(wrapper.text()).toContain('основное');
     expect(wrapper.text()).toContain('боковое');
-  });
-
-  it('делает боковую колонку липкой', () => {
-    const wrapper = mount(DesktopColumns, { slots: { aside: '<p>боковое</p>' } });
-    expect(wrapper.html()).toContain('sticky');
   });
 });

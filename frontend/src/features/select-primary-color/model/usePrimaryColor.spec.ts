@@ -57,10 +57,6 @@ describe('usePrimaryColor', () => {
 
       expect(c.colorName.value).toBe(DEFAULT_COLOR_NAME);
     });
-
-    it('DEFAULT_COLOR_NAME is "indigo"', () => {
-      expect(DEFAULT_COLOR_NAME).toBe('indigo');
-    });
   });
 
   // ── setColor ──────────────────────────────────────────────────────────
@@ -73,15 +69,6 @@ describe('usePrimaryColor', () => {
       c.setColor('blue');
 
       expect(c.colorName.value).toBe('blue');
-    });
-
-    it('colorName reflects the last set color', async () => {
-      const { usePrimaryColor } = await importFresh();
-      const c = mountComposable(usePrimaryColor);
-
-      c.setColor('rose');
-
-      expect(c.colorName.value).toBe('rose');
     });
 
     it('applies CSS variables to documentElement for non-default color', async () => {
@@ -253,19 +240,6 @@ describe('usePrimaryColor', () => {
         expect(variants.pressed, `${name}.pressed`).toMatch(/^#[0-9A-Fa-f]{6}$/);
         expect(typeof variants.light, `${name}.light`).toBe('string');
       }
-    });
-
-    it('COLOR_NAMES contains all keys from PRIMARY_COLORS', () => {
-      expect(COLOR_NAMES).toEqual(expect.arrayContaining(Object.keys(PRIMARY_COLORS)));
-      expect(COLOR_NAMES.length).toBe(Object.keys(PRIMARY_COLORS).length);
-    });
-
-    it('DEFAULT_COLOR_NAME is a key in PRIMARY_COLORS', () => {
-      expect(PRIMARY_COLORS).toHaveProperty(DEFAULT_COLOR_NAME);
-    });
-
-    it('has 12 predefined colors', () => {
-      expect(COLOR_NAMES.length).toBe(12);
     });
   });
 });

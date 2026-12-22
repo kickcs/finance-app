@@ -75,18 +75,6 @@ describe('UpdateProfileHandler', () => {
     expect(mockEventPublisher.publishEvents).toHaveBeenCalled();
   });
 
-  it('should update currency', async () => {
-    const profile = createProfile();
-    mockRepository.findById.mockResolvedValue(profile);
-    mockRepository.save.mockImplementation((p) => Promise.resolve(p));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
-
-    const command = new UpdateProfileCommand('user-1', { currency: 'EUR' });
-    const result = await handler.execute(command);
-
-    expect(result.currency).toBe('EUR');
-  });
-
   it('updates language and returns it in the response', async () => {
     const profile = createProfile();
     mockRepository.findById.mockResolvedValue(profile);

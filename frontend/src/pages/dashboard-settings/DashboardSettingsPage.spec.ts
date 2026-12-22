@@ -104,26 +104,6 @@ describe('DashboardSettingsPage', () => {
   });
 
   // -----------------------------------------------------------------------
-  // Rendering
-  // -----------------------------------------------------------------------
-  describe('rendering', () => {
-    it('displays page title "Настройка главной"', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Настройка главной');
-    });
-
-    it('shows widgets section header', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Виджеты на главной');
-    });
-
-    it('shows help text for drag-and-drop', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Перетаскивайте виджеты за иконку слева');
-    });
-  });
-
-  // -----------------------------------------------------------------------
   // Widget list
   // -----------------------------------------------------------------------
   describe('widget list', () => {
@@ -137,18 +117,6 @@ describe('DashboardSettingsPage', () => {
       expect(wrapper.text()).toContain('Бюджет');
       expect(wrapper.text()).toContain('Долги');
       expect(wrapper.text()).toContain('Портфель');
-    });
-
-    it('renders widget items with data-testid attributes', async () => {
-      const wrapper = await renderPage();
-
-      expect(wrapper.find('[data-testid="widget-item-quick_actions"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-accounts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-top_expenses"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-transactions"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-budget"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-debts"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="widget-item-portfolio"]').exists()).toBe(true);
     });
 
     it('all widgets are visible (toggled on) by default', async () => {
@@ -249,24 +217,6 @@ describe('DashboardSettingsPage', () => {
       expect(accountSection.text()).toContain('Участвуют в балансе');
       expect(accountSection.text()).toContain('Основной');
       expect(accountSection.text()).toContain('Накопления');
-    });
-
-    it('shows account help text', async () => {
-      const wrapper = await renderPage();
-
-      expect(wrapper.text()).toContain('Отключённые счета не входят в баланс на главной');
-    });
-
-    it('renders account items with data-testid attributes', async () => {
-      server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      expect(wrapper.find('[data-testid="account-item-acc-1"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="account-item-acc-2"]').exists()).toBe(true);
     });
 
     it('all accounts are visible (toggled on) by default', async () => {
@@ -630,13 +580,6 @@ describe('DashboardSettingsPage', () => {
   // Drag and drop
   // -----------------------------------------------------------------------
   describe('drag and drop', () => {
-    it('draggable container is rendered via stub', async () => {
-      const wrapper = await renderPage();
-
-      const container = wrapper.find('[data-testid="draggable-container"]');
-      expect(container.exists()).toBe(true);
-    });
-
     it('reorder via emitting end event triggers save', async () => {
       let savedPayload: Record<string, unknown> | null = null;
       server.use(

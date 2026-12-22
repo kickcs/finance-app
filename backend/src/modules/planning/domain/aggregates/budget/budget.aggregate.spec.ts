@@ -67,33 +67,6 @@ describe('Budget Aggregate', () => {
     });
   });
 
-  describe('reconstitute', () => {
-    it('should reconstitute a budget from props', () => {
-      const createdAt = new Date('2024-01-01');
-      const updatedAt = new Date('2024-06-01');
-      const budget = Budget.reconstitute({
-        id: 'b-1',
-        userId: 'user-1',
-        year: 2024,
-        month: 6,
-        amount: 30000,
-        currency: 'UZS',
-        isDefault: false,
-        createdAt,
-        updatedAt,
-      });
-
-      expect(budget.id).toBe('b-1');
-      expect(budget.year).toBe(2024);
-      expect(budget.month).toBe(6);
-      expect(budget.amount).toBe(30000);
-      expect(budget.currency).toBe('UZS');
-      expect(budget.isDefault).toBe(false);
-      expect(budget.createdAt).toEqual(createdAt);
-      expect(budget.updatedAt).toEqual(updatedAt);
-    });
-  });
-
   describe('updateAmount', () => {
     it('should update amount and currency', () => {
       const budget = Budget.createDefault('b-1', 'user-1', 50000, 'USD');

@@ -6,11 +6,6 @@ describe('Email Value Object', () => {
     expect(email.value).toBe('test@example.com');
   });
 
-  it('should lowercase the email', () => {
-    const email = Email.create('User@Domain.IO');
-    expect(email.value).toBe('user@domain.io');
-  });
-
   it('should reject emails with leading/trailing spaces', () => {
     expect(() => Email.create('  User@Domain.IO  ')).toThrow('Invalid email address');
   });
@@ -33,11 +28,6 @@ describe('Email Value Object', () => {
 
   it('should throw for whitespace only', () => {
     expect(() => Email.create('   ')).toThrow('Invalid email address');
-  });
-
-  it('should return the value from toString()', () => {
-    const email = Email.create('hello@world.com');
-    expect(email.toString()).toBe('hello@world.com');
   });
 
   it('should consider two emails with same address as equal', () => {

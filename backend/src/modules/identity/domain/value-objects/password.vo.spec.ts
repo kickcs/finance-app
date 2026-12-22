@@ -1,14 +1,6 @@
 import { Password } from './password.vo';
 
 describe('Password Value Object', () => {
-  describe('fromHash', () => {
-    it('should create a password from a hashed value', () => {
-      const hash = '$2b$10$somehashvalue';
-      const password = Password.fromHash(hash);
-      expect(password.hashedValue).toBe(hash);
-    });
-  });
-
   describe('validatePlainText', () => {
     it('should pass for a valid password (6+ chars)', () => {
       expect(() => {

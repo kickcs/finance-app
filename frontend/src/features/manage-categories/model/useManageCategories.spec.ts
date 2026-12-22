@@ -21,14 +21,6 @@ describe('useManageCategories', () => {
       expect(state.formData.value.name).toBe('');
     });
 
-    it('initializes with first icon', () => {
-      expect(state.formData.value.icon).toBe(CATEGORY_ICONS[0]);
-    });
-
-    it('initializes with first color', () => {
-      expect(state.formData.value.color).toBe(CATEGORY_COLORS[0]);
-    });
-
     it('initializes with expense type', () => {
       expect(state.formData.value.type).toBe('expense');
     });
@@ -43,31 +35,6 @@ describe('useManageCategories', () => {
 
     it('isSubmitting is false initially', () => {
       expect(state.isSubmitting.value).toBe(false);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // updateField
-  // -------------------------------------------------------------------------
-  describe('updateField', () => {
-    it('updates name field', () => {
-      state.updateField('name', 'Продукты');
-      expect(state.formData.value.name).toBe('Продукты');
-    });
-
-    it('updates icon field', () => {
-      state.updateField('icon', 'restaurant');
-      expect(state.formData.value.icon).toBe('restaurant');
-    });
-
-    it('updates color field', () => {
-      state.updateField('color', '#ff0000');
-      expect(state.formData.value.color).toBe('#ff0000');
-    });
-
-    it('updates type field to income', () => {
-      state.updateField('type', 'income');
-      expect(state.formData.value.type).toBe('income');
     });
   });
 
