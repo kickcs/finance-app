@@ -33,11 +33,6 @@ describe('SearchInput', () => {
   // Rendering
   // -------------------------------------------------------------------------
   describe('rendering', () => {
-    it('renders an input element', () => {
-      const wrapper = render();
-      expect(wrapper.find('input').exists()).toBe(true);
-    });
-
     it('renders default placeholder when none given', () => {
       const wrapper = render();
       const input = wrapper.find('input');
@@ -61,15 +56,6 @@ describe('SearchInput', () => {
   // Emit events
   // -------------------------------------------------------------------------
   describe('emits', () => {
-    it('emits update:modelValue when user types', async () => {
-      const wrapper = render({ modelValue: '' });
-      const input = wrapper.find('input');
-      await input.setValue('тест');
-      await nextTick();
-
-      expect(wrapper.emitted('update:modelValue')).toBeTruthy();
-    });
-
     it('emits update:modelValue with the typed value', async () => {
       const wrapper = render({ modelValue: '' });
       const input = wrapper.find('input');

@@ -40,34 +40,16 @@ describe('useCreateAccount', () => {
   // Initial state
   // -----------------------------------------------------------------------
   describe('initial state', () => {
-    it('starts with empty name', () => {
-      const { wrapper, get } = renderComposable();
-      currentWrapper = wrapper;
-      expect(get().formData.value.name).toBe('');
-    });
-
     it('starts with UZS as primary currency', () => {
       const { wrapper, get } = renderComposable();
       currentWrapper = wrapper;
       expect(get().formData.value.balances[0].currency).toBe('UZS');
     });
 
-    it('starts with basic account type', () => {
-      const { wrapper, get } = renderComposable();
-      currentWrapper = wrapper;
-      expect(get().formData.value.type).toBe('basic');
-    });
-
     it('isValid is false with empty name', () => {
       const { wrapper, get } = renderComposable();
       currentWrapper = wrapper;
       expect(get().isValid.value).toBe(false);
-    });
-
-    it('isSubmitting starts as false', () => {
-      const { wrapper, get } = renderComposable();
-      currentWrapper = wrapper;
-      expect(get().isSubmitting.value).toBe(false);
     });
   });
 

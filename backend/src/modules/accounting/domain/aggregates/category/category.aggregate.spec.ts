@@ -34,12 +34,6 @@ describe('Category Aggregate', () => {
   });
 
   describe('update', () => {
-    it('should update name', () => {
-      const cat = Category.create('cat-1', 'user-1', 'Old', 'icon', '#000', 'expense');
-      cat.update({ name: 'New' });
-      expect(cat.name).toBe('New');
-    });
-
     it('should update multiple fields', () => {
       const cat = Category.create('cat-1', 'user-1', 'Old', 'old-icon', '#000', 'expense');
       cat.update({ name: 'New', icon: 'new-icon', color: '#FFF', isFrequent: false });

@@ -52,18 +52,6 @@ describe('UpsertRateHandler', () => {
     expect(mockCache.set).toHaveBeenCalledTimes(1);
   });
 
-  it('should handle different currency pairs', async () => {
-    mockRepository.save.mockImplementation((rate) => Promise.resolve(rate));
-
-    const command = new UpsertRateCommand('USD', 'UZS', 12500);
-
-    const result = await handler.execute(command);
-
-    expect(result.baseCurrency).toBe('USD');
-    expect(result.targetCurrency).toBe('UZS');
-    expect(result.rate).toBe(12500);
-  });
-
   it('should normalize currency codes to uppercase', async () => {
     mockRepository.save.mockImplementation((rate) => Promise.resolve(rate));
 

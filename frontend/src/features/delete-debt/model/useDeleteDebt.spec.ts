@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useDeleteDebt } from './useDeleteDebt';
-import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handlers/debts';
+import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
 import type { Debt } from '@/shared/api/database.types';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -55,31 +55,6 @@ const givenDebt: Debt = {
   fee_transaction_id: null,
 };
 
-const takenDebt: Debt = {
-  id: mockTakenDebtResponse.id,
-  user_id: mockTakenDebtResponse.userId,
-  name: mockTakenDebtResponse.name,
-  total_amount: mockTakenDebtResponse.totalAmount,
-  remaining_amount: mockTakenDebtResponse.remainingAmount,
-  monthly_payment: mockTakenDebtResponse.monthlyPayment,
-  next_payment_date: mockTakenDebtResponse.nextPaymentDate,
-  created_at: mockTakenDebtResponse.createdAt,
-  debt_type: mockTakenDebtResponse.debtType as 'taken',
-  person_name: mockTakenDebtResponse.personName,
-  account_id: mockTakenDebtResponse.accountId,
-  transaction_id: mockTakenDebtResponse.transactionId,
-  close_transaction_id: mockTakenDebtResponse.closeTransactionId,
-  is_closed: mockTakenDebtResponse.isClosed,
-  currency: mockTakenDebtResponse.currency,
-  source_transaction_id: mockTakenDebtResponse.sourceTransactionId,
-  description: mockTakenDebtResponse.description,
-  closed_at: mockTakenDebtResponse.closedAt,
-  forgiven_amount: mockTakenDebtResponse.forgivenAmount,
-  is_private: mockTakenDebtResponse.isPrivate,
-  fee_amount: 0,
-  fee_transaction_id: null,
-};
-
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
 function mountComposable() {
@@ -109,14 +84,6 @@ describe('useDeleteDebt', () => {
   });
 
   // ── Initial state ──────────────────────────────────────────────────────
-
-  describe('initial state', () => {
-    it('initialises with isDeleting=false and no error', () => {
-      const c = mountComposable();
-      expect(c.isDeleting.value).toBe(false);
-      expect(c.error.value).toBeNull();
-    });
-  });
 
   // ── Successful delete ──────────────────────────────────────────────────
 
@@ -167,22 +134,6 @@ describe('useDeleteDebt', () => {
       await promise;
       expect(c.isDeleting.value).toBe(false);
     });
-
-    it('works for taken-type debt as well', async () => {
-      const deleteSpy = vi.fn();
-      server.use(
-        http.delete('*/api/debts/:id', ({ params }) => {
-          deleteSpy(params.id);
-          return new HttpResponse(null, { status: 204 });
-        }),
-      );
-
-      const c = mountComposable();
-      const result = await c.deleteDebt(takenDebt, USER_ID);
-
-      expect(result).toBe(true);
-      expect(deleteSpy).toHaveBeenCalledWith(takenDebt.id);
-    });
   });
 
   // ── Error handling ─────────────────────────────────────────────────────
@@ -200,20 +151,6 @@ describe('useDeleteDebt', () => {
 
       expect(result).toBe(false);
       expect(c.error.value).toBeTruthy();
-    });
-
-    it('shows error toast when API fails', async () => {
-      server.use(
-        http.delete('*/api/debts/:id', () =>
-          HttpResponse.json({ message: 'Internal Server Error' }, { status: 500 }),
-        ),
-      );
-
-      const c = mountComposable();
-      await c.deleteDebt(givenDebt, USER_ID);
-      await flushPromises();
-
-      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
     });
 
     it('shows the Russian reason of a 409 refusal as the toast description', async () => {

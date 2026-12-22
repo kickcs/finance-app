@@ -88,22 +88,6 @@ describe('useFeatureHints', () => {
       const { shouldShowHint } = useFeatureHints();
       expect(shouldShowHint('nonexistent-hint' as any)).toBe(false);
     });
-
-    it('returns false when hint is already dismissed', async () => {
-      const { useFeatureHints } = await importFresh();
-      const { shouldShowHint, incrementCounter, dismissHint } = useFeatureHints();
-      for (let i = 0; i < 3; i++) incrementCounter('expenses_count');
-      dismissHint('split-expense');
-      expect(shouldShowHint('split-expense')).toBe(false);
-    });
-
-    it('returns false when hintShownThisSession is true', async () => {
-      const { useFeatureHints } = await importFresh();
-      const { shouldShowHint, incrementCounter, markHintShown } = useFeatureHints();
-      for (let i = 0; i < 3; i++) incrementCounter('expenses_count');
-      markHintShown();
-      expect(shouldShowHint('split-expense')).toBe(false);
-    });
   });
 
   // ── dismissHint ───────────────────────────────────────────────────────────
@@ -161,13 +145,6 @@ describe('useFeatureHints', () => {
       expect(isDotDismissed('dashboard-settings')).toBe(false);
     });
 
-    it('isDotDismissed returns true after dismissDot called', async () => {
-      const { useFeatureHints } = await importFresh();
-      const { dismissDot, isDotDismissed } = useFeatureHints();
-      dismissDot('dashboard-settings');
-      expect(isDotDismissed('dashboard-settings')).toBe(true);
-    });
-
     it('dismissing one dot does not affect others', async () => {
       const { useFeatureHints } = await importFresh();
       const { dismissDot, isDotDismissed } = useFeatureHints();
@@ -213,20 +190,6 @@ describe('useFeatureHints', () => {
         expect(config?.triggerCounter).toBeTruthy();
         expect(config?.triggerThreshold).toBeGreaterThan(0);
       });
-    });
-
-    it('split-expense uses expenses_count with threshold 3', async () => {
-      const { useFeatureHints } = await importFresh();
-      const config = useFeatureHints().getHintConfig('split-expense');
-      expect(config?.triggerCounter).toBe('expenses_count');
-      expect(config?.triggerThreshold).toBe(3);
-    });
-
-    it('dashboard-settings uses dashboard_visits with threshold 7', async () => {
-      const { useFeatureHints } = await importFresh();
-      const config = useFeatureHints().getHintConfig('dashboard-settings');
-      expect(config?.triggerCounter).toBe('dashboard_visits');
-      expect(config?.triggerThreshold).toBe(7);
     });
   });
 

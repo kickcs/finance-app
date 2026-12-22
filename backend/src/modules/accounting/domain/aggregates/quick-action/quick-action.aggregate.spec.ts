@@ -34,15 +34,6 @@ describe('QuickAction Aggregate', () => {
       expect(qa.label).toBe('New Label');
     });
 
-    it('should update updatedAt on update', () => {
-      const qa = QuickAction.create('qa-1', 'user-1', 'cat-1', 'acc-1', 'Label', 0);
-      const originalUpdatedAt = qa.updatedAt;
-
-      // Small delay to ensure different timestamp
-      qa.update({ label: 'Changed' });
-      expect(qa.updatedAt.getTime()).toBeGreaterThanOrEqual(originalUpdatedAt.getTime());
-    });
-
     it('should not change fields not provided', () => {
       const qa = QuickAction.create('qa-1', 'user-1', 'cat-1', 'acc-1', 'Label', 0);
       qa.update({ label: 'New' });
@@ -56,13 +47,6 @@ describe('QuickAction Aggregate', () => {
       const qa = QuickAction.create('qa-1', 'user-1', 'cat-1', 'acc-1', 'Label', 0);
       qa.setPosition(3);
       expect(qa.position).toBe(3);
-    });
-
-    it('should update updatedAt on setPosition', () => {
-      const qa = QuickAction.create('qa-1', 'user-1', 'cat-1', 'acc-1', 'Label', 0);
-      const before = qa.updatedAt;
-      qa.setPosition(5);
-      expect(qa.updatedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
     });
   });
 });

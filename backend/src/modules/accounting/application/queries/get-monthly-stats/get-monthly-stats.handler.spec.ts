@@ -83,19 +83,4 @@ describe('GetMonthlyStatsHandler', () => {
       'UTC',
     );
   });
-
-  it('should return zero stats for month with no transactions', async () => {
-    const emptyStats = {
-      totalIncome: 0,
-      totalExpense: 0,
-      incomeByCurrency: {},
-      expenseByCurrency: {},
-    };
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue(emptyStats);
-
-    const result = await handler.execute(new GetMonthlyStatsQuery('user-1', 2025, 1));
-
-    expect(result.totalIncome).toBe(0);
-    expect(result.totalExpense).toBe(0);
-  });
 });

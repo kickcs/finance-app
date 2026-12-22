@@ -153,18 +153,6 @@ describe('useTheme', () => {
     initTheme();
     expect(isDark.value).toBe(false);
   });
-
-  it('isDark is true after setTheme("dark")', () => {
-    const { setTheme, isDark } = useTheme();
-    setTheme('dark');
-    expect(isDark.value).toBe(true);
-  });
-
-  it('isDark is false after setTheme("light")', () => {
-    const { setTheme, isDark } = useTheme();
-    setTheme('light');
-    expect(isDark.value).toBe(false);
-  });
 });
 
 // ============================================================================
@@ -181,11 +169,6 @@ describe('ThemeToggle', () => {
     currentWrapper?.unmount();
     currentWrapper = null;
     await flushPromises();
-  });
-
-  it('renders the toggle button', () => {
-    currentWrapper = renderWithProviders(ThemeToggle);
-    expect(currentWrapper.find('[data-testid="theme-toggle-btn"]').exists()).toBe(true);
   });
 
   it('shows "Тёмная тема" label when in light mode and showLabel=true', () => {

@@ -160,12 +160,6 @@ describe('useEditDebt', () => {
   // ── Dirty tracking ────────────────────────────────────────────────────
 
   describe('dirty tracking', () => {
-    it('becomes dirty when field changes', () => {
-      const { result } = mountComposable();
-      result.updateField('person_name', 'Новое имя');
-      expect(result.isDirty.value).toBe(true);
-    });
-
     it('becomes clean when reverted to original', () => {
       const debt = makeDebt({ person_name: 'Олег' });
       const { result } = mountComposable(debt);

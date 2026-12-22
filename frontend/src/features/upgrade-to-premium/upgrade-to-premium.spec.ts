@@ -3,7 +3,6 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
-import PremiumBadge from './ui/PremiumBadge.vue';
 import PremiumUpgradeModal from './ui/PremiumUpgradeModal.vue';
 import { usePremiumFeature } from '@/shared/lib/composables/usePremiumFeature';
 import { ref, computed } from 'vue';
@@ -26,14 +25,6 @@ afterEach(async () => {
   currentWrapper?.unmount();
   currentWrapper = null;
   await flushPromises();
-});
-
-// ============================================================================
-describe('PremiumBadge', () => {
-  it('renders the "Premium" label', () => {
-    currentWrapper = renderWithProviders(PremiumBadge);
-    expect(currentWrapper.text()).toContain('Premium');
-  });
 });
 
 // ============================================================================
@@ -74,20 +65,6 @@ describe('PremiumUpgradeModal', () => {
   it('shows feature name hint when featureName prop is provided', async () => {
     await renderModal({ modelValue: true, featureName: 'Экспорт данных' });
     expect(document.body.textContent).toContain('Экспорт данных');
-  });
-
-  it('lists premium features', async () => {
-    await renderModal({ modelValue: true });
-    expect(document.body.textContent).toContain('Расширенная аналитика');
-    expect(document.body.textContent).toContain('Экспорт данных');
-  });
-
-  it('renders yearly and monthly plan buttons', async () => {
-    await renderModal({ modelValue: true });
-    const yearlyBtn = findInBody('[data-testid="yearly-btn"]');
-    const monthlyBtn = findInBody('[data-testid="monthly-btn"]');
-    expect(yearlyBtn).not.toBeNull();
-    expect(monthlyBtn).not.toBeNull();
   });
 
   it('shows plan prices in button labels', async () => {

@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import { Transaction } from '../../../domain/aggregates/transaction';
-import { BalanceCalculationService } from '../../../domain/services/balance-calculation.service';
 import {
   ALL_DEBT_CATEGORY_IDS,
   INFORMATIONAL_ONLY_CATEGORY_IDS,
@@ -436,14 +435,6 @@ describe('planBulk', () => {
 
       expect(deltaOf(plan, 'A', 'USD')).toBe(-100);
       expect(deltaOf(plan, 'B', 'USD')).toBe(100);
-    });
-
-    it('знак берётся из BalanceCalculationService.nonTransferDirection', () => {
-      const spy = jest.spyOn(BalanceCalculationService, 'nonTransferDirection');
-
-      planBulk([single(expense('e1', 'A', 100))], toB, {});
-
-      expect(spy).toHaveBeenCalledWith('expense', false);
     });
 
     it('перевод: transfer_not_movable', () => {

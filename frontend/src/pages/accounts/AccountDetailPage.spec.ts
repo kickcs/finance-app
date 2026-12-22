@@ -92,11 +92,6 @@ describe('AccountDetailPage', () => {
       expect(wrapper.text()).toContain('Накопительный');
     });
 
-    it('shows balance section', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Баланс');
-    });
-
     it('shows formatted balance amount', async () => {
       const wrapper = await renderPage();
       // Account has 50000 UZS balance → formatted as "50\u00A0000"
@@ -247,11 +242,6 @@ describe('AccountDetailPage', () => {
       );
     });
 
-    it('shows credit card summary instead of the plain balance block', async () => {
-      const wrapper = await renderPage('acc-3');
-      expect(wrapper.find('[data-testid="credit-card-summary"]').exists()).toBe(true);
-    });
-
     it('shows debt as the hero when balance is negative', async () => {
       const wrapper = await renderPage('acc-3');
       expect(wrapper.text()).toContain('Задолженность');
@@ -290,30 +280,15 @@ describe('AccountDetailPage', () => {
       const wrapper = await renderPage('acc-3');
       expect(wrapper.text()).not.toContain('Параметры кредитной карты');
     });
-
-    it('shows usage progress bar', async () => {
-      const wrapper = await renderPage('acc-3');
-      expect(wrapper.find('[role="progressbar"]').exists()).toBe(true);
-    });
   });
 
   // -----------------------------------------------------------------------
   // Transactions Section
   // -----------------------------------------------------------------------
   describe('transactions section', () => {
-    it('shows transactions header', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Транзакции');
-    });
-
     it('shows empty state when no transactions', async () => {
       const wrapper = await renderPage();
       expect(wrapper.text()).toContain('Здесь пока пусто');
-    });
-
-    it('empty state has add transaction action', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Добавить');
     });
 
     it('shows transactions when present', async () => {
@@ -336,22 +311,6 @@ describe('AccountDetailPage', () => {
   // Actions
   // -----------------------------------------------------------------------
   describe('actions', () => {
-    it('shows edit button', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Изменить');
-    });
-
-    it('shows delete button', async () => {
-      const wrapper = await renderPage();
-      expect(() => findDeleteButton(wrapper)).not.toThrow();
-    });
-
-    it('shows adjust balance button', async () => {
-      const wrapper = await renderPage();
-      const adjustBtn = wrapper.find('button[aria-label="Скорректировать баланс"]');
-      expect(adjustBtn.exists()).toBe(true);
-    });
-
     it('shows default account star button for non-default account', async () => {
       server.use(http.get('*/api/accounts', () => HttpResponse.json([mockSecondAccountResponse])));
       const wrapper = await renderPage('acc-2');

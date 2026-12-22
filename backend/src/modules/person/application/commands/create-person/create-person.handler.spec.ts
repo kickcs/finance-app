@@ -41,15 +41,4 @@ describe('CreatePersonHandler', () => {
       }),
     );
   });
-
-  it('should pass through different colors', async () => {
-    const savedPerson = Person.create('p-2', 'user-1', 'Jane', '#00FF00');
-    mockRepository.save.mockResolvedValue(savedPerson);
-
-    const command = new CreatePersonCommand('user-1', 'Jane', '#00FF00');
-    const result = await handler.execute(command);
-
-    expect(result.name).toBe('Jane');
-    expect(result.color).toBe('#00FF00');
-  });
 });

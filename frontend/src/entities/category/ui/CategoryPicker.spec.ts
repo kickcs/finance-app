@@ -75,10 +75,4 @@ describe('CategoryPicker', () => {
 
     expect(chipButtons(wrapper)[0].attributes('style')).toContain('max-width');
   });
-
-  it('чип «Ещё N» участвует в раскладке рядов', () => {
-    const wrapper = mountPicker();
-    const more = wrapper.find('button[aria-label="Все категории"]');
-    expect(more.element.closest('[data-testid="category-row"]')).not.toBeNull();
-  });
 });

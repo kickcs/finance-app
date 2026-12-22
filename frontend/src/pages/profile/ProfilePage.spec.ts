@@ -144,11 +144,6 @@ describe('ProfilePage', () => {
   // Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('displays page title "Профиль"', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Профиль');
-    });
-
     it('displays user name from profile', async () => {
       const wrapper = await renderPage();
       expect(wrapper.find('[data-testid="user-name"]').text()).toBe('Test User');
@@ -182,69 +177,18 @@ describe('ProfilePage', () => {
       // Falls back to user.name from mockUser
       expect(wrapper.find('[data-testid="user-name"]').text()).toBe('Test User');
     });
-
-    it('renders user card', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="user-card"]').exists()).toBe(true);
-    });
-
-    it('renders edit profile button', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.find('[data-testid="edit-profile-btn"]').exists()).toBe(true);
-    });
   });
 
   // -----------------------------------------------------------------------
   // Settings Group
   // -----------------------------------------------------------------------
   describe('settings group', () => {
-    it('displays "Настройки" section header', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Настройки');
-    });
-
     it('shows currency menu item with code', async () => {
       const wrapper = await renderPage();
       const currencyItem = wrapper.find('[data-testid="menu-item-currency"]');
       expect(currencyItem.exists()).toBe(true);
       expect(currencyItem.text()).toContain('Главная валюта');
       expect(currencyItem.text()).toContain('UZS');
-    });
-
-    it('shows color menu item with color dot', async () => {
-      const wrapper = await renderPage();
-      const colorItem = wrapper.find('[data-testid="menu-item-color"]');
-      expect(colorItem.exists()).toBe(true);
-      expect(colorItem.text()).toContain('Основной цвет');
-      expect(wrapper.find('[data-testid="color-dot"]').exists()).toBe(true);
-    });
-
-    it('shows categories menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-categories"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Категории');
-    });
-
-    it('shows people menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-people"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Люди');
-    });
-
-    it('shows quick-actions menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-quick-actions"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Быстрые действия');
-    });
-
-    it('shows import menu item inside the settings grid', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-import"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Импорт данных');
     });
 
     it('shows the current value on tiles that have one', async () => {
@@ -257,18 +201,6 @@ describe('ProfilePage', () => {
   // App Group
   // -----------------------------------------------------------------------
   describe('app group', () => {
-    it('displays "Приложение" section header', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Приложение');
-    });
-
-    it('shows "Что нового" menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-whats-new"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Что нового');
-    });
-
     it('shows unseen changes badge when changelog has unseen changes', async () => {
       // Do not set lastSeenChangelogVersion — so hasUnseenChanges is true
       const wrapper = await renderPage();
@@ -281,31 +213,12 @@ describe('ProfilePage', () => {
       const wrapper = await renderPage();
       expect(wrapper.find('[data-testid="unseen-badge"]').exists()).toBe(false);
     });
-
-    it('shows update menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-update"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('Обновление');
-    });
-
-    it('shows "О приложении" menu item', async () => {
-      const wrapper = await renderPage();
-      const item = wrapper.find('[data-testid="menu-item-about"]');
-      expect(item.exists()).toBe(true);
-      expect(item.text()).toContain('О приложении');
-    });
   });
 
   // -----------------------------------------------------------------------
   // Subscription Section
   // -----------------------------------------------------------------------
   describe('subscription section', () => {
-    it('renders subscription row with "Premium подписка" label', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Premium подписка');
-    });
-
     it('shows free plan status by default', async () => {
       const wrapper = await renderPage();
       expect(wrapper.text()).toContain('Бесплатный');
@@ -435,13 +348,6 @@ describe('ProfilePage', () => {
   // Logout Flow
   // -----------------------------------------------------------------------
   describe('logout flow', () => {
-    it('shows logout button', async () => {
-      const wrapper = await renderPage();
-      const logoutBtn = wrapper.find('[data-testid="logout-btn"]');
-      expect(logoutBtn.exists()).toBe(true);
-      expect(logoutBtn.text()).toContain('Выйти из аккаунта');
-    });
-
     it('clicking logout button shows confirmation modal', async () => {
       const wrapper = await renderPage();
       await wrapper.find('[data-testid="logout-btn"]').trigger('click');

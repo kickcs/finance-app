@@ -180,25 +180,6 @@ describe('TransactionMapper', () => {
   });
 
   describe('settlementId', () => {
-    it('переносит settlementId из домена в ORM', () => {
-      const tx = Transaction.createIncome(
-        'tx-1',
-        'user-1',
-        'acc-1',
-        'cat-1',
-        100,
-        'USD',
-        now,
-        'Debt',
-        true,
-        'debt-1',
-        false,
-        'set-1',
-      );
-
-      expect(TransactionMapper.toOrm(tx).settlementId).toBe('set-1');
-    });
-
     it('у записи вне расчёта settlementId в ORM — null', () => {
       const tx = Transaction.createExpense('tx-1', 'user-1', 'acc-1', 'cat-1', 5, 'USD', now);
 

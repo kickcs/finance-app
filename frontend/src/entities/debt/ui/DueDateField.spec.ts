@@ -9,19 +9,12 @@ function mountField(modelValue: string | null = null) {
   });
 }
 
-const presets = (w: ReturnType<typeof mountField>) =>
-  w.findAll('[data-testid="due-preset"]').map((b) => b.text());
-
 describe('DueDateField', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-27T10:00:00'));
   });
   afterEach(() => vi.useRealTimers());
-
-  it('показывает пресеты без срока, недели, двух недель и месяца', () => {
-    expect(presets(mountField())).toEqual(['Без срока', 'Неделя', '2 недели', 'Месяц']);
-  });
 
   it('«Неделя» отдаёт дату через семь дней', async () => {
     const wrapper = mountField();

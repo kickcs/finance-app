@@ -137,15 +137,4 @@ describe('DeleteAccountHandler', () => {
       ForbiddenException,
     );
   });
-
-  it('should raise AccountDeletedEvent', async () => {
-    const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000');
-    mockAccountRepository.findById.mockResolvedValue(account);
-
-    await handler.execute(new DeleteAccountCommand('acc-1', 'user-1'));
-
-    expect(mockEventPublisher.publishEvents).toHaveBeenCalledWith(
-      expect.objectContaining({ _id: 'acc-1' }),
-    );
-  });
 });

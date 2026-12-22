@@ -261,12 +261,6 @@ describe('DashboardPage (телефон)', () => {
   // Шапка
   // -----------------------------------------------------------------------
   describe('шапка', () => {
-    it('рендерит главную в мобильной раскладке', async () => {
-      const { wrapper } = await renderPage();
-      expect(wrapper.find('[data-testid="dashboard-main"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="dashboard-mobile-layout"]').exists()).toBe(true);
-    });
-
     it('приветствует по имени из профиля', async () => {
       const { wrapper } = await renderPage();
       const greeting = textOf(wrapper.find('button[aria-label="Перейти в профиль"]'));

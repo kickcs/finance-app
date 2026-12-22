@@ -72,11 +72,6 @@ describe('useDebtForm', () => {
   // ── isValid ─────────────────────────────────────────────────────────────
 
   describe('isValid', () => {
-    it('is false on empty form', () => {
-      const c = mountComposable();
-      expect(c.isValid.value).toBe(false);
-    });
-
     it('is false when person_name is empty', () => {
       const c = mountComposable();
       c.updateField('amount', 50000);

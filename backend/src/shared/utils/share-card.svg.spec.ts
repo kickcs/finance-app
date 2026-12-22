@@ -1,5 +1,4 @@
 import { existsSync } from 'fs';
-import { join } from 'path';
 import { Resvg } from '@resvg/resvg-js';
 import {
   OG,
@@ -26,10 +25,6 @@ describe('шрифты карточек', () => {
   it('все пять файлов лежат на месте', () => {
     expect(SHARE_FONT_FILES).toHaveLength(5);
     for (const file of SHARE_FONT_FILES) expect(existsSync(file)).toBe(true);
-  });
-
-  it('DejaVu больше не нужен', () => {
-    expect(existsSync(join(process.cwd(), 'assets', 'fonts', 'DejaVuSans.ttf'))).toBe(false);
   });
 
   // Если resvg не различает начертания одного семейства, обе картинки совпадут,

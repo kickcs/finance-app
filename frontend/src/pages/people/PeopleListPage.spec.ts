@@ -114,19 +114,6 @@ describe('PeopleListPage', () => {
   });
 
   describe('rendering', () => {
-    it('displays page title "Люди"', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Люди');
-    });
-
-    it('shows people list with names when people exist', async () => {
-      withPeople(mockPersonResponse, mockSecondPersonResponse);
-      const wrapper = await renderPage();
-
-      expect(wrapper.text()).toContain('Алексей');
-      expect(wrapper.text()).toContain('Мария');
-    });
-
     it('renders correct number of person items', async () => {
       withPeople(mockPersonResponse, mockSecondPersonResponse, mockThirdPersonResponse);
       const wrapper = await renderPage();

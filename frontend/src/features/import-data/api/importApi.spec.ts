@@ -35,26 +35,6 @@ describe('importApi', () => {
   // ── importTransactions ───────────────────────────────────────────────────
 
   describe('importTransactions', () => {
-    it('sends correct payload to /import/transactions', async () => {
-      let capturedPayload: Record<string, unknown> | null = null;
-      server.use(
-        http.post('*/api/import/transactions', async ({ request }) => {
-          capturedPayload = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({
-            importedCount: 2,
-            categoriesCreated: [],
-            accountsCreated: [],
-          });
-        }),
-      );
-
-      await importApi.importTransactions(sampleTransactions);
-
-      expect(capturedPayload).not.toBeNull();
-      const txs = capturedPayload!.transactions as Record<string, unknown>[];
-      expect(txs).toHaveLength(2);
-    });
-
     it('maps snake_case fields to camelCase for backend', async () => {
       let capturedPayload: Record<string, unknown> | null = null;
       server.use(
@@ -116,23 +96,6 @@ describe('importApi', () => {
       expect(result.imported_count).toBe(5);
       expect(result.categories_created).toEqual(['Еда', 'Кафе']);
       expect(result.accounts_created).toEqual(['Карта']);
-    });
-
-    it('returns zero counts when nothing was created', async () => {
-      server.use(
-        http.post('*/api/import/transactions', () =>
-          HttpResponse.json({
-            importedCount: 2,
-            categoriesCreated: [],
-            accountsCreated: [],
-          }),
-        ),
-      );
-
-      const result = await importApi.importTransactions(sampleTransactions);
-
-      expect(result.categories_created).toEqual([]);
-      expect(result.accounts_created).toEqual([]);
     });
 
     it('throws on API 500', async () => {

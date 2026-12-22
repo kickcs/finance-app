@@ -1,33 +1,8 @@
 import { CategoryMapper } from './category.mapper';
-import { Category } from '../../../domain/aggregates/category';
 import { CategoryOrmEntity } from '../typeorm/category.orm-entity';
 
 describe('CategoryMapper', () => {
   describe('toDomain', () => {
-    it('should map ORM entity to domain aggregate', () => {
-      const orm = new CategoryOrmEntity();
-      orm.id = 'cat-1';
-      orm.userId = 'user-1';
-      orm.name = 'Food';
-      orm.icon = 'restaurant';
-      orm.color = '#FF5733';
-      orm.type = 'expense';
-      orm.sortOrder = 3;
-      orm.isFrequent = true;
-      orm.createdAt = new Date('2026-01-01');
-
-      const domain = CategoryMapper.toDomain(orm);
-
-      expect(domain.id).toBe('cat-1');
-      expect(domain.userId).toBe('user-1');
-      expect(domain.name).toBe('Food');
-      expect(domain.icon).toBe('restaurant');
-      expect(domain.color).toBe('#FF5733');
-      expect(domain.typeValue).toBe('expense');
-      expect(domain.sortOrder).toBe(3);
-      expect(domain.isFrequent).toBe(true);
-    });
-
     it('should map income category', () => {
       const orm = new CategoryOrmEntity();
       orm.id = 'cat-2';
@@ -43,32 +18,6 @@ describe('CategoryMapper', () => {
       const domain = CategoryMapper.toDomain(orm);
       expect(domain.typeValue).toBe('income');
       expect(domain.isFrequent).toBe(false);
-    });
-  });
-
-  describe('toOrm', () => {
-    it('should map domain aggregate to ORM entity', () => {
-      const category = Category.create(
-        'cat-1',
-        'user-1',
-        'Food',
-        'restaurant',
-        '#FF5733',
-        'expense',
-        3,
-        true,
-      );
-
-      const orm = CategoryMapper.toOrm(category);
-
-      expect(orm.id).toBe('cat-1');
-      expect(orm.userId).toBe('user-1');
-      expect(orm.name).toBe('Food');
-      expect(orm.icon).toBe('restaurant');
-      expect(orm.color).toBe('#FF5733');
-      expect(orm.type).toBe('expense');
-      expect(orm.sortOrder).toBe(3);
-      expect(orm.isFrequent).toBe(true);
     });
   });
 

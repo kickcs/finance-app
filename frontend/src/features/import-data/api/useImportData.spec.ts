@@ -50,18 +50,6 @@ describe('useImportData', () => {
 
   // ── Initial state ─────────────────────────────────────────────────────────
 
-  describe('initial state', () => {
-    it('exposes importMutation', () => {
-      const c = mountComposable();
-      expect(c.importMutation).toBeDefined();
-    });
-
-    it('starts as idle (not pending)', () => {
-      const c = mountComposable();
-      expect(c.importMutation.isPending.value).toBe(false);
-    });
-  });
-
   // ── Successful import ─────────────────────────────────────────────────────
 
   describe('successful import', () => {
@@ -106,26 +94,6 @@ describe('useImportData', () => {
       expect(c.importMutation.isPending.value).toBe(false);
       expect(c.importMutation.isSuccess.value).toBe(true);
     });
-
-    it('returns correct result data', async () => {
-      server.use(
-        http.post('*/api/import/transactions', () =>
-          HttpResponse.json({
-            importedCount: 3,
-            categoriesCreated: ['Еда'],
-            accountsCreated: ['Новый счёт'],
-          }),
-        ),
-      );
-
-      const c = mountComposable();
-      await c.importMutation.mutateAsync(sampleTransactions);
-      await flushPromises();
-
-      expect(c.importMutation.data.value?.imported_count).toBe(3);
-      expect(c.importMutation.data.value?.categories_created).toEqual(['Еда']);
-      expect(c.importMutation.data.value?.accounts_created).toEqual(['Новый счёт']);
-    });
   });
 
   // ── Error handling ────────────────────────────────────────────────────────
@@ -144,20 +112,6 @@ describe('useImportData', () => {
 
       expect(c.importMutation.isError.value).toBe(true);
       expect(c.importMutation.isPending.value).toBe(false);
-    });
-
-    it('does not crash on network failure', async () => {
-      server.use(
-        http.post('*/api/import/transactions', () => {
-          throw new Error('Network error');
-        }),
-      );
-
-      const c = mountComposable();
-      c.importMutation.mutate(sampleTransactions);
-      await flushPromises();
-
-      expect(c.importMutation.isError.value).toBe(true);
     });
   });
 

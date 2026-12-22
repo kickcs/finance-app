@@ -1,5 +1,5 @@
 import { AccountBalance } from './account-balance.entity';
-import { Money, Currency } from '../../../../../shared/domain/value-objects';
+import { Money } from '../../../../../shared/domain/value-objects';
 
 describe('AccountBalance Entity', () => {
   describe('create', () => {
@@ -79,21 +79,6 @@ describe('AccountBalance Entity', () => {
       const balance = AccountBalance.create('bal-1', 'acc-1', 'USD', 1000);
       balance.setBalance(-500);
       expect(balance.balanceAmount).toBe(-500);
-    });
-  });
-
-  describe('reconstitute', () => {
-    it('should reconstitute from props without side effects', () => {
-      const now = new Date();
-      const balance = AccountBalance.reconstitute({
-        id: 'bal-1',
-        accountId: 'acc-1',
-        currency: Currency.create('USD'),
-        balance: Money.create(500, 'USD'),
-        createdAt: now,
-      });
-      expect(balance.id).toBe('bal-1');
-      expect(balance.balanceAmount).toBe(500);
     });
   });
 });

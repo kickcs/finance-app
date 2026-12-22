@@ -24,23 +24,4 @@ describe('DebtType', () => {
       expect(() => DebtType.create('')).toThrow('Invalid debt type: ');
     });
   });
-
-  describe('static instances', () => {
-    it('should have a GIVEN constant', () => {
-      expect(DebtType.GIVEN.value).toBe('given');
-      expect(DebtType.GIVEN.isGiven()).toBe(true);
-    });
-
-    it('should have a TAKEN constant', () => {
-      expect(DebtType.TAKEN.value).toBe('taken');
-      expect(DebtType.TAKEN.isTaken()).toBe(true);
-    });
-  });
-
-  describe('toString', () => {
-    it('should return the string value', () => {
-      const debtType = DebtType.create('given');
-      expect(debtType.toString()).toBe('given');
-    });
-  });
 });

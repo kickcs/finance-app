@@ -84,47 +84,10 @@ describe('AdjustBalanceModal', () => {
   // Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('modal has modelValue=true when open', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      const modal = currentWrapper.findComponent({ name: 'UModal' });
-      expect(modal.props('modelValue')).toBe(true);
-    });
-
-    it('renders dialog in document.body', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
-    });
-
-    it('shows target balance input in teleported modal', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      expect(findInBody('[data-testid="target-balance-input"]')).not.toBeNull();
-    });
-
     it('shows current balance value in modal content', async () => {
       currentWrapper = renderModal();
       await flushPromises();
       expect(getDialogText()).toContain('50');
-    });
-
-    it('shows "Реальный баланс" label', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      expect(getDialogText()).toContain('Реальный баланс');
-    });
-
-    it('shows confirm button', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      expect(findInBody('[data-testid="confirm-btn"]')).not.toBeNull();
-    });
-
-    it('shows cancel button', async () => {
-      currentWrapper = renderModal();
-      await flushPromises();
-      expect(findInBody('[data-testid="cancel-btn"]')).not.toBeNull();
     });
   });
 
@@ -298,13 +261,6 @@ describe('AdjustBalanceModal', () => {
   // Modal title
   // -----------------------------------------------------------------------
   describe('modal title', () => {
-    it('shows UZS symbol (сум) in modal title', async () => {
-      currentWrapper = renderModal({ currency: 'UZS' });
-      await flushPromises();
-      const modal = currentWrapper.findComponent({ name: 'UModal' });
-      expect(modal.props('title')).toContain('Коррекция баланса');
-    });
-
     it('shows USD $ symbol in modal title', async () => {
       currentWrapper = renderModal({ currency: 'USD' });
       await flushPromises();

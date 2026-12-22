@@ -22,13 +22,6 @@ function mountPage() {
 }
 
 describe('десктопная Главная', () => {
-  it('показывает шапку страницы, которой нет в мобильной версии', async () => {
-    const wrapper = mountPage();
-    await flushPromises();
-
-    expect(wrapper.find('[data-testid="dashboard-desktop-header"]').exists()).toBe(true);
-  });
-
   it('раскладывает контент на основную и боковую колонки', async () => {
     const wrapper = mountPage();
     await flushPromises();

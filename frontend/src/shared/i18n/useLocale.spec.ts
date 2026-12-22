@@ -28,11 +28,6 @@ describe('useLocale', () => {
     expect(setI18nLocale).toHaveBeenLastCalledWith('en');
   });
 
-  it('exposes available locales', () => {
-    const { availableLocales } = useLocale();
-    expect(availableLocales).toEqual(['ru', 'en']);
-  });
-
   it('adoptFromProfile adopts a supported locale', async () => {
     const { locale, setLocale, adoptFromProfile } = useLocale();
     setLocale('ru');

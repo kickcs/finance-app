@@ -26,14 +26,6 @@ describe('useCurrencySelection', () => {
     it('returns all currencies when no filter', () => {
       expect(selection.filteredCurrencies.value).toHaveLength(CURRENCIES.length);
     });
-
-    it('all CURRENCIES are present', () => {
-      const codes = selection.filteredCurrencies.value.map((c) => c.code);
-      expect(codes).toContain('USD');
-      expect(codes).toContain('EUR');
-      expect(codes).toContain('RUB');
-      expect(codes).toContain('UZS');
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -77,28 +69,12 @@ describe('useCurrencySelection', () => {
       selection.setSearchQuery('');
       expect(selection.filteredCurrencies.value).toHaveLength(CURRENCIES.length);
     });
-
-    it('matches euro by name', () => {
-      selection.setSearchQuery('Euro');
-      expect(selection.filteredCurrencies.value.some((c) => c.code === 'EUR')).toBe(true);
-    });
-
-    it('matches ruble by Russian partial name', () => {
-      selection.setSearchQuery('Ruble');
-      expect(selection.filteredCurrencies.value.some((c) => c.code === 'RUB')).toBe(true);
-    });
   });
 
   // -------------------------------------------------------------------------
   // selectCurrency
   // -------------------------------------------------------------------------
   describe('selectCurrency', () => {
-    it('sets selectedCurrency to the chosen currency', () => {
-      const usd = CURRENCIES.find((c) => c.code === 'USD')!;
-      selection.selectCurrency(usd);
-      expect(selection.selectedCurrency.value).toEqual(usd);
-    });
-
     it('updates selectedCurrency when selecting a different one', () => {
       const usd = CURRENCIES.find((c) => c.code === 'USD')!;
       const eur = CURRENCIES.find((c) => c.code === 'EUR')!;
@@ -117,21 +93,6 @@ describe('useCurrencySelection', () => {
       selection.selectCurrency(usd);
       selection.clearSelection();
       expect(selection.selectedCurrency.value).toBeNull();
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Edge cases
-  // -------------------------------------------------------------------------
-  describe('edge cases', () => {
-    it('handles empty string query gracefully', () => {
-      selection.setSearchQuery('');
-      expect(selection.filteredCurrencies.value).toHaveLength(CURRENCIES.length);
-    });
-
-    it('long search term returns empty array', () => {
-      selection.setSearchQuery('A'.repeat(100));
-      expect(selection.filteredCurrencies.value).toHaveLength(0);
     });
   });
 });

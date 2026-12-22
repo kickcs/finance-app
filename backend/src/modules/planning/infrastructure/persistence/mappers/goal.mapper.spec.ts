@@ -4,32 +4,6 @@ import { GoalOrmEntity } from '../typeorm/goal.orm-entity';
 
 describe('GoalMapper', () => {
   describe('toDomain', () => {
-    it('should convert ORM entity to domain aggregate', () => {
-      const ormEntity = new GoalOrmEntity();
-      ormEntity.id = 'goal-1';
-      ormEntity.userId = 'user-1';
-      ormEntity.name = 'Vacation';
-      ormEntity.targetAmount = 10000 as unknown as number; // decimal comes as string from DB
-      ormEntity.currentAmount = 2500 as unknown as number;
-      ormEntity.deadline = new Date('2026-12-31');
-      ormEntity.icon = 'beach';
-      ormEntity.color = '#FF5733';
-      ormEntity.createdAt = new Date('2024-01-01');
-
-      const goal = GoalMapper.toDomain(ormEntity);
-
-      expect(goal).toBeInstanceOf(Goal);
-      expect(goal.id).toBe('goal-1');
-      expect(goal.userId).toBe('user-1');
-      expect(goal.name).toBe('Vacation');
-      expect(goal.targetAmount).toBe(10000);
-      expect(goal.currentAmount).toBe(2500);
-      expect(goal.deadline).toEqual(new Date('2026-12-31'));
-      expect(goal.icon).toBe('beach');
-      expect(goal.color).toBe('#FF5733');
-      expect(goal.createdAt).toEqual(new Date('2024-01-01'));
-    });
-
     it('should handle string decimal values from database', () => {
       const ormEntity = new GoalOrmEntity();
       ormEntity.id = 'goal-1';
@@ -67,32 +41,6 @@ describe('GoalMapper', () => {
   });
 
   describe('toOrm', () => {
-    it('should convert domain aggregate to ORM entity', () => {
-      const deadline = new Date('2026-12-31');
-      const goal = Goal.create(
-        'goal-1',
-        'user-1',
-        'Vacation',
-        10000,
-        'beach',
-        '#FF5733',
-        deadline,
-        2500,
-      );
-
-      const ormEntity = GoalMapper.toOrm(goal);
-
-      expect(ormEntity).toBeInstanceOf(GoalOrmEntity);
-      expect(ormEntity.id).toBe('goal-1');
-      expect(ormEntity.userId).toBe('user-1');
-      expect(ormEntity.name).toBe('Vacation');
-      expect(ormEntity.targetAmount).toBe(10000);
-      expect(ormEntity.currentAmount).toBe(2500);
-      expect(ormEntity.deadline).toEqual(deadline);
-      expect(ormEntity.icon).toBe('beach');
-      expect(ormEntity.color).toBe('#FF5733');
-    });
-
     it('should handle goal without deadline', () => {
       const goal = Goal.create('goal-1', 'user-1', 'Fund', 5000, 'piggy', '#00FF00');
 

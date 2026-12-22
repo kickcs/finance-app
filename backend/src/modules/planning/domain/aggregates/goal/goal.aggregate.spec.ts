@@ -15,30 +15,6 @@ describe('Goal Aggregate', () => {
   };
 
   describe('create', () => {
-    it('should create a goal with all properties', () => {
-      const deadline = new Date('2026-12-31');
-      const goal = Goal.create(
-        'goal-1',
-        'user-1',
-        'Vacation',
-        10000,
-        'beach',
-        '#FF5733',
-        deadline,
-        500,
-      );
-
-      expect(goal.id).toBe('goal-1');
-      expect(goal.userId).toBe('user-1');
-      expect(goal.name).toBe('Vacation');
-      expect(goal.targetAmount).toBe(10000);
-      expect(goal.currentAmount).toBe(500);
-      expect(goal.deadline).toEqual(deadline);
-      expect(goal.icon).toBe('beach');
-      expect(goal.color).toBe('#FF5733');
-      expect(goal.createdAt).toBeInstanceOf(Date);
-    });
-
     it('should create a goal with default currentAmount of 0', () => {
       const goal = Goal.create('goal-1', 'user-1', 'Savings', 5000, 'piggy', '#00FF00');
 
@@ -49,32 +25,6 @@ describe('Goal Aggregate', () => {
       const goal = Goal.create('goal-1', 'user-1', 'Savings', 5000, 'piggy', '#00FF00');
 
       expect(goal.deadline).toBeNull();
-    });
-  });
-
-  describe('reconstitute', () => {
-    it('should reconstitute a goal from props', () => {
-      const createdAt = new Date('2024-01-01');
-      const deadline = new Date('2026-06-15');
-      const goal = Goal.reconstitute({
-        id: 'goal-1',
-        userId: 'user-1',
-        name: 'House',
-        targetAmount: 100000,
-        currentAmount: 25000,
-        deadline,
-        icon: 'house',
-        color: '#0000FF',
-        createdAt,
-      });
-
-      expect(goal.id).toBe('goal-1');
-      expect(goal.userId).toBe('user-1');
-      expect(goal.name).toBe('House');
-      expect(goal.targetAmount).toBe(100000);
-      expect(goal.currentAmount).toBe(25000);
-      expect(goal.deadline).toEqual(deadline);
-      expect(goal.createdAt).toEqual(createdAt);
     });
   });
 

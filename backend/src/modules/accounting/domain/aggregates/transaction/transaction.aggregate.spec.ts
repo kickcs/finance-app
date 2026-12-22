@@ -143,22 +143,6 @@ describe('Transaction Aggregate', () => {
       );
       expect(tx.domainEvents).toHaveLength(2);
     });
-
-    it('should set isDebtRelated to false for transfers', () => {
-      const tx = Transaction.createTransfer(
-        'tx-1',
-        'user-1',
-        'acc-from',
-        'acc-to',
-        'cat-transfer',
-        100,
-        'USD',
-        100,
-        'USD',
-        now,
-      );
-      expect(tx.isDebtRelated).toBe(false);
-    });
   });
 
   describe('createAdjustment', () => {

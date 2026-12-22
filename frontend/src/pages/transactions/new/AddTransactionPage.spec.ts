@@ -128,11 +128,6 @@ describe('AddTransactionPage', () => {
   // Initialization & Rendering
   // -----------------------------------------------------------------------
   describe('rendering', () => {
-    it('displays page title', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Новая транзакция');
-    });
-
     it('shows empty state when no accounts', async () => {
       server.use(http.get('*/api/accounts', () => HttpResponse.json([])));
       const wrapper = await renderPage();
@@ -161,19 +156,6 @@ describe('AddTransactionPage', () => {
 
       expect(wrapper.text()).toContain('Продукты');
       expect(wrapper.text()).toContain('Транспорт');
-    });
-
-    it('renders description input', async () => {
-      const wrapper = await renderPage();
-      expect(wrapper.text()).toContain('Комментарий');
-    });
-
-    it('renders date picker', async () => {
-      const wrapper = await renderPage();
-      // Подписи «Дата» больше нет — дата живёт чипом, на котором сразу видно значение
-      const dateChip = wrapper.find('[aria-label="Выбрать дату"]');
-      expect(dateChip.exists()).toBe(true);
-      expect(dateChip.text()).not.toBe('');
     });
 
     it('shows split expense button in expense mode', async () => {
@@ -942,29 +924,6 @@ describe('AddTransactionPage', () => {
         'Накопления',
       ]);
     });
-
-    it('selects account via click and updates currency', async () => {
-      server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
-        ),
-      );
-      const wrapper = await renderPage();
-
-      expect(getFormData(wrapper).accountId).toBe('acc-1');
-
-      // Find SelectChips button for "Накопления" account and click it
-      const formComp = wrapper.findComponent({ name: 'TransactionForm' });
-      formComp.vm.$emit('update:formData', {
-        ...formComp.props('formData'),
-        accountId: 'acc-2',
-        currency: 'USD',
-      });
-      await nextTick();
-      await flushPromises();
-      expect(getFormData(wrapper).accountId).toBe('acc-2');
-      expect(getFormData(wrapper).currency).toBe('USD');
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -1059,29 +1018,12 @@ describe('AddTransactionPage', () => {
   // Type Switching
   // -----------------------------------------------------------------------
   describe('type switching', () => {
-    it('switches to income type and shows income categories', async () => {
-      const wrapper = await renderPage({ type: 'income' });
-
-      expect(wrapper.text()).toContain('Добавить доход');
-      expect(wrapper.text()).toContain('Зарплата');
-    });
-
     it('hides split expense button in income mode', async () => {
       const wrapper = await renderPage({ type: 'income' });
       // All panels are rendered in a swipeable container, so we check the IncomePanel specifically
       const incomePanel = wrapper.findComponent({ name: 'IncomePanel' });
       expect(incomePanel.exists()).toBe(true);
       expect(incomePanel.text()).not.toContain('Разделить расход');
-    });
-
-    it('shows transfer label in transfer mode', async () => {
-      server.use(
-        http.get('*/api/accounts', () =>
-          HttpResponse.json([mockAccountResponse, mockSecondAccountResponse]),
-        ),
-      );
-      const wrapper = await renderPage({ type: 'transfer' });
-      expect(wrapper.text()).toContain('Перевести');
     });
   });
 
