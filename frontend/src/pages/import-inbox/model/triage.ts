@@ -1,5 +1,6 @@
 import type { ImportedTransactionType } from '@/entities/imported-transaction';
 import { suggestsCryptoPurchase } from './cryptoPurchase';
+import type { OperationType } from './reviewRows';
 
 /** Вопросы инбокса в том порядке, в котором они задаются. */
 export type QuestionKind = 'amount' | 'account' | 'debt' | 'p2p' | 'cafe' | 'category';
@@ -11,7 +12,7 @@ export interface TriageInput {
   merchant: string | null;
   suggestedCategoryId: string | null;
 
-  type: 'expense' | 'income' | 'transfer';
+  type: OperationType;
   isCrypto: boolean;
   amount: number;
   currency: string;

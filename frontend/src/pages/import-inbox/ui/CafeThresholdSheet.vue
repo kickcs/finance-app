@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue';
 import { UButton, UInput, UCheckMark, useToast } from '@/shared/ui';
 import { UOverlay } from '@/shared/ui/overlay';
-import { DEFAULT_WIDGET_ORDER } from '@/shared/config/dashboard';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import { cafeThresholdPresets, thresholdAmount } from '../model/cafeSplit';
 import { injectImportReview } from '../model/useImportReview';
@@ -41,14 +40,7 @@ async function save(threshold: number | null) {
   emit('update:open', false);
   if (threshold === current.value) return;
   try {
-    await review.updateDashboardSettings({
-      ...(review.dashboardSettings.value ?? {
-        widget_order: DEFAULT_WIDGET_ORDER,
-        hidden_widgets: [],
-        hidden_account_ids: [],
-      }),
-      cafe_split_threshold: threshold,
-    });
+    await review.updateDashboardSettings({ cafe_split_threshold: threshold });
   } catch (e) {
     console.error('Failed to save cafe threshold:', e);
     toast({ title: 'Не удалось сохранить', description: 'Попробуйте ещё раз', variant: 'error' });

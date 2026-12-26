@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { ImportDraft } from '../model/importDraft';
-import { reviewRows } from '../model/reviewRows';
 import { injectImportReview } from '../model/useImportReview';
 import ActionChip from './ActionChip.vue';
 
@@ -11,19 +10,13 @@ const props = defineProps<{ draft: ImportDraft }>();
 const review = injectImportReview();
 const { open: openSheet } = review.sheets;
 
-const rows = computed(() => reviewRows(props.draft.reviewType, props.draft.hasDebtAssign));
-
-const splitLabel = computed(() => {
-  const { participants, isIncluded } = props.draft.split.splitData;
-  return props.draft.hasSplit
-    ? `Разделено на ${participants.length + (isIncluded ? 1 : 0)}`
-    : 'Разделить';
-});
+const splitLabel = computed(() =>
+  props.draft.hasSplit ? `Разделено на ${props.draft.splitCount}` : 'Разделить',
+);
 // Операция записана, а долги участников нет: повтор ждёт исправленного разделения.
 const canEditSplit = computed(() => {
-  const { record, status, hasSplit } = props.draft;
-  if (status !== 'idle') return false;
-  return !record || (record.kind === 'transaction' && hasSplit && !record.splitDebtsCreated);
+  const { record, status } = props.draft;
+  return status === 'idle' && (!record || record.splitDebts === 'partial');
 });
 
 const debtLabel = computed(() => {
@@ -44,7 +37,7 @@ const debtLabel = computed(() => {
   />
 
   <ActionChip
-    v-if="rows.split"
+    v-if="draft.rows.split"
     icon="group"
     :label="splitLabel"
     :active="draft.hasSplit"

@@ -1,4 +1,4 @@
-import { computed, reactive, ref, shallowReactive, shallowRef } from 'vue';
+import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
@@ -15,7 +15,7 @@ import {
   validateDebtAssign,
   type DebtAssignState,
 } from './debtAssign';
-import type { ReviewType } from './reviewRows';
+import { reviewRows, type OperationType, type ReviewType } from './reviewRows';
 import type { QuestionKind } from './triage';
 
 /** Что уже записано по импорту: повтор продолжает с этого места и не создаёт дублей. */
@@ -27,7 +27,8 @@ export interface ImportRecord {
   /** Вторая часть оплаты с двух счетов — откат убирает её вместе с первой. */
   siblingId?: string | null;
   commissionCreated?: boolean;
-  splitDebtsCreated?: boolean;
+  /** `partial` — долги могли создаться не все: повтор сначала отменит операцию вместе с ними. */
+  splitDebts?: 'created' | 'partial';
 }
 
 export interface DraftReferences {
@@ -49,7 +50,7 @@ export function accountHoldsCurrency(
  */
 export function createImportDraft(source: ImportedTransaction) {
   const item = shallowRef(source);
-  const { formData, isValid, setType, updateField } = useTransactionForm();
+  const { formData, isValid, secondPartError, setType, updateField } = useTransactionForm();
   const split = useSplitExpense(() => formData.value.amount);
   const debtAssign = ref<DebtAssignState>(emptyDebtAssign());
   const isCrypto = ref(false);
@@ -61,6 +62,7 @@ export function createImportDraft(source: ImportedTransaction) {
   const record = ref<ImportRecord | null>(null);
   /** Вопрос на момент начала записи: пока она идёт, строка не должна сменить группу. */
   const heldQuestion = ref<QuestionKind | null>(null);
+  const isOnFullScreen = ref(false);
 
   const baseType = source.type === 'income' ? 'income' : 'expense';
   setType(baseType);
@@ -74,8 +76,12 @@ export function createImportDraft(source: ImportedTransaction) {
   /** Сумма из уведомления — первая часть оплаты; вторая добавляется к ней сверху. */
   const bankAmount = computed(() => Math.abs(item.value.amount ?? 0));
   const secondPartAnchor = computed(() => (needsManualAmount.value ? 'total' : 'primary'));
+  /** Пока сумму не ввели, валюту операции ещё может задать счёт. */
+  const currencyFollowsAccount = computed(
+    () => needsManualAmount.value && formData.value.amount <= 0,
+  );
 
-  const type = computed<'expense' | 'income' | 'transfer'>(() =>
+  const type = computed<OperationType>(() =>
     formData.value.type === 'income' || formData.value.type === 'transfer'
       ? formData.value.type
       : 'expense',
@@ -88,9 +94,15 @@ export function createImportDraft(source: ImportedTransaction) {
   const debtFee = computed(() =>
     hasDebtAssign.value && debtDirection.value === 'given' ? debtAssign.value.fee : 0,
   );
+  const rows = computed(() => reviewRows(reviewType.value, hasDebtAssign.value));
   const hasSplit = computed(
     () => split.splitData.value.enabled && split.splitData.value.participants.length > 0,
   );
+  /** На сколько человек разделено, считая самого пользователя. */
+  const splitCount = computed(() => {
+    const { participants, isIncluded } = split.splitData.value;
+    return participants.length + (isIncluded ? 1 : 0);
+  });
 
   const isRecorded = computed(() => record.value !== null);
   /** Правки уже ни на что не повлияют: запись идёт или прошла. */
@@ -111,7 +123,7 @@ export function createImportDraft(source: ImportedTransaction) {
     if (hasSplit.value && !split.isValid.value) {
       return split.validationError.value || 'Проверьте данные разделения расхода';
     }
-    return canRecord.value ? null : 'Заполните сумму и категорию';
+    return canRecord.value ? null : (secondPartError.value ?? 'Заполните сумму и категорию');
   }
 
   /** Ответ, который закрывает вопрос и ничего не меняет в самой операции. */
@@ -161,7 +173,7 @@ export function createImportDraft(source: ImportedTransaction) {
     debtAssign.value = emptyDebtAssign();
   }
 
-  function applyType(next: 'expense' | 'income' | 'transfer') {
+  function applyType(next: OperationType) {
     if (next === formData.value.type) return;
     if (next === 'transfer') {
       dropSecondPart();
@@ -171,8 +183,14 @@ export function createImportDraft(source: ImportedTransaction) {
     setType(next);
   }
 
+  /** Перевод и покупку криптовалюты заполняют только на полном экране. */
+  const needsFullScreen = computed(() => isCrypto.value || type.value === 'transfer');
+  /** Форма до перехода к ним: незаконченные счета и валюта не должны утечь в расход. */
+  let plainForm: TransactionFormData | null = null;
+
   function pickType(next: ReviewType) {
     if ((next === 'crypto') !== isCrypto.value) error.value = null;
+    if (!needsFullScreen.value) plainForm = { ...formData.value };
     isCrypto.value = next === 'crypto';
     if (next !== 'crypto') applyType(next);
   }
@@ -200,21 +218,29 @@ export function createImportDraft(source: ImportedTransaction) {
     const account = references.accounts.find((a) => a.id === item.value.suggested_account_id);
     if (!account) return;
     // Без нужной валюты на счёте операция записалась бы в чужой валюте — пусть счёт выберут руками.
-    if (needsManualAmount.value || accountHoldsCurrency(account, item.value.currency)) {
+    if (currencyFollowsAccount.value || accountHoldsCurrency(account, formData.value.currency)) {
       selectAccount(account);
     }
   }
 
   /** Банк мог прислать отмену и уменьшить сумму; правку человека не перетираем. */
   function followServerAmount(next: ImportedTransaction) {
-    if (next.amount === item.value.amount) return;
-    const second = formData.value.secondPart?.amount ?? 0;
-    const untouched = formData.value.amount === bankAmount.value + second;
-    if (untouched) updateField('amount', Math.abs(next.amount ?? 0) + second);
+    const before = bankAmount.value;
+    const after = Math.abs(next.amount ?? 0);
+    if (after === before) return;
+    const follow = (form: TransactionFormData): TransactionFormData => {
+      const second = form.secondPart?.amount ?? 0;
+      return form.amount === before + second ? { ...form, amount: after + second } : form;
+    };
+    formData.value = follow(formData.value);
+    if (plainForm) plainForm = follow(plainForm);
   }
+
+  let latestReferences: DraftReferences | null = null;
 
   /** Принимает свежие данные сервера и подставляет подсказки, как только есть из чего. */
   function sync(next: ImportedTransaction, references: DraftReferences) {
+    latestReferences = references;
     if (isLocked.value) return;
     followServerAmount(next);
     item.value = next;
@@ -222,16 +248,36 @@ export function createImportDraft(source: ImportedTransaction) {
     prefillCategory(references);
   }
 
-  /** Незаконченные перевод и крипта живут только на полном экране — в инбокс не уносим. */
-  function leaveFullScreen(references: DraftReferences) {
-    if (isLocked.value || (!isCrypto.value && type.value !== 'transfer')) return;
-    isCrypto.value = false;
-    if (type.value === 'transfer') {
-      applyType(baseType);
-      decidedCategory = null;
+  /** В инбокс уходит только то, что в нём видно и можно поправить. */
+  function dropUnfinished() {
+    if (needsFullScreen.value && plainForm) {
+      const { date, description } = formData.value;
+      formData.value = { ...plainForm, date, description };
+      isCrypto.value = false;
     }
-    sync(item.value, references);
+    const isForeign = !needsManualAmount.value && formData.value.currency !== item.value.currency;
+    if (isForeign || secondPartError.value) dropSecondPart();
+    if (isForeign) {
+      const { currency } = item.value;
+      formData.value = { ...formData.value, accountId: null, currency, amount: bankAmount.value };
+    }
+    if (latestReferences) sync(item.value, latestReferences);
   }
+
+  function enterFullScreen() {
+    isOnFullScreen.value = true;
+  }
+  function leaveFullScreen() {
+    isOnFullScreen.value = false;
+  }
+  // С экрана могли уйти посреди записи: тогда чистим, когда она сорвётся.
+  watch(
+    () => isOnFullScreen.value || isLocked.value,
+    (isKept) => {
+      if (!isKept) dropUnfinished();
+    },
+    { flush: 'sync' },
+  );
 
   return reactive({
     item,
@@ -244,6 +290,7 @@ export function createImportDraft(source: ImportedTransaction) {
     error,
     record,
     heldQuestion,
+    isOnFullScreen,
 
     type,
     reviewType,
@@ -251,10 +298,13 @@ export function createImportDraft(source: ImportedTransaction) {
     needsManualAmount,
     bankAmount,
     secondPartAnchor,
+    currencyFollowsAccount,
     debtDirection,
     debtFee,
     hasDebtAssign,
+    rows,
     hasSplit,
+    splitCount,
     isRecorded,
     isLocked,
     canRecord,
@@ -269,6 +319,7 @@ export function createImportDraft(source: ImportedTransaction) {
     resetDebtAssign,
     pickType,
     sync,
+    enterFullScreen,
     leaveFullScreen,
   });
 }

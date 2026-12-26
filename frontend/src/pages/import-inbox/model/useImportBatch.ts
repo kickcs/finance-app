@@ -38,9 +38,11 @@ export function useImportBatch(review: ImportReview) {
     try {
       for (const [index, draft] of queue.entries()) {
         review.batch.value = { current: index + 1, total: queue.length };
-        // Пока шла очередь, операцию могли отклонить, записать отдельно или вернуть к вопросу.
+        // Пока шла очередь, операцию могли отклонить, записать отдельно, вернуть к вопросу
+        // или открыть для правки.
         const isGone = review.drafts.get(draft.item.id) !== draft;
         if (isGone || draft.status !== 'idle' || review.questionOf(draft) !== null) continue;
+        if (review.isBeingEdited(draft)) continue;
         const outcome = await recordOne(draft);
         if (outcome === 'done') recorded++;
         else if (outcome !== 'busy') failed++;

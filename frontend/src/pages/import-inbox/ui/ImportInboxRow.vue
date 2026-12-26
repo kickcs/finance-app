@@ -13,6 +13,7 @@ import ActionChip from './ActionChip.vue';
 import DraftActions from './DraftActions.vue';
 import DraftFields from './DraftFields.vue';
 import ImportQuestion from './ImportQuestion.vue';
+import './unfold.css';
 
 const props = defineProps<{
   draft: ImportDraft;
@@ -52,16 +53,11 @@ const badge = computed(() => {
 
 /** Готовая строка говорит, куда запишется операция; вопрос — откуда она пришла. */
 const subtitle = computed(() => {
-  const { item, hasDebtAssign, debtAssign, hasSplit, split } = props.draft;
+  const { item, hasDebtAssign, debtAssign, hasSplit, splitCount } = props.draft;
   const time = importTimeLabel(item);
   if (props.question) return [item.card_mask, time].filter(Boolean).join(', ');
   if (hasDebtAssign) return `Долг: ${debtAssign.personName}, ${time}`;
-  const { participants, isIncluded } = split.splitData;
-  return [
-    category.value?.name,
-    hasSplit && `разделено на ${participants.length + (isIncluded ? 1 : 0)}`,
-    time,
-  ]
+  return [category.value?.name, hasSplit && `разделено на ${splitCount}`, time]
     .filter(Boolean)
     .join(', ');
 });
@@ -134,7 +130,7 @@ const isSaving = computed(() => props.draft.status === 'saving');
       <span
         :class="
           cn(
-            'flex size-8 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 group-active:scale-90 group-focus-visible:ring-2 group-focus-visible:ring-primary motion-reduce:transition-none',
+            'flex size-8 items-center justify-center rounded-full transition-transform duration-200 group-active:scale-90 group-focus-visible:ring-2 group-focus-visible:ring-primary motion-reduce:transition-none',
             isDone
               ? 'record-done bg-success text-text-primary-dark'
               : 'inset-ring-[1.5px] inset-ring-border-light text-text-tertiary-light dark:inset-ring-border-dark dark:text-text-tertiary-dark',
@@ -148,7 +144,7 @@ const isSaving = computed(() => props.draft.status === 'saving');
   </div>
 
   <div v-if="failure && draft.status === 'idle'" class="pb-3 pl-[3.75rem] pr-3 space-y-2">
-    <p class="text-[0.8125rem] leading-snug text-danger">{{ failure }}</p>
+    <p class="text-body-sm leading-snug text-danger">{{ failure }}</p>
     <ActionChip v-if="!question" icon="refresh" label="Повторить" @click="emit('record')" />
   </div>
 
@@ -189,8 +185,6 @@ const isSaving = computed(() => props.draft.status === 'saving');
     </div>
   </Transition>
 </template>
-
-<style src="./unfold.css"></style>
 
 <style scoped>
 .record-done {

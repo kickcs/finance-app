@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { amountLabel, cleanMerchantName, importTimeLabel, importTitle } from './importLabels';
+import {
+  amountLabel,
+  cleanMerchantName,
+  importMomentLabel,
+  importTimeLabel,
+  importTitle,
+} from './importLabels';
 
 describe('cleanMerchantName', () => {
   it('обрезает город после >', () => {
@@ -48,6 +54,13 @@ describe('importTimeLabel', () => {
     expect(importTimeLabel(at(2026, 8, 27, 9, 5))).toBe('09:05');
     expect(importTimeLabel(at(2026, 8, 26, 23, 59))).toBe('вчера, 23:59');
     expect(importTimeLabel(at(2026, 8, 25, 8, 0))).toBe('25 сент., 08:00');
+  });
+
+  it('на полном экране день назван всегда, и считается он по календарю', () => {
+    const label = (...date: Parameters<typeof at>) => importMomentLabel(at(...date).occurred_at);
+    expect(label(2026, 8, 27, 9, 5)).toBe('Сегодня, 09:05');
+    expect(label(2026, 8, 26, 23, 59)).toBe('Вчера, 23:59');
+    expect(label(2026, 8, 25, 8, 0)).toBe('25 сент., 08:00');
   });
 
   it('без даты операции берёт время получения', () => {

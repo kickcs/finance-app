@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
 import { goBackOr } from '@/app/router';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { AppHeader } from '@/widgets/header';
 import { EmptyState, SkeletonListItem, UIcon, UBadge } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
@@ -15,6 +15,7 @@ import AccountBalancesStrip from './ui/AccountBalancesStrip.vue';
 import ImportInboxRow from './ui/ImportInboxRow.vue';
 import ImportSheets from './ui/ImportSheets.vue';
 import RecordAllBar from './ui/RecordAllBar.vue';
+import './ui/unfold.css';
 
 const router = useRouter();
 
@@ -81,7 +82,7 @@ function goBack() {
 }
 
 const HEADER_BUTTON =
-  'relative flex size-9 items-center justify-center rounded-full border border-border-light bg-surface-light text-text-secondary-light outline-none transition-transform active:scale-95 dark:border-border-dark dark:bg-surface-dark dark:text-text-secondary-dark focus-visible:ring-2 focus-visible:ring-primary after:absolute after:-inset-1';
+  'relative flex size-9 items-center justify-center rounded-full border border-border-light bg-surface-light text-text-secondary-light outline-none transition-transform active:scale-95 dark:border-border-dark dark:bg-surface-dark dark:text-text-secondary-dark focus-visible:ring-2 focus-visible:ring-primary after:absolute after:-inset-1 disabled:opacity-50';
 </script>
 
 <template>
@@ -108,6 +109,7 @@ const HEADER_BUTTON =
             type="button"
             aria-label="Когда спрашивать про кафе"
             :class="HEADER_BUTTON"
+            :disabled="!review.profile.value"
             @click="sheets.open('threshold')"
           >
             <UIcon name="tune" size="sm" />
@@ -166,7 +168,7 @@ const HEADER_BUTTON =
                 <div class="flex items-baseline justify-between gap-3 px-1 pt-1 pb-2">
                   <h2
                     :id="`${group.id}-title`"
-                    class="text-[0.90625rem] font-semibold text-text-primary-light dark:text-text-primary-dark"
+                    class="text-body font-semibold text-text-primary-light dark:text-text-primary-dark"
                   >
                     {{ group.title }}
                   </h2>
@@ -221,5 +223,3 @@ const HEADER_BUTTON =
     <ImportSheets @dismiss="review.dismiss" />
   </div>
 </template>
-
-<style src="./ui/unfold.css"></style>

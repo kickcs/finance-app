@@ -1,10 +1,18 @@
-import type { TransactionFormData } from '@/features/add-transaction';
-
 /**
  * Тип операции на экране подтверждения. «Покупка криптовалюты» — не тип транзакции, а режим
  * страницы: записывается она обычным переводом на счёт места.
  */
 export type ReviewType = 'expense' | 'income' | 'transfer' | 'crypto';
+
+/** Чем операция станет в истории: покупка криптовалюты там — перевод. */
+export type OperationType = Exclude<ReviewType, 'crypto'>;
+
+export const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
+  expense: 'Расход',
+  income: 'Доход',
+  transfer: 'Перевод',
+  crypto: 'Покупка криптовалюты',
+};
 
 export interface ReviewRowsVisibility {
   /** Строка «Счёт» (расход/доход; у перевода счета внутри TransferPanel). */
@@ -27,10 +35,7 @@ export interface ReviewRowsVisibility {
  * тогда фиксированная (debt_given/debt_taken), а разделение расхода
  * недоступно (сумма целиком уходит в долг).
  */
-export function reviewRows(
-  type: TransactionFormData['type'] | 'crypto',
-  debtAssigned = false,
-): ReviewRowsVisibility {
+export function reviewRows(type: ReviewType, debtAssigned = false): ReviewRowsVisibility {
   const crypto = type === 'crypto';
   const transfer = type === 'transfer';
   return {

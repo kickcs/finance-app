@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query';
 import { queryKeys } from '../queryKeys';
 import { profileApi } from '../services/profileApi';
 import type { Profile, DashboardSettings } from '../database.types';
+import { DEFAULT_WIDGET_ORDER } from '@/shared/config/dashboard';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import type { AppLocale } from '@/shared/i18n';
 
@@ -94,9 +95,19 @@ export function useProfile(userId: MaybeRefOrGetter<string | null>) {
 
   const dashboardSettings = computed(() => profile.value?.dashboard_settings ?? null);
 
-  async function updateDashboardSettings(settings: DashboardSettings) {
-    // Экраны присылают только свои поля: остальные настройки не должны пропасть из кэша.
-    return updateProfile({ dashboard_settings: { ...dashboardSettings.value, ...settings } });
+  /** Экран присылает только свои поля, остальные берём из профиля. */
+  async function updateDashboardSettings(settings: Partial<DashboardSettings>) {
+    // Без профиля значения по умолчанию стёрли бы сохранённые.
+    if (!profile.value) throw new Error('Profile is not loaded');
+    return updateProfile({
+      dashboard_settings: {
+        widget_order: DEFAULT_WIDGET_ORDER,
+        hidden_widgets: [],
+        hidden_account_ids: [],
+        ...dashboardSettings.value,
+        ...settings,
+      },
+    });
   }
 
   return {

@@ -1,7 +1,8 @@
-import { computed, toValue, type MaybeRefOrGetter } from 'vue';
+import { computed, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { until } from '@vueuse/core';
 import { navigateBackTo } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import type { ImportDraft } from '../model/importDraft';
 import type { ImportReview } from '../model/useImportReview';
 
@@ -16,8 +17,11 @@ export function useImportQueue(
   /** «2 из 5» — позиция текущего импорта в очереди на подтверждение. */
   const positionLabel = computed(() => {
     const draft = toValue(current);
-    const index = draft ? review.ordered.value.indexOf(draft) : -1;
-    return index === -1 ? '' : `${index + 1} из ${review.ordered.value.length}`;
+    if (!draft) return '';
+    // Записанная ещё мгновение складывается в инбоксе, но в очереди её уже нет.
+    const queue = review.ordered.value.filter((d) => d === draft || d.status !== 'done');
+    const index = queue.indexOf(draft);
+    return index === -1 ? '' : `${index + 1} из ${queue.length}`;
   });
 
   /** Операции после текущей, затем с начала списка. */
@@ -43,6 +47,19 @@ export function useImportQueue(
         : { name: ROUTE_NAMES.IMPORT_INBOX },
     );
   }
+
+  // Операцию мог уже писать инбокс: дождёмся итога и пойдём дальше, как после своей записи.
+  watch(
+    () => toValue(current),
+    (draft) => {
+      if (!draft || draft.status === 'idle') return;
+      advanceAfter(draft, async () => {
+        await until(() => draft.status).not.toBe('saving');
+        return draft.status === 'done';
+      });
+    },
+    { immediate: true },
+  );
 
   function goToInbox() {
     navigateBackTo({ name: ROUTE_NAMES.IMPORT_INBOX });

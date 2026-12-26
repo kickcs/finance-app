@@ -18,6 +18,7 @@ import {
   invalidateAccountRelated,
   invalidateDebtRelated,
 } from '@/shared/api/invalidation';
+import { HttpError } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
 import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS, getCategoryById } from '@/entities/category';
@@ -454,7 +455,12 @@ export function useSubmitTransaction() {
         await debtsApi.delete(debt.id);
       }
 
-      await transactionsApi.delete(transactionId);
+      try {
+        await transactionsApi.delete(transactionId);
+      } catch (e) {
+        // Уже удалили из истории — отменять нечего.
+        if (!(e instanceof HttpError && e.status === 404)) throw e;
+      }
       removeTransactionsFromCaches(
         queryClient,
         userId,

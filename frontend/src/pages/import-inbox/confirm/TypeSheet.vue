@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { UIcon, IconBadge } from '@/shared/ui';
 import { UOverlay } from '@/shared/ui/overlay';
-import type { ReviewType } from '../model/reviewRows';
+import { REVIEW_TYPE_LABELS, type ReviewType } from '../model/reviewRows';
 import { CRYPTO_PURCHASE_COLOR } from '../model/cryptoPurchase';
 
 const props = defineProps<{
@@ -17,16 +17,11 @@ const emit = defineEmits<{
   'update:modelValue': [value: ReviewType];
 }>();
 
-const OPTIONS: { type: ReviewType; label: string; icon: string; color: string }[] = [
-  { type: 'expense', label: 'Расход', icon: 'trending_down', color: '#ef4444' },
-  { type: 'income', label: 'Доход', icon: 'trending_up', color: '#22c55e' },
-  { type: 'transfer', label: 'Перевод', icon: 'swap_horiz', color: '#4f46e5' },
-  {
-    type: 'crypto',
-    label: 'Покупка криптовалюты',
-    icon: 'candlestick_chart',
-    color: CRYPTO_PURCHASE_COLOR,
-  },
+const OPTIONS: { type: ReviewType; icon: string; color: string }[] = [
+  { type: 'expense', icon: 'trending_down', color: '#ef4444' },
+  { type: 'income', icon: 'trending_up', color: '#22c55e' },
+  { type: 'transfer', icon: 'swap_horiz', color: '#4f46e5' },
+  { type: 'crypto', icon: 'candlestick_chart', color: CRYPTO_PURCHASE_COLOR },
 ];
 
 const options = computed(() =>
@@ -70,7 +65,7 @@ function pick(type: ReviewType) {
               : 'text-text-primary-light dark:text-text-primary-dark'
           "
         >
-          {{ option.label }}
+          {{ REVIEW_TYPE_LABELS[option.type] }}
         </span>
         <UIcon v-if="option.type === modelValue" name="check" size="sm" class="text-primary" />
       </button>

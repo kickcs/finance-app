@@ -3,6 +3,7 @@ import { computed, ref, useId } from 'vue';
 import { UButton } from '@/shared/ui/button';
 import { UInput } from '@/shared/ui/input';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
+import { cn } from '@/shared/lib/utils';
 import { thresholdAmount } from '../model/cafeSplit';
 import {
   debtsCountLabel,
@@ -41,7 +42,12 @@ const accounts = computed(() => review.accountsFor(props.draft));
 const question = computed<{ lead: string; rest?: string }>(() => {
   switch (props.kind) {
     case 'amount':
-      return { lead: 'Сколько?', rest: 'Банк не прислал сумму.' };
+      return {
+        lead: 'Сколько?',
+        rest: props.draft.needsManualAmount
+          ? 'Банк не прислал сумму.'
+          : 'Банк отменил всю сумму. Если платежа не было, отклоните операцию.',
+      };
     case 'account':
       if (accounts.value.length === 0) {
         return {
@@ -91,7 +97,7 @@ function continueAs(type: 'transfer' | 'crypto') {
   <div role="group" :aria-labelledby="questionId" class="space-y-2" :data-question="kind">
     <p
       :id="questionId"
-      class="text-[0.8125rem] leading-snug text-text-secondary-light dark:text-text-secondary-dark"
+      class="text-body-sm leading-snug text-text-secondary-light dark:text-text-secondary-dark"
     >
       <b class="font-semibold text-text-primary-light dark:text-text-primary-dark">
         {{ question.lead }}
@@ -99,11 +105,13 @@ function continueAs(type: 'transfer' | 'crypto') {
       {{ question.rest }}
       <span
         v-if="kind === 'debt' && difference"
-        class="block"
         :class="
-          isOwedToMe
-            ? 'text-debt-given-text dark:text-debt-given'
-            : 'text-debt-received-text dark:text-debt-received'
+          cn(
+            'block',
+            isOwedToMe
+              ? 'text-debt-given-text dark:text-debt-given'
+              : 'text-debt-received-text dark:text-debt-received',
+          )
         "
       >
         {{ difference }}

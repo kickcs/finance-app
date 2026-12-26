@@ -5,7 +5,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/primitives/
 import { Calendar } from '@/shared/ui/primitives/calendar';
 import { formatDate } from '@/shared/lib/format/date';
 import type { ImportDraft } from '../model/importDraft';
-import { reviewRows } from '../model/reviewRows';
 import { injectImportReview } from '../model/useImportReview';
 import ReviewFieldRow from './ReviewFieldRow.vue';
 
@@ -14,8 +13,6 @@ const props = defineProps<{ draft: ImportDraft; nested?: boolean }>();
 
 const review = injectImportReview();
 const { open: openSheet } = review.sheets;
-
-const rows = computed(() => reviewRows(props.draft.reviewType, props.draft.hasDebtAssign));
 
 const accountName = computed(() => {
   const names = [review.accountOf(props.draft)?.name];
@@ -39,7 +36,7 @@ function selectDate(value: DateValue | undefined) {
 
 <template>
   <ReviewFieldRow
-    v-if="rows.account"
+    v-if="draft.rows.account"
     icon="account_balance_wallet"
     label="Счёт"
     :hint="nested ? draft.item.card_mask : undefined"
@@ -51,7 +48,7 @@ function selectDate(value: DateValue | undefined) {
   <slot name="after-account" />
 
   <ReviewFieldRow
-    v-if="rows.category"
+    v-if="draft.rows.category"
     icon="sell"
     label="Категория"
     :value="review.categoryOf(draft)?.name"
@@ -61,7 +58,7 @@ function selectDate(value: DateValue | undefined) {
   />
   <slot name="after-category" />
 
-  <Popover v-if="rows.date" v-model:open="calendarOpen">
+  <Popover v-if="draft.rows.date" v-model:open="calendarOpen">
     <PopoverTrigger as-child>
       <ReviewFieldRow
         icon="calendar_today"

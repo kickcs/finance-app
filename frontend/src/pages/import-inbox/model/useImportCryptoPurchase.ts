@@ -1,4 +1,4 @@
-import { computed, type MaybeRefOrGetter, type Ref } from 'vue';
+import { computed, toRef, type MaybeRefOrGetter, type Ref } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
@@ -25,8 +25,6 @@ import { placeNote, type CryptoTicket } from './cryptoPurchase';
 export interface CryptoPurchaseSource {
   accountId: string | null;
   currency: string;
-  /** Сумма из уведомления; `null` — банк её не прислал, списанное вводят в билете. */
-  amount: number | null;
 }
 
 type ConfirmImported = Parameters<typeof useCryptoRecordSubmit>[0]['confirmImported'];
@@ -43,13 +41,15 @@ export function useImportCryptoPurchase(options: {
   baseCurrency: MaybeRefOrGetter<string>;
   accounts: Ref<AccountWithBalances[]>;
   source: () => CryptoPurchaseSource;
+  /** Списано: сумма из уведомления или введённая руками. */
+  sent: Ref<number>;
   /** Поля билета хранит черновик импорта: уход с экрана их не теряет. */
   ticket: CryptoTicket;
   /** Справочник и курсы нужны только в этом режиме — до него их не запрашиваем. */
   active: MaybeRefOrGetter<boolean>;
   confirmImported: ConfirmImported;
 }) {
-  const { accounts, ticket } = options;
+  const { accounts, ticket, sent } = options;
   const { currencies, usdPriceOf } = useUsdPrices({
     userId: options.userId,
     baseCurrency: options.baseCurrency,
@@ -60,18 +60,8 @@ export function useImportCryptoPurchase(options: {
     confirmImported: options.confirmImported,
   });
 
-  const sent = computed({
-    get: () => options.source().amount ?? ticket.sent,
-    set: (value) => (ticket.sent = value),
-  });
-  const received = computed({
-    get: () => ticket.received,
-    set: (value) => (ticket.received = value),
-  });
-  const otherName = computed({
-    get: () => ticket.otherName,
-    set: (value) => (ticket.otherName = value),
-  });
+  const received = toRef(ticket, 'received');
+  const otherName = toRef(ticket, 'otherName');
 
   const place = computed<PlaceChoice | null>({
     get: () => ticket.place ?? defaultPlaceChoice(accounts.value),

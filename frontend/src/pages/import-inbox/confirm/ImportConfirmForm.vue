@@ -5,13 +5,12 @@ import { HeroAmount, TransferPanel, usePanelState } from '@/features/add-transac
 import { PaymentPartsEditor, secondPartCandidates } from '@/features/payment-group';
 import { cryptoRecordToast } from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import PlaceNameField from '@/features/add-crypto/ui/PlaceNameField.vue';
-import { formatDate, formatRelativeDate } from '@/shared/lib/format/date';
 import { cn } from '@/shared/lib/utils';
 import { vSharedElement } from '@/shared/lib/view-transition';
 import type { RepaymentGroup } from '../model/debtRepayment';
 import type { ImportDraft } from '../model/importDraft';
-import { importTitle } from '../model/importLabels';
-import { reviewRows } from '../model/reviewRows';
+import { importMomentLabel, importTitle } from '../model/importLabels';
+import { REVIEW_TYPE_LABELS } from '../model/reviewRows';
 import type { QuestionKind } from '../model/triage';
 import { useImportCryptoPurchase } from '../model/useImportCryptoPurchase';
 import { injectImportReview } from '../model/useImportReview';
@@ -34,22 +33,14 @@ const review = injectImportReview();
 const { accounts, baseCurrency, userId } = review;
 const { toast } = useToast();
 
-const rows = computed(() => reviewRows(props.draft.reviewType, props.draft.hasDebtAssign));
+const rows = computed(() => props.draft.rows);
 
 // --- Шапка: тип, время, сумма, откуда пришло ----------------------------------
-const TYPE_LABELS = {
-  expense: 'Расход',
-  income: 'Доход',
-  transfer: 'Перевод',
-  crypto: 'Покупка криптовалюты',
-};
 const typeSheetOpen = ref(false);
 
-/** «Сегодня, 19:19» */
 const occurredAt = computed(() => {
   const { occurred_at } = props.draft.item;
-  if (!occurred_at) return '';
-  return `${formatRelativeDate(new Date(occurred_at))}, ${formatDate(occurred_at, { format: 'time' })}`;
+  return occurred_at ? importMomentLabel(occurred_at) : '';
 });
 /** «ZOOMRAD P2P UZ2HU, *1951» */
 const sourceLine = computed(() =>
@@ -121,7 +112,11 @@ const purchase = useImportCryptoPurchase({
   source: () => ({
     accountId: props.draft.formData.accountId,
     currency: cryptoCurrency.value,
-    amount: props.draft.needsManualAmount ? null : props.draft.bankAmount,
+  }),
+  sent: computed({
+    get: () =>
+      props.draft.needsManualAmount ? props.draft.formData.amount : props.draft.bankAmount,
+    set: (value) => props.draft.updateField('amount', value),
   }),
   ticket: props.draft.cryptoTicket,
   active: () => props.draft.isCrypto,
@@ -175,7 +170,8 @@ function dismiss() {
   props.advanceAfter(props.draft, () => review.dismiss(props.draft));
 }
 
-onBeforeUnmount(() => review.leaveFullScreen(props.draft));
+props.draft.enterFullScreen();
+onBeforeUnmount(() => props.draft.leaveFullScreen());
 </script>
 
 <template>
@@ -200,7 +196,7 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
             data-testid="type-button"
             @click="typeSheetOpen = true"
           >
-            {{ TYPE_LABELS[draft.reviewType] }}
+            {{ REVIEW_TYPE_LABELS[draft.reviewType] }}
             <UIcon
               name="expand_more"
               size="xs"
@@ -218,7 +214,8 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
         <template v-if="!rows.cryptoTicket">
           <HeroAmount
             v-if="!rows.transferPanel"
-            class="mt-2"
+            class="mt-2 inert:opacity-60"
+            :inert="draft.isLocked"
             :amount="draft.formData.amount"
             :currency="draft.formData.currency"
             :currency-symbol="currencySymbol"
@@ -229,7 +226,6 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
               selectedAccount && !draft.formData.secondPart ? currentBalance : undefined
             "
             :autofocus="draft.needsManualAmount"
-            :class="draft.isLocked && 'pointer-events-none opacity-60'"
             @update:amount="draft.setAmount($event)"
             @update:currency="draft.updateField('currency', $event)"
           />
@@ -268,7 +264,8 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
 
       <TransferPanel
         v-if="rows.transferPanel"
-        :class="draft.isLocked && 'pointer-events-none opacity-60'"
+        class="inert:opacity-60"
+        :inert="draft.isLocked"
         :form-data="draft.formData"
         :accounts="accounts"
         :user-currency="baseCurrency"

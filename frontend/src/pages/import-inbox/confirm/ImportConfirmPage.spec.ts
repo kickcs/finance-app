@@ -1,7 +1,12 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
-import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import {
+  createTestQueryClient,
+  createTestRouter,
+  mockUser,
+  renderWithProviders,
+} from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
@@ -13,6 +18,7 @@ import {
   serveImports,
   type Body,
 } from '@/test/fixtures/importInbox';
+import { importDraftStore } from '../model/importDraftStore';
 import ImportConfirmPage from './ImportConfirmPage.vue';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
@@ -53,14 +59,18 @@ function serve(options: Parameters<typeof serveImports>[0]) {
 const stub = { template: '<div />' };
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function renderPage(id = 'imp-1') {
+async function renderPage(id = 'imp-1', queryClient = createTestQueryClient()) {
   const router = createTestRouter([
     { path: '/import-inbox', name: ROUTE_NAMES.IMPORT_INBOX, component: stub },
     { path: '/import-inbox/:id', name: ROUTE_NAMES.IMPORT_CONFIRM, component: stub },
   ]);
   router.push(`/import-inbox/${id}`);
   await router.isReady();
-  wrapper = renderWithProviders(ImportConfirmPage, { router, provideAuth: { user: mockUser } });
+  wrapper = renderWithProviders(ImportConfirmPage, {
+    router,
+    queryClient,
+    provideAuth: { user: mockUser },
+  });
   await vi.waitFor(() => expect(wrapper!.find('[data-testid="type-button"]').exists()).toBe(true));
   return { page: wrapper, router };
 }
@@ -341,6 +351,15 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     ]);
   });
 
+  it('введённая сумма переходит в билет', async () => {
+    serve({ inbox: [inboxItem('imp-1', { amount: null })] });
+    await renderPage();
+    await page().get('input[aria-label="Сумма"]').setValue('500000');
+    await pickType('crypto');
+    const sent = page().get<HTMLInputElement>('[data-testid="crypto-sent"] input').element;
+    expect(sent.value.replace(/\s/g, '')).toBe('500000');
+  });
+
   it('сумму вводят руками — источник выбирается из всех балансов', async () => {
     const multi = {
       ...card,
@@ -353,5 +372,42 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     await page().get('[data-testid="source-chip"]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-testid="source-option-acc-1:USD"]')).not.toBeNull();
+  });
+});
+
+describe('ImportConfirmPage: очередь', () => {
+  const three = () =>
+    [1, 2, 3].map((n) =>
+      importItem(`imp-${n}`, {
+        merchant: `SHOP ${n}`,
+        occurredAt: `2026-12-03T1${9 - n}:35:00.000Z`,
+      }),
+    );
+
+  it('после записи второй из трёх открывается третья — уже «2 из 2»', async () => {
+    serve({ inbox: three() });
+    const { router } = await renderPage('imp-2');
+    await vi.waitFor(() => expect(page().text()).toContain('Продукты'));
+    expect(page().text()).toContain('2 из 3');
+    await submit();
+    await vi.waitFor(() => expect(page().text()).toContain('SHOP 3'));
+    expect(router.currentRoute.value.params.id).toBe('imp-3');
+    expect(page().text()).toContain('2 из 2');
+  });
+
+  it('операцию уже пишет инбокс: экран дожидается её и открывает следующую', async () => {
+    serve({ inbox: three() });
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
+    await renderPage('imp-1', queryClient);
+    wrapper!.unmount();
+    const store = importDraftStore(queryClient);
+    const recording = store.drafts.get('imp-1')!;
+    recording.status = 'saving';
+
+    const { router } = await renderPage('imp-1', queryClient);
+    expect(router.currentRoute.value.params.id).toBe('imp-1');
+    store.finish(recording);
+    await vi.waitFor(() => expect(router.currentRoute.value.params.id).toBe('imp-2'));
   });
 });

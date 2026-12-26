@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { EmptyState, NotFoundState, SkeletonListItem } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useTelegramBackButton } from '@/shared/lib/telegram/useTelegramBackButton';
 import type { ImportDraft } from '../model/importDraft';
 import { provideImportReview } from '../model/useImportReview';
@@ -11,8 +11,7 @@ import ImportConfirmForm from './ImportConfirmForm.vue';
 import { useImportQueue } from './useImportQueue';
 
 const route = useRoute();
-// Операция уже на полном экране: ответы «На свой счёт» и «Купил крипту» меняют форму на месте.
-const review = provideImportReview({ openFull: () => {} });
+const review = provideImportReview();
 
 // Закрытая операция уходит из списка раньше, чем откроется следующая, — держим её на экране,
 // иначе мелькает «Импорт не найден».

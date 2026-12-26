@@ -1,4 +1,4 @@
-import { computed, inject, provide, ref, shallowRef, watch, type InjectionKey } from 'vue';
+import { computed, inject, provide, watch, type InjectionKey } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useAccounts } from '@/entities/account';
@@ -11,50 +11,20 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useProfile } from '@/shared/api/composables/useProfile';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
-import { isCafeCategory, resolveCafeThreshold } from './cafeSplit';
-import {
-  eligibleRepaymentGroupsForImport,
-  findRepaymentMatch,
-  type RepaymentGroup,
-} from './debtRepayment';
 import { accountHoldsCurrency, type DraftReferences, type ImportDraft } from './importDraft';
 import { importDraftStore } from './importDraftStore';
-import { pendingQuestions, type QuestionKind } from './triage';
+import { useImportQuestions } from './useImportQuestions';
 import { useImportRecorder } from './useImportRecorder';
 import { useInboxSortOrder } from './useInboxSortOrder';
-
-export type SheetKind =
-  | 'account'
-  | 'category'
-  | 'comment'
-  | 'split'
-  | 'debt'
-  | 'dismiss'
-  | 'threshold';
-
-/** Какая шторка открыта и для какой операции. */
-function useReviewSheets() {
-  const openKind = ref<SheetKind | null>(null);
-  // Остаётся и после закрытия: шторка ещё уезжает и показывает свои данные.
-  const target = shallowRef<ImportDraft | null>(null);
-  return {
-    openKind,
-    target,
-    open(kind: SheetKind, draft: ImportDraft | null = null) {
-      target.value = draft ?? target.value;
-      openKind.value = kind;
-    },
-    close() {
-      openKind.value = null;
-    },
-  };
-}
+import { useReviewSheets } from './useReviewSheets';
 
 /** Данные и действия разбора импортов: одни и те же для инбокса и полного экрана. */
-export function useImportReview(options: {
-  /** Открыть операцию на полном экране; там, где он уже открыт, ничего не делает. */
-  openFull: (draft: ImportDraft) => void;
-}) {
+export function useImportReview({
+  openFull = () => {},
+}: {
+  /** Открыть операцию на полном экране; сам он обходится без этого. */
+  openFull?: (draft: ImportDraft) => void;
+} = {}) {
   const router = useRouter();
   const { userId } = useCurrentUser();
   const { currency: baseCurrency } = useUserCurrency();
@@ -125,68 +95,23 @@ export function useImportReview(options: {
     return accounts.value.find((a) => a.id === draft.formData.accountId) ?? null;
   }
   /** Счета, на которых есть валюта операции: запись на другой счёт сменила бы ей валюту. */
-  function accountsFor(draft: ImportDraft) {
-    if (draft.needsManualAmount) return accounts.value;
-    return accounts.value.filter((a) => accountHoldsCurrency(a, draft.formData.currency));
-  }
-
-  // --- Возврат долга ------------------------------------------------------------
-  const repayments = computed(() => {
-    const byImport = new Map<string, { groups: RepaymentGroup[]; match: RepaymentGroup | null }>();
-    for (const { item } of store.drafts.values()) {
-      const groups = eligibleRepaymentGroupsForImport(debts.value, item);
-      byImport.set(item.id, { groups, match: findRepaymentMatch(groups, item) });
-    }
-    return byImport;
-  });
-  const repaymentGroupsFor = (draft: ImportDraft) =>
-    repayments.value.get(draft.item.id)?.groups ?? [];
-  const repaymentMatchOf = (draft: ImportDraft) =>
-    repayments.value.get(draft.item.id)?.match ?? null;
-
-  // --- Вопросы ------------------------------------------------------------------
-  const cafeThreshold = computed(() =>
-    resolveCafeThreshold(
-      profileQuery.dashboardSettings.value?.cafe_split_threshold,
-      baseCurrency.value,
-    ),
-  );
-
-  function questionsOf(draft: ImportDraft): QuestionKind[] {
-    const category = categoryOf(draft);
-    const { formData, item, answers } = draft;
-    return pendingQuestions(
-      {
-        recorded: draft.isRecorded,
-        importType: item.type,
-        merchant: item.merchant,
-        suggestedCategoryId: item.suggested_category_id,
-        type: draft.type,
-        isCrypto: draft.isCrypto,
-        amount: formData.amount,
-        currency: formData.currency,
-        categoryId: formData.categoryId,
-        description: formData.description,
-        hasDebtAssign: draft.hasDebtAssign,
-        hasSplit: draft.hasSplit,
-        hasSecondPart: !!formData.secondPart,
-        ...answers,
-      },
-      {
-        accountFits: accountHoldsCurrency(accountOf(draft), formData.currency),
-        categoryExists: !!category,
-        isCafe: !!category && isCafeCategory(category),
-        matchesDebt: !!repaymentMatchOf(draft),
-        cafeThreshold: cafeThreshold.value,
-        baseCurrency: baseCurrency.value,
-      },
+  function accountsFor({ formData, currencyFollowsAccount }: ImportDraft) {
+    return accounts.value.filter(
+      (a) =>
+        a.id !== formData.secondPart?.accountId &&
+        (currencyFollowsAccount || accountHoldsCurrency(a, formData.currency)),
     );
   }
 
-  /** Вопрос, который сейчас стоит под операцией; во время записи — тот, с которого она началась. */
-  function questionOf(draft: ImportDraft): QuestionKind | null {
-    return draft.status === 'idle' ? (questionsOf(draft)[0] ?? null) : draft.heldQuestion;
-  }
+  const questions = useImportQuestions({
+    drafts: store.drafts,
+    debts,
+    cafeSetting: () => profileQuery.dashboardSettings.value?.cafe_split_threshold,
+    baseCurrency,
+    accountOf,
+    categoryOf,
+  });
+  const { questionOf } = questions;
 
   // --- Список -------------------------------------------------------------------
   /** Из кэша операция уходит до ответа сервера — держим её строку, пока запись не закончится. */
@@ -216,13 +141,22 @@ export function useImportReview(options: {
     },
   });
 
-  function holding<Args extends unknown[], Result>(
+  /** Запоминает вопрос, с которым запись началась: до её конца строка стоит в своей группе. */
+  function keepingQuestion<Args extends unknown[], Result>(
     action: (draft: ImportDraft, ...args: Args) => Result,
   ) {
     return (draft: ImportDraft, ...args: Args): Result => {
       if (draft.status === 'idle') draft.heldQuestion = questionOf(draft);
       return action(draft, ...args);
     };
+  }
+
+  const sheets = useReviewSheets();
+  /** Поля открыты для правки: писать такую операцию из очереди рано. */
+  function isBeingEdited(draft: ImportDraft): boolean {
+    return (
+      draft.isOnFullScreen || (sheets.openKind.value !== null && sheets.target.value === draft)
+    );
   }
 
   function scanReceipt({ item, needsManualAmount, formData, bankAmount }: ImportDraft) {
@@ -265,21 +199,17 @@ export function useImportReview(options: {
     frequentCategoriesFor,
     accountOf,
     accountsFor,
-    repaymentGroupsFor,
-    repaymentMatchOf,
-    cafeThreshold,
-    questionsOf,
-    questionOf,
+    ...questions,
 
-    record: holding(recorder.record),
-    repay: holding(recorder.repay),
-    recordPurchase: holding(recorder.recordPurchase),
+    record: keepingQuestion(recorder.record),
+    repay: keepingQuestion(recorder.repay),
+    recordPurchase: keepingQuestion(recorder.recordPurchase),
     confirmPurchase: recorder.confirmPurchase,
-    dismiss: holding(recorder.dismiss),
-    openFull: options.openFull,
+    dismiss: keepingQuestion(recorder.dismiss),
+    openFull,
     scanReceipt,
-    sheets: useReviewSheets(),
-    leaveFullScreen: (draft: ImportDraft) => draft.leaveFullScreen(references.value),
+    sheets,
+    isBeingEdited,
   };
 }
 
@@ -287,7 +217,7 @@ export type ImportReview = ReturnType<typeof useImportReview>;
 
 const REVIEW_KEY: InjectionKey<ImportReview> = Symbol('import-review');
 
-export function provideImportReview(options: Parameters<typeof useImportReview>[0]): ImportReview {
+export function provideImportReview(options?: Parameters<typeof useImportReview>[0]): ImportReview {
   const review = useImportReview(options);
   provide(REVIEW_KEY, review);
   return review;

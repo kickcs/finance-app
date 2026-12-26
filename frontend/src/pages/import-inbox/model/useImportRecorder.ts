@@ -12,6 +12,10 @@ import type { RepaymentGroup } from './debtRepayment';
 import type { ImportDraft, ImportRecord } from './importDraft';
 import type { ImportDraftStore } from './importDraftStore';
 
+const SPLIT_ROLLED_BACK = 'Не удалось создать долги для раздельного счёта. Операция отменена.';
+const SPLIT_KEPT =
+  'Не удалось создать часть долгов. Транзакция сохранена — проверьте её в истории.';
+
 type ConfirmPayload = Pick<ImportRecord, 'transactionId' | 'accountId' | 'toAccountId'>;
 
 export type RecordOutcome =
@@ -152,7 +156,9 @@ export function useImportRecorder(options: {
 
   async function createSplitDebts(draft: ImportDraft, userId: string): Promise<string | null> {
     const record = draft.record!;
-    if (record.splitDebtsCreated) return null;
+    if (record.splitDebts === 'created') return null;
+    // Отмечаем заранее: если запись оборвётся, повтор не создаст те же долги второй раз.
+    record.splitDebts = 'partial';
     const created = await draft.split.createDebtsForSplit(
       record.transactionId,
       userId,
@@ -161,21 +167,26 @@ export function useImportRecorder(options: {
       draft.formData.date,
     );
     if (created) {
-      record.splitDebtsCreated = true;
+      record.splitDebts = 'created';
       return null;
     }
-    const rolledBack = await rollbackTransaction(record.transactionId, userId, record.siblingId);
-    if (!rolledBack) {
-      return 'Не удалось создать часть долгов. Транзакция сохранена — проверьте её в истории.';
-    }
-    draft.record = null;
-    return 'Не удалось создать долги для раздельного счёта. Операция отменена.';
+    return (await rollbackSplit(draft, userId)) ? SPLIT_ROLLED_BACK : SPLIT_KEPT;
+  }
+
+  async function rollbackSplit(draft: ImportDraft, userId: string): Promise<boolean> {
+    const { transactionId, siblingId } = draft.record!;
+    const rolledBack = await rollbackTransaction(transactionId, userId, siblingId);
+    if (rolledBack) draft.record = null;
+    return rolledBack;
   }
 
   /** `quiet` — без тостов: итог показывает строка инбокса. */
   function record(draft: ImportDraft, { quiet = false } = {}): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
       if (draft.record?.kind === 'repayment') return closeRepayment(draft);
+      if (draft.record?.splitDebts === 'partial' && !(await rollbackSplit(draft, userId))) {
+        return fail(draft, SPLIT_KEPT);
+      }
       if (draft.record?.kind !== 'crypto') {
         const isDebt = draft.hasDebtAssign && !!draft.debtDirection;
         if (!draft.record) {
@@ -278,6 +289,7 @@ export function useImportRecorder(options: {
     draft.status = 'saving';
     try {
       await options.dismissImported(draft.item.id);
+      draft.status = 'done';
       options.store.remove(draft.item.id);
       return true;
     } catch (e) {

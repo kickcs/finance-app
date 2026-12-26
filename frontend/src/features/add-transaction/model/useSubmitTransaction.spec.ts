@@ -435,6 +435,15 @@ describe('useSubmitTransaction', () => {
       expect(created?.payment_sibling?.id).toBe('tx-second');
     });
 
+    it('rollbackTransaction: операцию уже удалили — это тоже отмена', async () => {
+      server.use(
+        http.delete('*/api/transactions/:id', () =>
+          HttpResponse.json({ message: 'Transaction not found' }, { status: 404 }),
+        ),
+      );
+      expect(await mountComposable().rollbackTransaction('tx-a', USER_ID)).toBe(true);
+    });
+
     it('rollbackTransaction drops both rows from the caches', async () => {
       server.use(
         http.delete('*/api/transactions/:id', () => new HttpResponse(null, { status: 204 })),

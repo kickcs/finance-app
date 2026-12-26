@@ -17,17 +17,30 @@ export function importTitle(item: Pick<ImportedTransaction, 'merchant' | 'type'>
   return cleanMerchantName(item.merchant) || (item.type === 'income' ? 'Пополнение' : 'Списание');
 }
 
-/** Время операции в строке: сегодня — «19:19», раньше — «вчера, 19:19» и «25 сен., 19:19». */
+const TODAY = 'Сегодня';
+
+/** День по календарю, а не по прошедшим суткам: утром вчерашний вечер — уже «Вчера». */
+function dayLabel(date: Date): string {
+  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const daysAgo = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (daysAgo === 0) return TODAY;
+  return daysAgo === 1 ? 'Вчера' : formatDate(date, { format: 'short' });
+}
+
+/** «Сегодня, 19:19», «Вчера, 19:19», «25 сент., 19:19». */
+export function importMomentLabel(moment: string): string {
+  const date = new Date(moment);
+  return `${dayLabel(date)}, ${formatDate(date, { format: 'time' })}`;
+}
+
+/** То же для строки инбокса, где «сегодня» было бы в каждой второй: «19:19», «вчера, 19:19». */
 export function importTimeLabel(
   item: Pick<ImportedTransaction, 'occurred_at' | 'created_at'>,
 ): string {
   const date = new Date(item.occurred_at ?? item.created_at);
+  const day = dayLabel(date);
   const time = formatDate(date, { format: 'time' });
-  const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const daysAgo = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
-  if (daysAgo === 0) return time;
-  if (daysAgo === 1) return `вчера, ${time}`;
-  return `${formatDate(date, { format: 'short' })}, ${time}`;
+  return day === TODAY ? time : `${day.toLowerCase()}, ${time}`;
 }
 
 /** Сумма без кода своей валюты: он повторялся бы в каждой строке, а чужой важен. */

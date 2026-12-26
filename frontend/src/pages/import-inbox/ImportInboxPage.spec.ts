@@ -18,6 +18,7 @@ import { mockPersonResponse } from '@/test/mocks/handlers/people';
 import { balanceResponse } from '@/test/fixtures/crypto';
 import { importCard, inboxItem, serveImports, type Body } from '@/test/fixtures/importInbox';
 import ImportInboxPage from './ImportInboxPage.vue';
+import { importDraftStore } from './model/importDraftStore';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
@@ -267,6 +268,18 @@ describe('ImportInboxPage: запись', () => {
     ]);
   });
 
+  it('операцию, открытую на полном экране, очередь не трогает', async () => {
+    const calls = serveImports({ inbox: five().slice(0, 3) });
+    const queryClient = createTestQueryClient();
+    await renderPage(null, { queryClient });
+    await recordAll().trigger('click');
+    importDraftStore(queryClient).drafts.get('imp-2')!.enterFullScreen();
+
+    await settled(1);
+    expect(calls.transactions.map((t) => t.description)).toEqual(['SHOP 1', 'SHOP 3']);
+    expect(rows('ready')[0]).toContain('SHOP 2');
+  });
+
   it('двойное нажатие записывает операцию один раз', async () => {
     const calls = serveImports({ inbox: five() });
     await renderPage();
@@ -402,6 +415,26 @@ describe('ImportInboxPage: вопросы', () => {
     expect(rows('ready')[0]).toContain('70 000');
   });
 
+  it('сумма введена: счёт предлагаем только в её валюте', async () => {
+    const usd = { ...mockAccountResponse, id: 'acc-usd', name: 'Visa' };
+    serveImports({
+      accounts: [importCard, { ...usd, balances: [balanceResponse('acc-usd', 'USD', 300)] }],
+      inbox: [inboxItem('imp-1', { amount: null, suggestedAccountId: null })],
+    });
+    await renderPage();
+    await group('asking').get('input').setValue('50000');
+    await group('asking').get('form').trigger('submit');
+    expect(rows('asking')[0]).toContain('С какого счёта?');
+    expect(rows('asking')[0]).toContain('Хамкор');
+    expect(rows('asking')[0]).not.toContain('Visa');
+  });
+
+  it('банк отменил всю сумму: это не «не прислал»', async () => {
+    serveImports({ inbox: [inboxItem('imp-1', { amount: 0 })] });
+    await renderPage();
+    expect(rows('asking')[0]).toContain('Банк отменил всю сумму');
+  });
+
   it('кафе: «По чеку» передаёт сумму и валюту сканеру', async () => {
     serveImports({ categories, inbox: [cafeItem('imp-1', -240_000)] });
     const router = await renderPage();
@@ -461,6 +494,66 @@ describe('ImportInboxPage: вопросы', () => {
       expect(debts.removed).toEqual(['tx-1']);
       expect(calls.confirms).toEqual([]);
     });
+  });
+
+  it('часть долгов создана, а отмена не прошла: повтор сначала отменяет, потом пишет заново', async () => {
+    const calls = serveImports({ categories, inbox: [cafeItem('imp-1', -240_000)] });
+    const queryClient = createTestQueryClient();
+    let debts: Body[] = [];
+    let failDebt = true;
+    let failRollback = true;
+    server.use(
+      http.get('*/api/debts', () => HttpResponse.json(debts)),
+      http.post('*/api/debts', async ({ request }) => {
+        const body = (await request.json()) as Body;
+        if (failDebt && body.personName === 'Коля') {
+          return HttpResponse.json({ message: 'boom' }, { status: 500 });
+        }
+        const debt = { ...mockGivenDebtResponse, ...body, id: `debt-${debts.length + 1}` };
+        debts.push(debt);
+        return HttpResponse.json(debt);
+      }),
+      http.delete('*/api/debts/:id', ({ params }) => {
+        debts = debts.filter(({ id }) => id !== params.id);
+        return HttpResponse.json({ success: true });
+      }),
+      http.delete('*/api/transactions/:id', () =>
+        failRollback
+          ? HttpResponse.json({ message: 'boom' }, { status: 500 })
+          : HttpResponse.json({ success: true }),
+      ),
+    );
+    await renderPage(null, { queryClient });
+    const { split } = importDraftStore(queryClient).drafts.get('imp-1')!;
+    split.setEnabled(true);
+    split.addParticipant('Анна');
+    split.addParticipant('Коля');
+    await flushPromises();
+
+    await recordAll().trigger('click');
+    await vi.waitFor(() => expect(rows('ready')[0]).toContain('Транзакция сохранена'), 3000);
+    await button('Повторить').trigger('click');
+    await vi.waitFor(() => expect(button('Повторить').exists()).toBe(true), 3000);
+    expect(calls.transactions).toHaveLength(1);
+
+    failDebt = false;
+    failRollback = false;
+    await button('Повторить').trigger('click');
+    await vi.waitFor(() => expect(calls.confirms).toHaveLength(1), 3000);
+    expect(debts.map((debt) => [debt.personName, debt.sourceTransactionId])).toEqual([
+      ['Анна', 'tx-2'],
+      ['Коля', 'tx-2'],
+    ]);
+    expect(calls.confirms[0].body).toMatchObject({ transactionId: 'tx-2' });
+  });
+
+  it('профиль не загрузился: порог не меняем, иначе стёрли бы настройки главной', async () => {
+    serveImports({ inbox: [inboxItem('imp-1')] });
+    server.use(
+      http.post('*/api/profiles/get-or-create', () => HttpResponse.json({}, { status: 500 })),
+    );
+    await renderPage();
+    expect(button('Когда спрашивать про кафе').attributes('disabled')).toBeDefined();
   });
 
   it('порог сохраняется в профиле и сразу перераспределяет группы', async () => {

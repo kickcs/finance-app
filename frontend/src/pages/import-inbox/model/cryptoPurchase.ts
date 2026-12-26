@@ -1,13 +1,12 @@
 import type { ImportedTransactionType } from '@/entities/imported-transaction';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import type { PlaceChoice, PlaceTarget } from '@/features/add-crypto/model/places';
+import type { OperationType } from './reviewRows';
 
 const P2P = /p2p/i;
 
 /** Поля билета, которые заполняет человек. */
 export interface CryptoTicket {
-  /** Списано — только если банк не прислал сумму. */
-  sent: number;
   received: number;
   otherName: string;
   // Пока не выбрано руками, место и криптовалюта — по умолчанию и следуют за пришедшими данными.
@@ -16,7 +15,7 @@ export interface CryptoTicket {
 }
 
 export function emptyCryptoTicket(): CryptoTicket {
-  return { sent: 0, received: 0, otherName: '', place: null, coin: null };
+  return { received: 0, otherName: '', place: null, coin: null };
 }
 
 /** Цвет «Покупки криптовалюты» в выборе типа и в подсказке. */
@@ -28,7 +27,7 @@ export const CRYPTO_PURCHASE_COLOR = '#26A17B';
  */
 export function suggestsCryptoPurchase(input: {
   importType: ImportedTransactionType;
-  reviewType: 'expense' | 'income' | 'transfer';
+  reviewType: OperationType;
   merchant: string | null;
   description: string;
 }): boolean {
