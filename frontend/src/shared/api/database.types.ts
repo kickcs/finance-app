@@ -15,6 +15,11 @@ export interface DashboardSettings {
   widget_order: WidgetId[];
   hidden_widgets: WidgetId[];
   hidden_account_ids: string[];
+  /**
+   * От какой суммы в валюте профиля спрашивать «Платили за других?» про кафе.
+   * `null` — не спрашивать, поля нет — порог по умолчанию.
+   */
+  cafe_split_threshold?: number | null;
 }
 
 export type Database = {

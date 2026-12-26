@@ -109,6 +109,21 @@ describe('useSubmitTransaction', () => {
     queryClient.clear();
   });
 
+  it('submitQuietly записывает без тоста и отдаёт ошибку вызывающему', async () => {
+    const c = mountComposable();
+    await expect(c.submitQuietly(USER_ID, makeFormData())).resolves.toMatchObject({
+      id: mockTransactionResponse.id,
+    });
+
+    server.use(
+      http.post('*/api/transactions', () =>
+        HttpResponse.json({ message: 'Счёт закрыт' }, { status: 400 }),
+      ),
+    );
+    await expect(c.submitQuietly(USER_ID, makeFormData())).rejects.toThrow();
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
   it('does not leak the optimistic row into an unrelated account infinite list', async () => {
     queryClient.setQueryData(transactionQueryKeys.infiniteByAccount('acc-1'), {
       pages: [{ data: [], nextCursor: null, hasMore: false }],

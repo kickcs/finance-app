@@ -56,4 +56,26 @@ describe('profileApi', () => {
     expect(profile?.dashboard_settings?.widget_order[0]).toBe('portfolio');
     expect(profile?.dashboard_settings?.hidden_widgets).toEqual(['portfolio']);
   });
+
+  it('порог вопроса про кафе проходит в обе стороны, «не спрашивать» остаётся null', async () => {
+    let sent: { dashboardSettings?: Record<string, unknown> } = {};
+    server.use(
+      http.patch('*/api/profiles/me', async ({ request }) => {
+        sent = (await request.json()) as typeof sent;
+        return HttpResponse.json({ ...mockProfileResponse, ...sent });
+      }),
+    );
+
+    const profile = await profileApi.update('test-user-1', {
+      dashboard_settings: {
+        widget_order: ['accounts'],
+        hidden_widgets: [],
+        hidden_account_ids: [],
+        cafe_split_threshold: null,
+      },
+    });
+
+    expect(sent.dashboardSettings).toHaveProperty('cafeSplitThreshold', null);
+    expect(profile.dashboard_settings?.cafe_split_threshold).toBeNull();
+  });
 });

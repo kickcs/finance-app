@@ -4,6 +4,11 @@ import { importedTransactionsApi } from './importedTransactionsApi';
 import { importedTransactionQueryKeys } from './queryKeys';
 import type { ImportedTransaction } from '../model/types';
 
+interface InboxData {
+  items: ImportedTransaction[];
+  count: number;
+}
+
 export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>) {
   const queryClient = useQueryClient();
   const enabled = computed(() => Boolean(toValue(userId)));
@@ -26,13 +31,32 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
   // Точечное удаление из кэша вместо инвалидации: полный рефетч инбокса
   // перерисовывал страницу подтверждения («моргание» между импортами).
   const removeFromInbox = (id: string) => {
-    queryClient.setQueryData<{ items: ImportedTransaction[]; count: number }>(
-      queryKey.value,
-      (old) =>
-        old
-          ? { items: old.items.filter((i) => i.id !== id), count: Math.max(0, old.count - 1) }
-          : old,
+    queryClient.setQueryData<InboxData>(queryKey.value, (old) =>
+      old?.items.some((i) => i.id === id)
+        ? { items: old.items.filter((i) => i.id !== id), count: Math.max(0, old.count - 1) }
+        : old,
     );
+  };
+
+  /** Возвращает на место только свой элемент: соседние могли уйти, пока ждали ответа. */
+  const restoreToInbox = (previous: InboxData | undefined, id: string) => {
+    const index = previous?.items.findIndex((i) => i.id === id) ?? -1;
+    if (!previous || index === -1) return;
+    queryClient.setQueryData<InboxData>(queryKey.value, (old) => {
+      if (!old) return previous;
+      if (old.items.some((i) => i.id === id)) return old;
+      const following = new Set(previous.items.slice(index + 1).map((i) => i.id));
+      const nextIndex = old.items.findIndex((i) => following.has(i.id));
+      const items = [...old.items];
+      items.splice(nextIndex === -1 ? items.length : nextIndex, 0, previous.items[index]);
+      return { items, count: old.count + 1 };
+    });
+  };
+
+  /** Опрос, начатый до ответа сервера, вернул бы уже закрытый элемент — отменяем его. */
+  const settleRemoved = async (id: string) => {
+    await queryClient.cancelQueries({ queryKey: queryKey.value });
+    removeFromInbox(id);
   };
 
   // Итог confirm/dismiss клиент знает заранее — элемент просто уходит из
@@ -48,11 +72,12 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
     }) => importedTransactionsApi.confirm(id, payload),
     onMutate: async ({ id }) => {
       await queryClient.cancelQueries({ queryKey: queryKey.value });
-      const previous = queryClient.getQueryData(queryKey.value);
+      const previous = queryClient.getQueryData<InboxData>(queryKey.value);
       removeFromInbox(id);
       return { previous };
     },
-    onSuccess: (res) => {
+    onSuccess: async (res, { id }) => {
+      await settleRemoved(id);
       // Сервер мог авто-подтвердить встречную ногу перевода — убираем и её.
       if (res.counterpartId) removeFromInbox(res.counterpartId);
       // confirm мог обновить маппинг карта→счёт — точечно освежаем только его.
@@ -60,22 +85,19 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
         queryKey: importedTransactionQueryKeys.cards(toValue(userId) ?? ''),
       });
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) queryClient.setQueryData(queryKey.value, context.previous);
-    },
+    onError: (_err, { id }, context) => restoreToInbox(context?.previous, id),
   });
 
   const dismissMutation = useMutation({
     mutationFn: (id: string) => importedTransactionsApi.dismiss(id),
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey: queryKey.value });
-      const previous = queryClient.getQueryData(queryKey.value);
+      const previous = queryClient.getQueryData<InboxData>(queryKey.value);
       removeFromInbox(id);
       return { previous };
     },
-    onError: (_err, _id, context) => {
-      if (context?.previous) queryClient.setQueryData(queryKey.value, context.previous);
-    },
+    onSuccess: (_res, id) => settleRemoved(id),
+    onError: (_err, id, context) => restoreToInbox(context?.previous, id),
   });
 
   return {

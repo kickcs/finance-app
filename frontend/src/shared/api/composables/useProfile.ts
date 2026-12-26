@@ -95,7 +95,8 @@ export function useProfile(userId: MaybeRefOrGetter<string | null>) {
   const dashboardSettings = computed(() => profile.value?.dashboard_settings ?? null);
 
   async function updateDashboardSettings(settings: DashboardSettings) {
-    return updateProfile({ dashboard_settings: settings });
+    // Экраны присылают только свои поля: остальные настройки не должны пропасть из кэша.
+    return updateProfile({ dashboard_settings: { ...dashboardSettings.value, ...settings } });
   }
 
   return {
