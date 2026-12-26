@@ -100,7 +100,11 @@ function continueAs(type: 'transfer' | 'crypto') {
       <span
         v-if="kind === 'debt' && difference"
         class="block"
-        :class="isOwedToMe ? 'text-debt-given' : 'text-debt-received'"
+        :class="
+          isOwedToMe
+            ? 'text-debt-given-text dark:text-debt-given'
+            : 'text-debt-received-text dark:text-debt-received'
+        "
       >
         {{ difference }}
       </span>
@@ -116,7 +120,7 @@ function continueAs(type: 'transfer' | 'crypto') {
         :disabled="disabled"
         :aria-labelledby="questionId"
       />
-      <UButton type="submit" variant="primary" size="md" :disabled="disabled || !amount">
+      <UButton type="submit" variant="primary" size="lg" :disabled="disabled || !amount">
         Готово
       </UButton>
     </form>

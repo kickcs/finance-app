@@ -14,6 +14,7 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockCategoryResponses } from '@/test/mocks/handlers/categories';
 import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handlers/debts';
+import { mockPersonResponse } from '@/test/mocks/handlers/people';
 import { balanceResponse } from '@/test/fixtures/crypto';
 import { importCard, inboxItem, serveImports, type Body } from '@/test/fixtures/importInbox';
 import ImportInboxPage from './ImportInboxPage.vue';
@@ -46,7 +47,10 @@ const cafeItem = (id: string, amount: number, overrides: Body = {}) =>
 const stub = { template: '<div />' };
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function renderPage(options: { queryClient?: QueryClient } = {}) {
+async function renderPage(
+  expected: string | null = null,
+  options: { queryClient?: QueryClient } = {},
+) {
   const router = createTestRouter([
     { path: '/', name: ROUTE_NAMES.DASHBOARD, component: stub },
     { path: '/import-inbox', name: ROUTE_NAMES.IMPORT_INBOX, component: stub },
@@ -61,7 +65,10 @@ async function renderPage(options: { queryClient?: QueryClient } = {}) {
     provideAuth: { user: mockUser },
     attachTo: document.body,
   });
-  await vi.waitFor(() => expect(page().find('[data-testid^="group-"]').exists()).toBe(true));
+  await vi.waitFor(() => {
+    if (expected) expect(page().text()).toContain(expected);
+    else expect(page().find('[data-testid^="group-"]').exists()).toBe(true);
+  });
   return router;
 }
 
@@ -86,9 +93,10 @@ function button(label: string | RegExp, root = page()) {
 }
 
 /** Кнопка в шторке: её содержимое уезжает в портал. */
-async function clickInBody(label: string) {
-  const found = [...document.body.querySelectorAll('button')].filter(
-    (b) => normalize(b.textContent ?? '').trim() === label,
+async function clickInBody(label: string | RegExp) {
+  const matches = (text: string) => (typeof label === 'string' ? text === label : label.test(text));
+  const found = [...document.body.querySelectorAll('button')].filter((b) =>
+    matches(normalize(b.textContent ?? '').trim()),
   );
   if (!found.length) throw new Error(`Нет кнопки ${label}`);
   found.at(-1)!.click();
@@ -152,6 +160,18 @@ describe('ImportInboxPage: группы', () => {
     release();
     await rendering;
     expect(rows('ready')).toHaveLength(1);
+  });
+
+  it('список не загрузился: вместо пустого инбокса — ошибка и повтор', async () => {
+    serveImports({ inbox: [inboxItem('imp-1')] });
+    server.use(
+      http.get('*/api/telegram-import/inbox', () => HttpResponse.json({}, { status: 500 }), {
+        once: true,
+      }),
+    );
+    await renderPage('Не удалось загрузить операции');
+    await button('Повторить').trigger('click');
+    await vi.waitFor(() => expect(rows('ready')).toHaveLength(1));
   });
 
   it('одна готовая и ноль готовых', async () => {
@@ -266,12 +286,12 @@ describe('ImportInboxPage: запись', () => {
     const calls = serveImports({ inbox: five().slice(0, 3), failConfirm: 1 });
     const queryClient = createTestQueryClient();
     queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
-    await renderPage({ queryClient });
+    await renderPage(null, { queryClient });
     await recordAll().trigger('click');
     page().unmount();
     await vi.waitFor(() => expect(calls.confirms).toHaveLength(3));
 
-    await renderPage({ queryClient });
+    await renderPage(null, { queryClient });
     await settled(1);
     expect(rows('ready')[0]).toContain('SHOP 1');
     await button('Повторить').trigger('click');
@@ -390,6 +410,56 @@ describe('ImportInboxPage: вопросы', () => {
       importedId: 'imp-1',
       expectedAmount: '240000',
       expectedCurrency: 'UZS',
+    });
+  });
+
+  describe('кафе: «Разделить»', () => {
+    const debtsServer = (status: number) => {
+      const created: Body[] = [];
+      const removed: string[] = [];
+      server.use(
+        http.get('*/api/people', () => HttpResponse.json([mockPersonResponse])),
+        http.post('*/api/debts', async ({ request }) => {
+          if (status >= 400) return HttpResponse.json({ message: 'boom' }, { status });
+          created.push((await request.json()) as Body);
+          return HttpResponse.json(mockGivenDebtResponse);
+        }),
+        http.delete('*/api/transactions/:id', ({ params }) => {
+          removed.push(params.id as string);
+          return HttpResponse.json({ success: true });
+        }),
+      );
+      return { created, removed };
+    };
+
+    async function splitWithAlexey() {
+      await renderPage();
+      await answer('Разделить');
+      await vi.waitFor(() => clickInBody(/Алексей$/), 3000);
+      await clickInBody('Применить');
+    }
+
+    it('после выбора людей операция готова и записывается вместе с долгами', async () => {
+      const calls = serveImports({ categories, inbox: [cafeItem('imp-1', -240_000)] });
+      const debts = debtsServer(200);
+      await splitWithAlexey();
+      expect(rows('ready')[0]).toContain('разделено на 2');
+
+      await recordAll().trigger('click');
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(debts.created).toEqual([
+        expect.objectContaining({ personName: 'Алексей', totalAmount: 120_000 }),
+      ]);
+    });
+
+    it('долги не создались — операция отменяется и остаётся в инбоксе', async () => {
+      const calls = serveImports({ categories, inbox: [cafeItem('imp-1', -240_000)] });
+      const debts = debtsServer(500);
+      await splitWithAlexey();
+      await recordAll().trigger('click');
+      await vi.waitFor(() => expect(rows('ready')[0]).toContain('Операция отменена'), 3000);
+      expect(debts.removed).toEqual(['tx-1']);
+      expect(calls.confirms).toEqual([]);
     });
   });
 

@@ -67,7 +67,11 @@ const emit = defineEmits<{
         <p
           v-if="repaymentDifferenceLabel(group)"
           class="pl-12 text-xs"
-          :class="group.debtType === 'given' ? 'text-debt-given' : 'text-debt-received'"
+          :class="
+            group.debtType === 'given'
+              ? 'text-debt-given-text dark:text-debt-given'
+              : 'text-debt-received-text dark:text-debt-received'
+          "
         >
           {{ repaymentDifferenceLabel(group) }}
         </p>

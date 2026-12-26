@@ -282,7 +282,8 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
           <template #after-account>
             <div
               v-if="showSecondPart"
-              :class="cn('px-3.5 py-2.5', draft.isLocked && 'pointer-events-none opacity-60')"
+              class="px-3.5 py-2.5 inert:opacity-60"
+              :inert="draft.isLocked"
             >
               <PaymentPartsEditor
                 :model-value="draft.formData.secondPart"
@@ -327,9 +328,9 @@ onBeforeUnmount(() => review.leaveFullScreen(props.draft));
   </main>
 
   <div
-    class="shrink-0 border-t border-border-light bg-background-light px-4 pt-3 pb-[calc(0.875rem+var(--safe-area-inset-bottom))] dark:border-border-dark dark:bg-background-dark"
+    class="shrink-0 border-t border-border-light bg-background-light pt-3 pb-[calc(0.875rem+var(--safe-area-inset-bottom))] dark:border-border-dark dark:bg-background-dark"
   >
-    <div class="mx-auto max-w-xl">
+    <div class="mx-auto max-w-xl px-4">
       <p
         v-if="draft.error"
         role="alert"

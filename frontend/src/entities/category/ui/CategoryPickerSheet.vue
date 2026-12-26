@@ -40,6 +40,8 @@ watch(
     if (!props.open) return;
     if (isDesktop.value) searchInputRef.value?.focus();
   },
+  // Шторку монтируют и сразу открытой.
+  { immediate: true },
 );
 
 function handleSelect(categoryId: string) {

@@ -25,8 +25,8 @@ export function useImportBatch(review: ImportReview) {
     const outcome = await recording;
     if (outcome === 'busy') return outcome;
     const title = importTitle(draft.item);
-    announcement.value =
-      outcome === 'done' ? `Записано: ${title}` : `Не записано: ${title}. ${failureReason(draft)}`;
+    if (outcome === 'done') announcement.value = `Записано: ${title}`;
+    else announcement.value = `${title}. ${failureReason(draft)}`;
     return outcome;
   }
 
@@ -62,9 +62,7 @@ export function useImportBatch(review: ImportReview) {
     }
     toast({
       title:
-        recorded === 0
-          ? `Не удалось записать ${pluralize(failed, 'операцию', 'операции', 'операции')}`
-          : `Записано ${recorded} из ${recorded + failed}`,
+        recorded === 0 ? 'Запись не завершена' : `Записано ${recorded} из ${recorded + failed}`,
       description: 'Причина указана в строке операции',
       variant: recorded === 0 ? 'error' : 'warning',
     });

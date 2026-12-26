@@ -24,7 +24,7 @@ const emit = defineEmits<{
 
 const toneClass = computed(() => {
   if (props.active || props.tone === 'primary') {
-    return 'border-primary/30 bg-primary-light text-primary font-medium';
+    return 'border-primary/30 bg-primary-light text-primary dark:text-primary-hover font-medium';
   }
   const surface = 'border-transparent bg-surface-light dark:bg-surface-dark font-medium';
   return props.tone === 'danger'
@@ -33,7 +33,7 @@ const toneClass = computed(() => {
 });
 
 const PART_CLASS =
-  'relative flex h-full items-center rounded-lg outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-primary after:absolute after:-inset-y-1 after:inset-x-0';
+  'relative flex h-full items-center rounded-lg outline-none transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-primary after:absolute after:-inset-y-[5px] after:inset-x-0';
 </script>
 
 <template>

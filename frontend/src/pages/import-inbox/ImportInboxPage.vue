@@ -90,12 +90,17 @@ const HEADER_BUTTON =
   >
     <AppHeader show-back class="shrink-0" @back="goBack">
       <template #left>
-        <h1 class="text-lg font-semibold text-text-primary-light dark:text-text-primary-dark">
-          На подтверждение
-        </h1>
-        <UBadge v-if="ordered.length > 0" variant="primary" size="xs" shape="pill">
-          {{ ordered.length }}
-        </UBadge>
+        <!-- На 360px заголовок, счётчик и две кнопки помещаются в строку впритык. -->
+        <div class="-ml-1 flex items-center gap-2">
+          <h1
+            class="whitespace-nowrap text-lg font-semibold tracking-tight text-text-primary-light dark:text-text-primary-dark"
+          >
+            На подтверждение
+          </h1>
+          <UBadge v-if="ordered.length > 0" variant="primary" size="xs" shape="pill">
+            {{ ordered.length }}
+          </UBadge>
+        </div>
       </template>
       <template #actions>
         <div class="flex items-center gap-2">

@@ -8,7 +8,7 @@ const SplitExpenseDrawer = lazyComponent(
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { ConfirmDeleteModal } from '@/shared/ui/confirm-delete-modal';
 import { useLazyMount } from '@/shared/lib/hooks/useLazyMount';
 import { AccountPickerSheet } from '@/entities/account';
@@ -35,6 +35,10 @@ const { people, createPerson } = usePeople(review.userId);
 const { hashtags } = useHashtags(review.userId);
 
 const splitMounted = useLazyMount(() => openKind.value === 'split');
+// Сама шторка включает разделение по смене `open`, а при первом открытии монтируется уже открытой.
+watch(openKind, (kind) => {
+  if (kind === 'split') target.value?.split.setEnabled(true);
+});
 
 const accounts = computed(() => {
   if (!target.value || props.anyCurrency) return review.accounts.value;

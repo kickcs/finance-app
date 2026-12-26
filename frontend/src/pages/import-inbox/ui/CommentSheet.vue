@@ -43,6 +43,8 @@ watch(
       nextTick(() => inputWrapRef.value?.querySelector('input')?.focus());
     }
   },
+  // Шторку монтируют и сразу открытой.
+  { immediate: true },
 );
 </script>
 

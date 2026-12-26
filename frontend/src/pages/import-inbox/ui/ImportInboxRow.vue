@@ -3,7 +3,6 @@ import { computed, useId } from 'vue';
 import { UIcon } from '@/shared/ui/icon';
 import { IconBadge } from '@/shared/ui/icon-badge';
 import { USpinner } from '@/shared/ui/spinner';
-import { DEBT_DIRECTION_COLORS } from '@/entities/debt';
 import { cn } from '@/shared/lib/utils';
 import type { RepaymentGroup } from '../model/debtRepayment';
 import type { ImportDraft } from '../model/importDraft';
@@ -37,13 +36,14 @@ const title = computed(() => importTitle(props.draft.item));
 const category = computed(() => review.categoryOf(props.draft));
 const isIncome = computed(() => props.draft.type === 'income');
 
+const DEBT_BADGES = {
+  given: { icon: 'handshake', bgClass: 'bg-debt-given-light', iconClass: 'text-debt-given' },
+  taken: { icon: 'handshake', bgClass: 'bg-debt-received-light', iconClass: 'text-debt-received' },
+};
+
 const badge = computed(() => {
-  if (props.question === 'debt' || props.draft.hasDebtAssign) {
-    return {
-      icon: 'handshake',
-      color: DEBT_DIRECTION_COLORS[props.draft.debtDirection ?? 'given'],
-    };
-  }
+  if (props.question === 'debt') return DEBT_BADGES[isIncome.value ? 'given' : 'taken'];
+  if (props.draft.hasDebtAssign) return DEBT_BADGES[props.draft.debtDirection ?? 'given'];
   if (category.value) return { icon: category.value.icon, color: category.value.color };
   return isIncome.value
     ? { icon: 'arrow_downward', bgClass: 'bg-success-light', iconClass: 'text-success' }

@@ -19,9 +19,9 @@ const label = computed(() =>
   <Transition name="bar">
     <div
       v-if="batch || count > 0"
-      class="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pb-[calc(0.875rem+var(--safe-area-inset-bottom))]"
+      class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-linear-to-t from-background-light from-60% to-transparent pt-6 dark:from-background-dark pb-[calc(0.875rem+var(--safe-area-inset-bottom))]"
     >
-      <div class="mx-auto max-w-xl">
+      <div class="mx-auto max-w-xl px-4">
         <UButton
           variant="primary"
           size="xl"

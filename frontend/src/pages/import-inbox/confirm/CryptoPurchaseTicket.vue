@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { UIcon } from '@/shared/ui/icon';
-import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import TransferTicket from '@/entities/crypto/ui/ticket/TransferTicket.vue';
 import TicketAmount from '@/entities/crypto/ui/ticket/TicketAmount.vue';
@@ -22,8 +21,6 @@ const props = defineProps<{
 }>();
 
 const { accounts } = injectImportReview();
-// Вырезы билета закрашены фоном под ним; на десктопе билет лежит на карточке.
-const isDesktop = useIsDesktop();
 
 // Поля билета живут в черновике: пишем через сеттеры композабла, а не в пропс.
 const { sent, place, coin, received, seam, note, otherName, usdEstimate, suggestions } =
@@ -39,7 +36,7 @@ function selectSource(accountId: string, currency: string) {
 
 <template>
   <div class="space-y-3">
-    <TransferTicket :backdrop="isDesktop ? 'sheet' : 'page'">
+    <TransferTicket backdrop="page">
       <template #top>
         <div :class="TICKET_LEG_LABEL">
           Ушло с
