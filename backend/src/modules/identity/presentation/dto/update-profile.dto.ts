@@ -8,12 +8,15 @@ import {
   IsObject,
   IsInt,
   IsIn,
+  IsNumber,
   Min,
   Max,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { WidgetId } from '../../domain/entities/profile.entity';
+
+const MAX_CAFE_SPLIT_THRESHOLD = 1_000_000_000_000;
 
 class DashboardSettingsDto {
   @IsArray()
@@ -27,6 +30,12 @@ class DashboardSettingsDto {
   @IsArray()
   @IsString({ each: true })
   hiddenAccountIds: string[];
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(MAX_CAFE_SPLIT_THRESHOLD)
+  cafeSplitThreshold?: number | null;
 }
 
 export class UpdateProfileDto {

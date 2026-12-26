@@ -5,6 +5,7 @@ import { UpdateProfileCommand } from './update-profile.command';
 import { PROFILE_REPOSITORY } from '../../../domain/repositories/profile.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
 import { Profile, Email } from '../../../domain';
+import type { DashboardSettings } from '../../../domain/entities/profile.entity';
 
 describe('UpdateProfileHandler', () => {
   let handler: UpdateProfileHandler;
@@ -127,6 +128,48 @@ describe('UpdateProfileHandler', () => {
     expect(result.name).toBe('Updated');
     expect(result.currency).toBe('GBP');
     expect(result.quickActionsHidden).toBe(true);
+  });
+
+  describe('порог вопроса про кафе', () => {
+    const widgets = {
+      widgetOrder: ['accounts' as const],
+      hiddenWidgets: [],
+      hiddenAccountIds: ['acc-1'],
+    };
+
+    async function saveSettings(profile: Profile, dashboardSettings: DashboardSettings | null) {
+      mockRepository.findById.mockResolvedValue(profile);
+      mockRepository.save.mockImplementation((p) => Promise.resolve(p));
+      const command = new UpdateProfileCommand('user-1', { dashboardSettings });
+      return (await handler.execute(command)).dashboardSettings;
+    }
+
+    it('сохраняется и возвращается в ответе', async () => {
+      const saved = await saveSettings(createProfile(), { ...widgets, cafeSplitThreshold: 200000 });
+
+      expect(saved).toEqual({ ...widgets, cafeSplitThreshold: 200000 });
+    });
+
+    it.each([200000, null])(
+      'старый клиент без этого поля не стирает значение %s',
+      async (cafeSplitThreshold) => {
+        const profile = createProfile();
+        await saveSettings(profile, { ...widgets, cafeSplitThreshold });
+
+        const saved = await saveSettings(profile, { ...widgets, hiddenAccountIds: [] });
+
+        expect(saved).toEqual({ ...widgets, hiddenAccountIds: [], cafeSplitThreshold });
+      },
+    );
+
+    it('«Не спрашивать» заменяет прежний порог', async () => {
+      const profile = createProfile();
+      await saveSettings(profile, { ...widgets, cafeSplitThreshold: 200000 });
+
+      const saved = await saveSettings(profile, { ...widgets, cafeSplitThreshold: null });
+
+      expect(saved?.cafeSplitThreshold).toBeNull();
+    });
   });
 
   it('should throw NotFoundException when profile not found', async () => {
