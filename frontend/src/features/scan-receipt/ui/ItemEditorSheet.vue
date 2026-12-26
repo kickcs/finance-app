@@ -32,7 +32,7 @@ const nameInputRef = useTemplateRef<HTMLInputElement>('nameInput');
 const priceInputRef = useTemplateRef<HTMLInputElement>('priceInput');
 
 const currencySymbol = computed(() => getCurrencySymbol(props.currency));
-const canSplit = computed(() => (props.item?.qty ?? 0) > 1);
+const canSplit = computed(() => (props.item?.qty ?? 0) >= 0.02);
 
 watch(
   () => props.open,

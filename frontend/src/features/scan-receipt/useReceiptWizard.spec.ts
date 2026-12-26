@@ -1507,3 +1507,141 @@ describe('useItemsStep — addCharge с типом amount', () => {
     expect(step.totalAmount.value).toBe(105000);
   });
 });
+
+describe('useReceiptWizard — проявка', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+  afterEach(() => vi.useRealTimers());
+
+  async function scanned(response: () => Response | Promise<Response>) {
+    server.use(http.post('*/api/receipts/scan', response));
+    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    wizard.addFile(new File(['data'], 'r.jpg', { type: 'image/jpeg' }));
+    const done = wizard.scanReceipt();
+    return { wizard, done };
+  }
+
+  it('начинается только по ответу и сама ведёт к листу', async () => {
+    const { wizard, done } = await scanned(() => HttpResponse.json(makeOcrResponse()));
+    expect(wizard.isOcrLoading.value).toBe(true);
+    expect(wizard.isDeveloping.value).toBe(false);
+
+    await done;
+    expect(wizard.isDeveloping.value).toBe(true);
+    expect(wizard.currentStep.value).toBe(1);
+
+    vi.advanceTimersByTime(1500);
+    expect(wizard.isDeveloping.value).toBe(false);
+    expect(wizard.currentStep.value).toBe(2);
+  });
+
+  it('пропуск проявки открывает лист один раз', async () => {
+    const { wizard, done } = await scanned(() => HttpResponse.json(makeOcrResponse()));
+    await done;
+    wizard.finishDeveloping();
+    wizard.finishDeveloping();
+    vi.advanceTimersByTime(3000);
+    expect(wizard.currentStep.value).toBe(2);
+  });
+
+  it('ошибка распознавания проявку не запускает', async () => {
+    const { wizard, done } = await scanned(() => new HttpResponse(null, { status: 502 }));
+    await done;
+    vi.advanceTimersByTime(3000);
+    expect(wizard.isDeveloping.value).toBe(false);
+    expect(wizard.ocrError.value?.details).toContain('image/jpeg');
+    expect(wizard.currentStep.value).toBe(1);
+  });
+
+  it('новый кадр отменяет прежний результат', async () => {
+    const { wizard, done } = await scanned(() => HttpResponse.json(makeOcrResponse()));
+    await done;
+    wizard.addFile(new File(['data'], '2.jpg', { type: 'image/jpeg' }));
+    vi.advanceTimersByTime(3000);
+    expect(wizard.isOcrSuccess.value).toBe(false);
+    expect(wizard.currentStep.value).toBe(1);
+  });
+});
+
+describe('useReceiptWizard — свободный переход между режимами', () => {
+  function onItems() {
+    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    wizard.items.value = [
+      makeReceiptItem({ id: 'plov', name: 'Плов' }),
+      makeReceiptItem({ id: 'tea', name: 'Чай' }),
+    ];
+    wizard.currentStep.value = 2;
+    return wizard;
+  }
+
+  it('вперёд не пускает без позиций, без названия и с нулевой ценой', () => {
+    const wizard = onItems();
+    wizard.items.value[1].name = ' ';
+    expect(wizard.goToStep(3)).toBe('invalid-item');
+    expect(wizard.firstInvalidItem.value?.id).toBe('tea');
+
+    wizard.items.value[1].name = 'Чай';
+    wizard.items.value[1].unitPrice = 0;
+    expect(wizard.goToStep(4)).toBe('invalid-item');
+
+    wizard.items.value = [];
+    expect(wizard.goToStep(3)).toBe('no-items');
+    expect(wizard.currentStep.value).toBe(2);
+  });
+
+  it('в «Оплату» без участников приводит к выбору людей', () => {
+    const wizard = onItems();
+    expect(wizard.goToStep(4)).toBe('no-participants');
+    expect(wizard.currentStep.value).toBe(3);
+
+    wizard.addParticipant('Я', true);
+    expect(wizard.goToStep(4)).toBeNull();
+    expect(wizard.currentStep.value).toBe(4);
+  });
+
+  it('назад пускает всегда и ничего не теряет', () => {
+    const wizard = onItems();
+    wizard.addParticipant('Я', true);
+    const meId = wizard.participants.value[0].id;
+    wizard.toggleItemParticipant('plov', meId);
+    wizard.goToStep(4);
+
+    expect(wizard.goToStep(2)).toBeNull();
+    expect(wizard.goToStep(4)).toBeNull();
+    expect(wizard.items.value[0].assignedParticipantIds).toEqual([meId]);
+  });
+
+  it('удаление последнего участника в «Оплате» возвращает к выбору людей', () => {
+    const wizard = onItems();
+    wizard.addParticipant('Я', true);
+    wizard.goToStep(4);
+    wizard.removeParticipant(wizard.participants.value[0].id);
+    expect(wizard.currentStep.value).toBe(3);
+  });
+
+  it('полоса удалённой строки не видна суммам, проверкам и черновику и гаснет при уходе', async () => {
+    vi.useFakeTimers();
+    try {
+      const wizard = onItems();
+      wizard.items.value[1].unitPrice = 0;
+      wizard.addParticipant('Я', true);
+      wizard.deleteItem('tea');
+
+      expect(wizard.sheetRows.value.map((row) => row.kind)).toEqual(['item', 'removed']);
+      expect(wizard.totalAmount.value).toBe(10000);
+      expect(wizard.unassignedCount.value).toBe(1);
+      expect(wizard.firstInvalidItem.value).toBeNull();
+
+      await vi.advanceTimersByTimeAsync(600);
+      const draft = JSON.parse(localStorage.getItem('scan-receipt:draft')!);
+      expect(draft.items.map((i: ReceiptItem) => i.id)).toEqual(['plov']);
+
+      expect(wizard.goToStep(3)).toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      wizard.goToStep(2);
+      expect(wizard.sheetRows.value.map((row) => row.kind)).toEqual(['item']);
+    } finally {
+      vi.useRealTimers();
+      localStorage.clear();
+    }
+  });
+});

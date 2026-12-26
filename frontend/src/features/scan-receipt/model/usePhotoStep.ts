@@ -10,6 +10,9 @@ const SERVICE_KEYWORDS =
 /** Максимум кадров одного чека (длинный чек по частям) */
 export const MAX_RECEIPT_PHOTOS = 3;
 
+/** Столько луч идёт сверху вниз, пока фото сменяется листом. */
+export const DEVELOP_MS = 1500;
+
 export interface OcrError {
   message: string;
   details: string;
@@ -26,25 +29,49 @@ export interface OcrResult {
   date: string | null;
 }
 
-export function usePhotoStep(onOcrSuccess: (result: OcrResult) => void, goNext: () => void) {
+export function usePhotoStep(
+  onOcrSuccess: (result: OcrResult) => void,
+  goNext: () => void,
+  developMs: () => number = () => DEVELOP_MS,
+) {
   const { trigger } = useHaptics();
 
-  const { start: scheduleAdvance, stop: cancelAdvance } = useTimeoutFn(goNext, 600, {
-    immediate: false,
-  });
   // Cast: UnwrapRef ломает тип File при глубоком анврапе
   const selectedFiles = ref([]) as Ref<File[]>;
   const previewUrls = ref<string[]>([]);
   const isOcrLoading = ref(false);
   const isOcrSuccess = ref(false);
   const ocrError = ref<OcrError | null>(null);
+  /** Проявка: ответ пришёл, фото сменяется листом. Дальше ведёт таймер, а не конец анимации. */
+  const isDeveloping = ref(false);
+
+  const { start: scheduleAdvance, stop: cancelAdvance } = useTimeoutFn(
+    finishDeveloping,
+    developMs,
+    { immediate: false },
+  );
+
+  function finishDeveloping() {
+    if (!isDeveloping.value) return;
+    cancelAdvance();
+    isDeveloping.value = false;
+    goNext();
+  }
+
+  /** Набор кадров изменился — прежний результат ему больше не соответствует. */
+  function forgetResult() {
+    cancelAdvance();
+    isDeveloping.value = false;
+    isOcrSuccess.value = false;
+    ocrError.value = null;
+  }
 
   /** Добавляет кадр; false — достигнут лимит MAX_RECEIPT_PHOTOS */
   function addFile(file: File): boolean {
     if (selectedFiles.value.length >= MAX_RECEIPT_PHOTOS) return false;
     selectedFiles.value.push(file);
     previewUrls.value.push(URL.createObjectURL(file));
-    ocrError.value = null;
+    forgetResult();
     return true;
   }
 
@@ -52,6 +79,7 @@ export function usePhotoStep(onOcrSuccess: (result: OcrResult) => void, goNext: 
     const [url] = previewUrls.value.splice(index, 1);
     if (url) URL.revokeObjectURL(url);
     selectedFiles.value.splice(index, 1);
+    forgetResult();
   }
 
   function resetPhoto() {
@@ -59,8 +87,7 @@ export function usePhotoStep(onOcrSuccess: (result: OcrResult) => void, goNext: 
     selectedFiles.value = [];
     previewUrls.value = [];
     isOcrLoading.value = false;
-    isOcrSuccess.value = false;
-    ocrError.value = null;
+    forgetResult();
   }
 
   async function scanReceipt() {
@@ -87,7 +114,7 @@ export function usePhotoStep(onOcrSuccess: (result: OcrResult) => void, goNext: 
 
       isOcrSuccess.value = true;
       trigger('success');
-      // Auto-advance after 600ms
+      isDeveloping.value = true;
       scheduleAdvance();
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -115,6 +142,8 @@ export function usePhotoStep(onOcrSuccess: (result: OcrResult) => void, goNext: 
     previewUrls,
     isOcrLoading,
     isOcrSuccess,
+    isDeveloping,
+    finishDeveloping,
     ocrError,
     addFile,
     removeFile,
