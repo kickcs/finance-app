@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type MaybeRefOrGetter, type Ref } from 'vue';
+import { computed, type MaybeRefOrGetter, type Ref } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
@@ -19,12 +19,14 @@ import {
   type CryptoRecordResult,
 } from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import { useUsdPrices } from '@/features/add-crypto/model/useUsdPrices';
-import { placeNote } from './cryptoPurchase';
+import { placeNote, type CryptoTicket } from './cryptoPurchase';
 
 /** Откуда ушли деньги: счёт и валюта из формы страницы, общие с обычными типами. */
 export interface CryptoPurchaseSource {
   accountId: string | null;
   currency: string;
+  /** Сумма из уведомления; `null` — банк её не прислал, списанное вводят в билете. */
+  amount: number | null;
 }
 
 type ConfirmImported = Parameters<typeof useCryptoRecordSubmit>[0]['confirmImported'];
@@ -41,11 +43,13 @@ export function useImportCryptoPurchase(options: {
   baseCurrency: MaybeRefOrGetter<string>;
   accounts: Ref<AccountWithBalances[]>;
   source: () => CryptoPurchaseSource;
+  /** Поля билета хранит черновик импорта: уход с экрана их не теряет. */
+  ticket: CryptoTicket;
   /** Справочник и курсы нужны только в этом режиме — до него их не запрашиваем. */
   active: MaybeRefOrGetter<boolean>;
   confirmImported: ConfirmImported;
 }) {
-  const { accounts } = options;
+  const { accounts, ticket } = options;
   const { currencies, usdPriceOf } = useUsdPrices({
     userId: options.userId,
     baseCurrency: options.baseCurrency,
@@ -56,25 +60,30 @@ export function useImportCryptoPurchase(options: {
     confirmImported: options.confirmImported,
   });
 
-  /** Сумма списания, если банк её не прислал; иначе она из уведомления. */
-  const sent = ref(0);
-  const received = ref(0);
-  const otherName = ref('');
-  // Пока не выбрано руками, место и криптовалюта — по умолчанию и следуют за пришедшими данными.
-  const pickedPlace = shallowRef<PlaceChoice | null>(null);
-  const pickedCoin = shallowRef<CryptoCatalogCoin | null>(null);
+  const sent = computed({
+    get: () => options.source().amount ?? ticket.sent,
+    set: (value) => (ticket.sent = value),
+  });
+  const received = computed({
+    get: () => ticket.received,
+    set: (value) => (ticket.received = value),
+  });
+  const otherName = computed({
+    get: () => ticket.otherName,
+    set: (value) => (ticket.otherName = value),
+  });
 
   const place = computed<PlaceChoice | null>({
-    get: () => pickedPlace.value ?? defaultPlaceChoice(accounts.value),
-    set: (value) => (pickedPlace.value = value),
+    get: () => ticket.place ?? defaultPlaceChoice(accounts.value),
+    set: (value) => (ticket.place = value),
   });
 
   const defaultCoin = computed(
     () => currencies.value.find((c) => c.id === DEFAULT_COIN_ID) ?? null,
   );
   const coin = computed<CryptoCatalogCoin | null>({
-    get: () => pickedCoin.value ?? defaultCoin.value,
-    set: (value) => (pickedCoin.value = value),
+    get: () => ticket.coin ?? defaultCoin.value,
+    set: (value) => (ticket.coin = value),
   });
 
   const sourceAccount = computed(
@@ -111,16 +120,6 @@ export function useImportCryptoPurchase(options: {
   );
   const usdEstimate = computed(() => usdEstimateLine(received.value, coinUsdPrice.value));
   const note = computed(() => placeNote(placeTarget.value));
-
-  /** Новое уведомление — чистый билет и чистый журнал повтора. */
-  function reset(next: { sent: number }) {
-    recorder.reset();
-    sent.value = next.sent;
-    received.value = 0;
-    otherName.value = '';
-    pickedPlace.value = null;
-    pickedCoin.value = null;
-  }
 
   async function submit(
     item: ImportedTransaction,
@@ -167,9 +166,8 @@ export function useImportCryptoPurchase(options: {
     canSubmit,
     usdEstimate,
     note,
-    /** Перевод записан, уведомление нет: билет заморожен до подтверждения. */
-    isRecorded: recorder.isRecorded,
-    reset,
     submit,
   };
 }
+
+export type ImportCryptoPurchase = ReturnType<typeof useImportCryptoPurchase>;

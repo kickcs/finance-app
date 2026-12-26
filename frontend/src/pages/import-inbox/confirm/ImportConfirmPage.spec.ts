@@ -5,8 +5,14 @@ import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-uti
 import { server } from '@/test/mocks/server';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
-import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { balanceResponse, cryptoCurrencyResponse, uzsRatesHandler } from '@/test/fixtures/crypto';
+import {
+  importCard as card,
+  IMPORT_OCCURRED_AT,
+  inboxItem as importItem,
+  serveImports,
+  type Body,
+} from '@/test/fixtures/importInbox';
 import ImportConfirmPage from './ImportConfirmPage.vue';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
@@ -24,49 +30,15 @@ vi.mock('@/app/router', () => ({
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
-type Body = Record<string, unknown>;
+const OCCURRED_AT = IMPORT_OCCURRED_AT;
 
-const card = {
-  ...mockAccountResponse,
-  id: 'acc-1',
-  name: 'Хамкор',
-  balances: [balanceResponse('acc-1', 'UZS', 5_000_000)],
-};
+/** P2P-списание: на нём и предлагают записать покупку криптовалюты. */
+const inboxItem = (id: string, overrides: Body = {}) =>
+  importItem(id, { amount: -1_200_000, merchant: 'TEZ P2P CHIQIM', ...overrides });
 
-const OCCURRED_AT = '2026-12-03T18:35:00.000Z';
-
-function inboxItem(id: string, overrides: Body = {}) {
-  return {
-    id,
-    type: 'expense',
-    amount: -1_200_000,
-    currency: 'UZS',
-    merchant: 'TEZ P2P CHIQIM',
-    cardMask: '*1951',
-    occurredAt: OCCURRED_AT,
-    balanceAfter: null,
-    status: 'pending',
-    transactionId: null,
-    suggestedAccountId: 'acc-1',
-    suggestedCategoryId: 'cat-groceries',
-    createdAt: OCCURRED_AT,
-    ...overrides,
-  };
-}
-
-/** Сервер с журналом записей; `failConfirm` — сколько первых подтверждений упадёт. */
-function serve(options: { inbox: Body[]; accounts?: Body[]; failConfirm?: number }) {
-  const calls = {
-    accounts: [] as Body[],
-    transactions: [] as Body[],
-    confirms: [] as { id: string; body: Body }[],
-  };
-  let failConfirm = options.failConfirm ?? 0;
+function serve(options: Parameters<typeof serveImports>[0]) {
+  const calls = serveImports(options);
   server.use(
-    http.get('*/api/accounts', () => HttpResponse.json(options.accounts ?? [card])),
-    http.get('*/api/telegram-import/inbox', () =>
-      HttpResponse.json({ items: options.inbox, count: options.inbox.length }),
-    ),
     http.get('*/api/crypto/currencies', () =>
       HttpResponse.json([
         cryptoCurrencyResponse('CG:BITCOIN', 'BTC', 100_000),
@@ -74,25 +46,6 @@ function serve(options: { inbox: Body[]; accounts?: Body[]; failConfirm?: number
       ]),
     ),
     uzsRatesHandler,
-    http.post('*/api/accounts', async ({ request }) => {
-      const body = (await request.json()) as Body;
-      calls.accounts.push(body);
-      return HttpResponse.json({ ...mockAccountResponse, id: 'acc-place', name: body.name });
-    }),
-    http.post('*/api/transactions', async ({ request }) => {
-      const body = (await request.json()) as Body;
-      calls.transactions.push(body);
-      return HttpResponse.json({
-        ...mockTransactionResponse,
-        id: `tx-${calls.transactions.length}`,
-        type: body.type,
-      });
-    }),
-    http.post('*/api/telegram-import/inbox/:id/confirm', async ({ params, request }) => {
-      calls.confirms.push({ id: params.id as string, body: (await request.json()) as Body });
-      if (failConfirm-- > 0) return HttpResponse.json({ message: 'boom' }, { status: 500 });
-      return HttpResponse.json({ success: true, counterpartId: null });
-    }),
   );
   return calls;
 }
@@ -112,6 +65,7 @@ async function renderPage(id = 'imp-1') {
   return { page: wrapper, router };
 }
 
+const P2P_QUESTION = '[data-question="p2p"]';
 const page = () => wrapper!;
 const has = (testId: string) => page().find(`[data-testid="${testId}"]`).exists();
 
@@ -168,7 +122,7 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     // Сумма из уведомления не правится, категории и даты у покупки нет.
     expect(page().find('[data-testid="crypto-sent"] input').exists()).toBe(false);
     expect(page().text()).not.toContain('Категория');
-    expect(has('crypto-hint')).toBe(false);
+    expect(page().find(P2P_QUESTION).exists()).toBe(false);
 
     await pickType('expense');
     expect(has('ticket')).toBe(false);
@@ -192,19 +146,23 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     ]);
   });
 
-  it('подсказка «Купил криптовалюту» у P2P-расхода открывает билет', async () => {
+  it('ответ «Купил крипту» на вопрос о P2P-списании открывает билет', async () => {
     serve({ inbox: [inboxItem('imp-1')] });
     await renderPage();
 
-    expect(page().get('[data-testid="crypto-hint"]').text()).toContain('Это P2P-перевод');
-    await page().get('[data-testid="crypto-hint"] button').trigger('click');
+    const question = page().get(P2P_QUESTION);
+    expect(question.text()).toContain('Куда ушли деньги?');
+    await question
+      .findAll('button')
+      .find((button) => button.text() === 'Купил крипту')!
+      .trigger('click');
     await flushPromises();
 
     expect(has('ticket')).toBe(true);
-    expect(has('crypto-hint')).toBe(false);
+    expect(page().find(P2P_QUESTION).exists()).toBe(false);
   });
 
-  it('подсказки нет у обычного расхода, а у поступления нет и самой покупки', async () => {
+  it('вопроса нет у обычного расхода, а у поступления нет и самой покупки', async () => {
     serve({
       inbox: [
         inboxItem('imp-1', { merchant: 'KORZINKA' }),
@@ -212,11 +170,11 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
       ],
     });
     await renderPage('imp-1');
-    expect(has('crypto-hint')).toBe(false);
+    expect(page().find(P2P_QUESTION).exists()).toBe(false);
     wrapper!.unmount();
 
     await renderPage('imp-2');
-    expect(has('crypto-hint')).toBe(false);
+    expect(page().find(P2P_QUESTION).exists()).toBe(false);
     await page().get('[data-testid="type-button"]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-testid="type-option-income"]')).not.toBeNull();
