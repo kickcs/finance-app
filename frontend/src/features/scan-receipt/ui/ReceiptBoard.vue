@@ -225,7 +225,8 @@ defineExpose({ dismissDialog });
 </script>
 
 <template>
-  <div class="absolute inset-0 overflow-hidden" data-testid="receipt-board">
+  <!-- clip, а не hidden: hidden прокручивается фокусом в поле, и экран остаётся сдвинутым -->
+  <div class="absolute inset-0 overflow-clip" data-testid="receipt-board">
     <p class="sr-only" aria-live="polite" data-testid="board-announcement">{{ announcement }}</p>
 
     <!-- На компьютере место под панель занято всегда: лист не прыгает, когда она приходит и уходит -->
