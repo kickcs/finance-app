@@ -4,7 +4,7 @@
 
 - **DBMS**: PostgreSQL
 - **ORM**: TypeORM (synchronize: false, migrations only)
-- **Total Tables**: 13
+- **Coverage**: the core tables below; for the rest see `*.orm-entity.ts` in `backend/src/modules`
 - **Multi-tenancy**: All tables except `exchange_rates` have `user_id` for tenant isolation
 
 ---
@@ -241,6 +241,46 @@
 
 ---
 
+### 14. imported_transactions
+
+Bank messages waiting in the inbox («На подтверждение»).
+
+| Column | Type | Nullable | Default | Constraints |
+|--------|------|----------|---------|-------------|
+| id | uuid | NO | auto | PK |
+| user_id | uuid | NO | - | FK → profiles, CASCADE DELETE |
+| raw_text | text | NO | - | - |
+| type | varchar | NO | - | - |
+| amount | decimal(24,8) | YES | - | - |
+| currency | varchar | NO | 'UZS' | - |
+| merchant | varchar | YES | - | - |
+| card_mask | varchar | YES | - | - |
+| occurred_at | timestamp with time zone | YES | - | - |
+| balance_after | decimal(24,8) | YES | - | - |
+| dedup_hash | varchar | NO | - | UNIQUE (user_id, dedup_hash) |
+| status | varchar | NO | 'pending' | INDEX (user_id, status) |
+| transaction_id | uuid | YES | - | - |
+| created_at | timestamp | NO | auto | - |
+
+`amount` is NULL when the bank did not send one. The suggested category is not stored: it is computed from the user's confirmed imports of the same `merchant`.
+
+---
+
+### 15. card_account_mappings
+
+Which account a card from a bank message belongs to.
+
+| Column | Type | Nullable | Default | Constraints |
+|--------|------|----------|---------|-------------|
+| id | uuid | NO | auto | PK |
+| user_id | uuid | NO | - | FK → profiles, CASCADE DELETE |
+| card_mask | varchar | NO | - | UNIQUE (user_id, card_mask) |
+| account_id | uuid | NO | - | FK → accounts, CASCADE DELETE |
+| created_at | timestamp | NO | auto | - |
+| updated_at | timestamp | NO | auto | - |
+
+---
+
 ## Entity Relationships
 
 ```
@@ -255,13 +295,17 @@ profiles (1) -------- (*) people
 profiles (1) -------- (*) quick_actions
 profiles (1) -------- (1) user_subscriptions
 
+profiles (1) -------- (*) imported_transactions  [CASCADE DELETE]
+profiles (1) -------- (*) card_account_mappings  [CASCADE DELETE]
+
 accounts (1) -------- (*) account_balances  [CASCADE DELETE]
+accounts (1) -------- (*) card_account_mappings  [CASCADE DELETE]
 ```
 
 ## Key Notes
 
 - **Primary Keys**: All tables use UUID except `exchange_rates` (composite PK: base_currency + target_currency)
-- **Unique Constraints**: `settings.user_id`, `account_balances(account_id, currency)`, `user_subscriptions.user_id`
+- **Unique Constraints**: `settings.user_id`, `account_balances(account_id, currency)`, `user_subscriptions.user_id`, `imported_transactions(user_id, dedup_hash)`, `card_account_mappings(user_id, card_mask)`
 - **Timestamps**: All entities have `created_at` (`@CreateDateColumn`). `quick_actions`, `people`, `user_subscriptions` also have `updated_at` (`@UpdateDateColumn`)
-- **Cascade**: Only `account_balances` has CASCADE DELETE from `accounts`
-- **Logical FKs**: `transactions.account_id`, `transactions.debt_id`, `debts.account_id`, etc. are logical references without TypeORM relation decorators
+- **Cascade**: `account_balances`, `card_account_mappings` and `quick_actions` have CASCADE DELETE from `accounts`
+- **Logical FKs**: `transactions.account_id`, `transactions.debt_id`, `debts.account_id`, `imported_transactions.transaction_id`, etc. are logical references without TypeORM relation decorators
