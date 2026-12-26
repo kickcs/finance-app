@@ -172,7 +172,7 @@ function continueAs(type: 'transfer' | 'crypto') {
 
       <template v-else-if="kind === 'p2p'">
         <ActionChip label="На свой счёт" :disabled="disabled" @click="continueAs('transfer')" />
-        <ActionChip label="Купил крипту" :disabled="disabled" @click="continueAs('crypto')" />
+        <ActionChip label="Купил криптовалюту" :disabled="disabled" @click="continueAs('crypto')" />
         <ActionChip label="Дал в долг" :disabled="disabled" @click="openSheet('debt', draft)" />
         <ActionChip label="Расход" :disabled="disabled" @click="draft.answer('plainExpense')" />
       </template>

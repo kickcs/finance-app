@@ -156,7 +156,7 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     ]);
   });
 
-  it('ответ «Купил крипту» на вопрос о P2P-списании открывает билет', async () => {
+  it('ответ «Купил криптовалюту» на вопрос о P2P-списании открывает билет', async () => {
     serve({ inbox: [inboxItem('imp-1')] });
     await renderPage();
 
@@ -164,7 +164,7 @@ describe('ImportConfirmPage: покупка криптовалюты', () => {
     expect(question.text()).toContain('Куда ушли деньги?');
     await question
       .findAll('button')
-      .find((button) => button.text() === 'Купил крипту')!
+      .find((button) => button.text() === 'Купил криптовалюту')!
       .trigger('click');
     await flushPromises();
 
