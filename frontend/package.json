@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "check:bundle": "node scripts/check-eager-bundle.mjs",
     "check:cache": "node scripts/check-runtime-cache-budget.mjs",
-    "lint": "eslint \"src/**/*.{ts,vue}\" --fix",
+    "lint": "bun run lint:check --fix",
+    "lint:check": "eslint \"src/**/*.{ts,vue}\"",
     "test": "vitest run",
     "test:watch": "vitest"
   },

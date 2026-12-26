@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [master, main]
   push:
-    branches: [master, 'feat/**', 'fix/**', 'chore/**']
+    branches: [master]
   workflow_dispatch:
 
 concurrency:
@@ -12,8 +12,9 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # 1.2.15+ required for `bun audit`
   BUN_VERSION: '1.2.15'
+  # `bun audit` из 1.2.15 на раннере зависает и ничего не выводит
+  AUDIT_BUN_VERSION: '1.3.14'
   REGISTRY: ghcr.io
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -51,6 +52,31 @@ jobs:
               - 'docker-compose.prod.yml'
               - 'docker/postgres/**'
               - 'docker/alloy/**'
+
+  # ===================
+  # Dependency audit: отдельно от сборок, чтобы сбой реестра не держал деплой
+  # ===================
+  audit:
+    name: Audit ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [backend, frontend]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.AUDIT_BUN_VERSION }}
+
+      - name: Audit dependencies
+        run: .github/scripts/audit.sh ${{ matrix.part }}
 
   # ===================
   # Backend: lint + test + build & push image
@@ -106,19 +132,9 @@ jobs:
         working-directory: backend
         run: bun install --frozen-lockfile
 
-      - name: Audit backend dependencies
-        working-directory: backend
-        # `bun audit` can hang waiting on the npm advisory endpoint; cap it so a
-        # slow registry can't burn the whole 15-min job timeout. continue-on-error
-        # keeps the pipeline green on transient registry failures — real findings
-        # still surface in the step logs.
-        timeout-minutes: 2
-        run: timeout 90 bun audit --audit-level=high || true
-        continue-on-error: true
-
       - name: Backend lint
         working-directory: backend
-        run: bun run lint
+        run: bun run lint:check
 
       - name: Backend tests
         working-directory: backend
@@ -171,7 +187,7 @@ jobs:
             docker pull "$IMAGE" > /dev/null 2>&1
 
   # ===================
-  # Frontend: type-check + build & push image
+  # Frontend: lint + test + type-check + build & push image
   # ===================
   build-frontend:
     name: Frontend
@@ -203,11 +219,9 @@ jobs:
         working-directory: frontend
         run: bun install --frozen-lockfile
 
-      - name: Audit frontend dependencies
+      - name: Frontend lint
         working-directory: frontend
-        timeout-minutes: 2
-        run: timeout 90 bun audit --audit-level=high || true
-        continue-on-error: true
+        run: bun run lint:check
 
       - name: Frontend tests
         working-directory: frontend
