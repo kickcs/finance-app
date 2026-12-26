@@ -1,5 +1,4 @@
 // UI
-export { default as PersonSelector } from './ui/PersonSelector.vue';
 export { default as PersonPicker } from './ui/PersonPicker.vue';
 export { default as PersonPickerSheet } from './ui/PersonPickerSheet.vue';
 

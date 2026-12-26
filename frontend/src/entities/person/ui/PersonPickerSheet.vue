@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { UIcon, UInput, InitialAvatar } from '@/shared/ui';
-import { UOverlay } from '@/shared/ui/overlay';
+import { UIcon, InitialAvatar } from '@/shared/ui';
+import { SheetSearch, UOverlay } from '@/shared/ui/overlay';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
 import { personKey } from '../lib/personKey';
 import type { Person } from '../model/types';
@@ -9,9 +9,7 @@ import type { Person } from '../model/types';
 /**
  * Полный список людей с поиском — вторая половина `PersonPicker`.
  *
- * Здесь же заводится человек, которого ещё нет в контактах: свободный ввод,
- * который раньше умел текстовый `PersonSelector`, никуда не делся, просто
- * перестал быть единственным способом что-либо выбрать.
+ * Здесь же заводится человек, которого ещё нет в контактах.
  */
 const props = defineProps<{
   open: boolean;
@@ -31,7 +29,8 @@ const emit = defineEmits<{
 const isDesktop = useIsDesktop();
 
 const searchQuery = ref('');
-const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
+const searchRef = ref<InstanceType<typeof SheetSearch> | null>(null);
+const isExpanded = ref(false);
 
 const selectedKeys = computed(() => new Set(props.selected.map(personKey)));
 
@@ -50,16 +49,16 @@ const canCreate = computed(() => {
 
 // При открытии сбрасываем поиск. Автофокус только на desktop: на мобиле
 // клавиатура сразу съела бы половину шита, а список для того и открыт, чтобы
-// выбирать пальцем, а не печатать. Клавиатурный хак для мобилы теперь внутри
-// UOverlay — здесь им управлять больше не нужно.
+// выбирать пальцем, а не печатать.
 watch(
   () => props.open,
   async (open) => {
     if (!open) return;
     searchQuery.value = '';
+    isExpanded.value = false;
     await nextTick();
     if (!props.open) return;
-    if (isDesktop.value) searchInputRef.value?.focus();
+    if (isDesktop.value) searchRef.value?.focus();
   },
   { immediate: true },
 );
@@ -92,20 +91,17 @@ function handleSearchEnter() {
     :model-value="open"
     title="Люди"
     desktop="dialog"
-    fill
+    :fill="isExpanded"
     @update:model-value="emit('update:open', $event)"
   >
-    <!-- Поиск: sticky над списком, чтобы не уезжал при скролле -->
-    <div class="sticky -top-4 -mx-5 -mt-4 z-10 bg-card-light dark:bg-card-dark px-5 pt-4 pb-3">
-      <UInput
-        ref="searchInputRef"
-        v-model="searchQuery"
-        variant="search"
-        placeholder="Поиск или новое имя..."
-        data-testid="person-sheet-search"
-        @keydown.enter.prevent="handleSearchEnter"
-      />
-    </div>
+    <SheetSearch
+      ref="searchRef"
+      v-model="searchQuery"
+      v-model:expanded="isExpanded"
+      placeholder="Поиск или новое имя..."
+      data-testid="person-sheet-search"
+      @keydown.enter.prevent="handleSearchEnter"
+    />
 
     <button
       v-if="canCreate"

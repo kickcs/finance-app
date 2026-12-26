@@ -9,6 +9,7 @@ const PersonPickerSheet = lazyComponent(() => import('./PersonPickerSheet.vue'))
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { UIcon, InitialAvatar } from '@/shared/ui';
+import { ENTITY_COLORS } from '@/shared/config/colors';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useJustifiedRows } from '@/shared/lib/hooks/useJustifiedRows';
 import { personKey } from '../lib/personKey';
@@ -56,6 +57,21 @@ const selectedKeys = computed(() => new Set(selectedNames.value.map(personKey)))
 
 const ranked = computed(() => rankPeopleByUsage(props.people, props.debts));
 
+/** Выбранные, которых нет в контактах: удалён, переименован или не сохранился. */
+const strangers = computed<Person[]>(() => {
+  const known = new Set(props.people.map((p) => personKey(p.name)));
+  return selectedNames.value
+    .filter((name) => name.trim() && !known.has(personKey(name)))
+    .map((name) => ({
+      id: `stranger:${personKey(name)}`,
+      user_id: '',
+      name,
+      color: ENTITY_COLORS[0],
+      created_at: '',
+      updated_at: '',
+    }));
+});
+
 /**
  * Выбранный человек виден всегда, даже если по частоте не попал в топ: иначе
  * после выбора из шита ни один чип не подсвечен и экран выглядит незаполненным.
@@ -65,10 +81,12 @@ const inlinePeople = computed(() => {
   const pinned = ranked.value.filter(
     (p) => selectedKeys.value.has(personKey(p.name)) && !base.some((b) => b.id === p.id),
   );
-  return [...pinned, ...base].slice(0, TOP_N);
+  return [...strangers.value, ...pinned, ...base].slice(0, TOP_N);
 });
 
-const hiddenCount = computed(() => props.people.length - inlinePeople.value.length);
+const hiddenCount = computed(
+  () => ranked.value.filter((p) => !inlinePeople.value.includes(p)).length,
+);
 
 type Cell =
   | { kind: 'person'; person: Person }

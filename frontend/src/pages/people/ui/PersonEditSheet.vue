@@ -57,12 +57,7 @@ function handleSave() {
 </script>
 
 <template>
-  <UOverlay
-    :model-value="open"
-    :title="title"
-    fill
-    @update:model-value="emit('update:open', $event)"
-  >
+  <UOverlay :model-value="open" :title="title" @update:model-value="emit('update:open', $event)">
     <template #action>
       <UButton
         data-testid="save-person-btn"

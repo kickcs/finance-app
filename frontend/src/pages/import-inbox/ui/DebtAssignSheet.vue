@@ -2,8 +2,9 @@
 import { ref, computed, watch } from 'vue';
 import { UOverlay } from '@/shared/ui/overlay';
 import { UButton, UIcon } from '@/shared/ui';
+import { cn } from '@/shared/lib/utils';
 import { formatCurrency, isPastedInput, sanitizeCurrencyInput } from '@/shared/lib/format/currency';
-import { PersonSelector, type Person, type DebtUsage } from '@/entities/person';
+import { PersonPicker, type Person, type DebtUsage } from '@/entities/person';
 import {
   debtNetAmount,
   validateDebtAssign,
@@ -37,7 +38,6 @@ const submitAttempted = ref(false);
 const error = ref<string | null>(null);
 
 const title = computed(() => (props.direction === 'given' ? 'Кому в долг?' : 'У кого в долг?'));
-const namePlaceholder = 'Имя человека';
 
 const netAmount = computed(() => debtNetAmount(props.totalAmount, draft.value.fee));
 const showBreakdown = computed(() => props.direction === 'given' && draft.value.fee > 0);
@@ -89,8 +89,6 @@ watch(
       rawFeeValue.value = draft.value.fee > 0 ? String(draft.value.fee) : '';
       submitAttempted.value = false;
       error.value = null;
-      // Фокус в PersonSelector НЕ ставим автоматически — иначе в TMA клавиатура
-      // выпрыгивает поверх шторки ещё до того, как пользователь что-то тапнул.
     }
   },
   // Шторку монтируют и сразу открытой.
@@ -99,26 +97,18 @@ watch(
 </script>
 
 <template>
-  <UOverlay
-    :model-value="open"
-    :title="title"
-    fill
-    @update:model-value="emit('update:open', $event)"
-  >
+  <UOverlay :model-value="open" :title="title" @update:model-value="emit('update:open', $event)">
     <template #action>
       <UButton variant="primary" size="sm" @click="save">Готово</UButton>
     </template>
 
     <div class="space-y-3">
-      <PersonSelector
-        :model-value="draft.personName"
+      <PersonPicker
         :people="people"
         :debts="debts"
-        :placeholder="namePlaceholder"
-        auto-save
-        @update:model-value="updatePersonName"
+        :selected="draft.personName"
         @select="updatePersonName"
-        @save-person="(name: string) => emit('save-person', name)"
+        @create="(name: string) => emit('save-person', name)"
       />
 
       <!-- Комиссия — только при выдаче долга (со счёта уходит вся сумма, часть — комиссии). -->
@@ -147,16 +137,24 @@ watch(
         </span>
       </div>
 
-      <!-- Разложение суммы: долг + комиссия = сумма импорта. -->
+      <!-- Место под две строки занято заранее: иначе поле комиссии прыгало бы
+           при наборе. Разложение суммы: долг + комиссия = сумма импорта. -->
       <p
-        v-if="showBreakdown"
-        class="px-1 text-xs text-text-tertiary-light dark:text-text-tertiary-dark tabular-nums"
+        v-if="direction === 'given' || error"
+        :class="
+          cn(
+            'px-1 text-xs tabular-nums',
+            direction === 'given' && 'min-h-8',
+            error ? 'text-danger' : 'text-text-tertiary-light dark:text-text-tertiary-dark',
+          )
+        "
       >
-        Долг {{ formatCurrency(netAmount, currency) }} + комиссия
-        {{ formatCurrency(draft.fee, currency) }} = {{ formatCurrency(totalAmount, currency) }}
+        <template v-if="error">{{ error }}</template>
+        <template v-else-if="showBreakdown">
+          Долг {{ formatCurrency(netAmount, currency) }} + комиссия
+          {{ formatCurrency(draft.fee, currency) }} = {{ formatCurrency(totalAmount, currency) }}
+        </template>
       </p>
-
-      <p v-if="error" class="px-1 text-xs text-danger">{{ error }}</p>
     </div>
   </UOverlay>
 </template>

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { UIcon, UInput, IconBadge } from '@/shared/ui';
-import { UOverlay } from '@/shared/ui/overlay';
+import { UIcon, IconBadge } from '@/shared/ui';
+import { SheetSearch, UOverlay } from '@/shared/ui/overlay';
 import { useIsDesktop } from '@/shared/lib/composables/useIsDesktop';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import type { Category } from '../model/types';
@@ -23,22 +23,23 @@ const isDesktop = useIsDesktop();
 const router = useRouter();
 
 const searchQuery = ref('');
-const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
+const searchRef = ref<InstanceType<typeof SheetSearch> | null>(null);
+const isExpanded = ref(false);
 
 const filtered = computed(() => searchCategories(props.categories, searchQuery.value));
 const isSearching = computed(() => searchQuery.value.trim().length > 0);
 
 // При открытии: сброс поиска; autofocus только на desktop —
-// на мобиле клавиатура сразу съела бы пол-шита. Клавиатурный хак для мобилы
-// теперь внутри UOverlay — здесь им управлять больше не нужно.
+// на мобиле клавиатура сразу съела бы пол-шита.
 watch(
   () => props.open,
   async (open) => {
     if (!open) return;
     searchQuery.value = '';
+    isExpanded.value = false;
     await nextTick();
     if (!props.open) return;
-    if (isDesktop.value) searchInputRef.value?.focus();
+    if (isDesktop.value) searchRef.value?.focus();
   },
   // Шторку монтируют и сразу открытой.
   { immediate: true },
@@ -72,20 +73,17 @@ function toManageCategories() {
     :model-value="open"
     title="Категория"
     desktop="dialog"
-    fill
+    :fill="isExpanded"
     @update:model-value="emit('update:open', $event)"
   >
-    <!-- Поиск: sticky над сеткой, чтобы не уезжал при скролле длинного списка -->
-    <div class="sticky -top-4 -mx-5 -mt-4 z-10 bg-card-light dark:bg-card-dark px-5 pt-4 pb-3">
-      <UInput
-        ref="searchInputRef"
-        v-model="searchQuery"
-        variant="search"
-        placeholder="Поиск категории..."
-        data-testid="category-sheet-search"
-        @keydown.enter="handleEnter"
-      />
-    </div>
+    <SheetSearch
+      ref="searchRef"
+      v-model="searchQuery"
+      v-model:expanded="isExpanded"
+      placeholder="Поиск категории..."
+      data-testid="category-sheet-search"
+      @keydown.enter="handleEnter"
+    />
 
     <div v-if="filtered.length === 0" class="flex flex-col items-center gap-3 py-8 text-center">
       <p class="text-sm text-text-tertiary-light dark:text-text-tertiary-dark">Ничего не найдено</p>

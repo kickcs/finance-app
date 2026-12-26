@@ -69,6 +69,13 @@ describe('PersonPicker', () => {
     expect(chips(wrapper)).toHaveLength(8);
   });
 
+  it('показывает выбранного, даже если его нет в контактах', () => {
+    const wrapper = mountPicker({ people: [person('Азиз')], selected: 'Аня' });
+    expect(chips(wrapper)).toEqual(['Аня', 'Азиз']);
+    expect(wrapper.find('[data-testid="person-chip"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="person-more"]').text()).toContain('Другой');
+  });
+
   it('в режиме multiple помечает всех выбранных', () => {
     const wrapper = mountPicker({
       people: [person('Азиз'), person('Мама')],
