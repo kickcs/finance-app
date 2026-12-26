@@ -21,7 +21,7 @@ const visibleAccounts = computed(() =>
 
 <template>
   <section v-if="visibleAccounts.length > 0" class="animate-fadeInUp">
-    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-5 px-5">
+    <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4">
       <div
         v-for="account in visibleAccounts"
         :key="account.id"

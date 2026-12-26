@@ -29,6 +29,17 @@ export const CHANGELOG_TYPE_CONFIG: Record<
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.118',
+    date: '2026-12-26',
+    title: 'Экран «На подтверждение» не ездит вбок',
+    items: [
+      {
+        type: 'fix',
+        text: 'Список операций из банка больше не сдвигается в стороны, когда листаете его вверх и вниз.',
+      },
+    ],
+  },
+  {
     version: '1.0.117',
     date: '2026-12-26',
     title: 'Операции из банка разбираются быстрее',
