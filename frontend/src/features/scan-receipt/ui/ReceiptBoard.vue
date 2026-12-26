@@ -4,13 +4,18 @@ import { useElementSize, usePreferredReducedMotion } from '@vueuse/core';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import { useHaptics } from '@/shared/lib/haptics';
+import { pluralize } from '@/shared/lib/format/pluralize';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
 import { ALL_PARTICIPANTS_ID } from '../model/constants';
-import { STEP, type ReceiptStep, type ReceiptWizard } from '../model/useReceiptWizard';
+import { modeOfStep, STEP, type ReceiptStep } from '../model/sheetModes';
+import { useBoardDialogs } from '../model/useBoardDialogs';
+import { canSplitItem } from '../model/useItemsStep';
+import type { ReceiptWizard } from '../model/useReceiptWizard';
 import { SHEET_LEAVE_MS, useRecordSequence } from '../model/useRecordSequence';
-import type { ReceiptItem, SheetMode } from '../model/types';
+import { useSheetFocus } from '../model/useSheetFocus';
+import type { ReceiptItem } from '../model/types';
 import AddChargeSheet from './AddChargeSheet.vue';
 import ItemEditorSheet from './ItemEditorSheet.vue';
 import ParticipantsDrawer from './ParticipantsDrawer.vue';
@@ -50,7 +55,6 @@ const {
   isSuccess,
   isFormValid,
   submitError,
-  myShareTotal,
   goToStep,
   toggleItemParticipant,
 } = props.wizard;
@@ -60,10 +64,7 @@ const { toast } = useToast();
 const isDesktop = useIsDesktop();
 const reducedMotion = usePreferredReducedMotion();
 
-const mode = computed<SheetMode>(() => {
-  if (currentStep.value === STEP.people) return 'people';
-  return currentStep.value === STEP.payment ? 'payment' : 'items';
-});
+const mode = computed(() => modeOfStep(currentStep.value));
 
 /** Во время проявки лист лежит с наклоном, а панели ещё нет. */
 const isSettled = computed(() => currentStep.value !== STEP.capture);
@@ -85,37 +86,53 @@ watch(dockHeight, (height) => {
 });
 const bottomInset = computed(() => (isDesktop.value ? 28 : lastDockHeight.value + 28));
 
-// Окна поверх листа: открыто не больше одного
-type DialogKind = 'edit' | 'split' | 'charge' | 'people';
-const openDialog = ref<DialogKind | null>(null);
-const dialogItemId = ref<string | null>(null);
-const dialogItem = computed(() => items.value.find((i) => i.id === dialogItemId.value) ?? null);
+const { openDialog, dialogItemId, dialogItem, openForItem, syncDialog, dismissDialog } =
+  useBoardDialogs(items);
 
-/** Окно может сообщить о закрытии, когда на его месте уже открыто другое. */
-function syncDialog(kind: DialogKind, open: boolean) {
-  if (!open && openDialog.value === kind) openDialog.value = null;
-}
+const { brushId, expandedIds, unassignedOnly, activeIds, focusId, selectPerson } = useSheetFocus({
+  mode,
+  participants,
+  unassignedCount,
+});
+
+/** Что слышит диктор: проявку, удаление строки и запись глазами не видно. */
+const announcement = ref('');
+watch(
+  isSettled,
+  (settled) => {
+    if (!settled || props.wizard.manualMode.value) return;
+    const count = items.value.length;
+    announcement.value = `Чек на листе: ${count} ${pluralize(count, 'позиция', 'позиции', 'позиций')}`;
+  },
+  { flush: 'post' },
+);
+watch(phase, (next) => {
+  if (next === 'stamped') announcement.value = 'Чек записан';
+});
 
 function openEditor(id: string) {
-  dialogItemId.value = id;
-  openDialog.value = 'edit';
+  openForItem('edit', id);
   trigger('selection');
 }
 
 function openSplit(id: string) {
   const item = items.value.find((i) => i.id === id);
   if (!item) return;
-  // Меньше 0.02 не делится: в каждой части должно остаться хотя бы 0.01
-  if (item.qty < 0.02) {
-    toast({
-      title: 'Нельзя разделить',
-      description: 'В позиции слишком мало для деления на две строки.',
-      variant: 'warning',
-    });
+  if (canSplitItem(item)) {
+    openForItem('split', id);
     return;
   }
-  dialogItemId.value = id;
-  openDialog.value = 'split';
+  toast({
+    title: 'Нельзя разделить',
+    description: 'В позиции слишком мало для деления на две строки.',
+    variant: 'warning',
+  });
+}
+
+function deleteItem(id: string) {
+  const name = items.value.find((i) => i.id === id)?.name.trim() || 'позиция';
+  props.wizard.deleteItem(id);
+  announcement.value = `Удалено: ${name}. Рядом кнопка «Вернуть»`;
 }
 
 // Позиция, из-за которой не пустило дальше; отметка гаснет, когда её исправили
@@ -123,17 +140,15 @@ const blockedItemId = ref<string | null>(null);
 const invalidItem = computed(() =>
   firstInvalidItem.value?.id === blockedItemId.value ? firstInvalidItem.value : null,
 );
-const validationError = computed(() => {
-  if (!invalidItem.value) return null;
-  return invalidItem.value.name.trim()
-    ? 'Цена позиции должна быть больше нуля'
-    : 'Заполните название позиции';
-});
 
-const recordError = computed(() => {
-  if (!submitError.value) return null;
-  const reason = submitError.value.replace(/[\s:.]+$/, '');
-  return `Не получилось записать: ${reason}. Нажмите «Записать» ещё раз, дублей не будет.`;
+const dockError = computed(() => {
+  if (invalidItem.value) {
+    return invalidItem.value.name.trim()
+      ? 'Цена позиции должна быть больше нуля'
+      : 'Заполните название позиции';
+  }
+  if (!submitError.value || mode.value !== 'payment') return null;
+  return `Не получилось записать: ${submitError.value.replace(/[\s:.]+$/, '')}. Попробуйте ещё раз.`;
 });
 
 function saveItem(updates: Partial<ReceiptItem>) {
@@ -160,19 +175,6 @@ async function goTo(step: ReceiptStep) {
   }
 }
 
-// «Кто»: кисть. Удалили выбранного или остался один — кисть переходит первому
-const brushId = ref<string | null>(null);
-const activeBrushId = computed(() => {
-  const isAll = brushId.value === ALL_PARTICIPANTS_ID && participants.value.length > 1;
-  if (isAll || participants.value.some((p) => p.id === brushId.value)) return brushId.value;
-  return participants.value[0]?.id ?? null;
-});
-
-const unassignedOnly = ref(false);
-watch([mode, unassignedCount], () => {
-  if (mode.value !== 'people' || unassignedCount.value === 0) unassignedOnly.value = false;
-});
-
 // Участников нет и предложить прошлый состав нечего — сразу открываем выбор
 watch(
   mode,
@@ -185,37 +187,27 @@ watch(
 
 /** Сколько позиций назначено каждому — для подтверждения удаления. */
 const assignedCounts = computed<Record<string, number>>(() =>
-  Object.fromEntries(
-    participants.value.map((p) => [
-      p.id,
-      items.value.filter((item) => item.assignedParticipantIds.includes(p.id)).length,
-    ]),
-  ),
+  Object.fromEntries(participantSummaries.value.map((p) => [p.id, p.itemCount])),
 );
 
 function markItem(id: string) {
-  if (activeBrushId.value) toggleItemParticipant(id, activeBrushId.value);
+  if (brushId.value) toggleItemParticipant(id, brushId.value);
   else openDialog.value = 'people';
 }
 
-// «Оплата»: раскрытый человек, его позиции подсвечены на листе
-const expandedPersonId = ref<string | null>(null);
-
-function selectPerson(id: string) {
+function pickPerson(id: string) {
   trigger('selection');
-  if (mode.value === 'people') brushId.value = id;
-  else expandedPersonId.value = expandedPersonId.value === id ? null : id;
+  selectPerson(id);
 }
 
-const focusId = computed(() => {
-  if (mode.value === 'people') return activeBrushId.value;
-  return mode.value === 'payment' ? expandedPersonId.value : null;
-});
-
-const canContinue = computed(() => {
-  if (mode.value === 'items') return items.value.length > 0;
-  return mode.value === 'people' ? participants.value.length > 0 : isFormValid.value;
-});
+const canContinue = computed(
+  () =>
+    ({
+      items: items.value.length > 0,
+      people: participants.value.length > 0,
+      payment: isFormValid.value,
+    })[mode.value],
+);
 
 const hint = computed(() => {
   if (mode.value !== 'payment') return null;
@@ -229,25 +221,16 @@ function submit() {
   props.wizard.handleSubmit();
 }
 
-/** «Назад» сначала закрывает открытое окно. `false` — закрывать было нечего. */
-function dismissDialog(): boolean {
-  if (!openDialog.value) return false;
-  openDialog.value = null;
-  return true;
-}
-
 defineExpose({ dismissDialog });
 </script>
 
 <template>
-  <div
-    :class="cn('absolute inset-0 overflow-hidden', isDesktop && 'flex')"
-    data-testid="receipt-board"
-  >
-    <p class="sr-only" aria-live="assertive">{{ phase === 'idle' ? '' : 'Чек записан' }}</p>
+  <div class="absolute inset-0 overflow-hidden" data-testid="receipt-board">
+    <p class="sr-only" aria-live="polite" data-testid="board-announcement">{{ announcement }}</p>
 
+    <!-- На компьютере место под панель занято всегда: лист не прыгает, когда она приходит и уходит -->
     <div
-      :class="cn('lane', isDesktop ? 'relative min-w-0 flex-1' : 'absolute inset-0')"
+      :class="cn('lane absolute inset-0', isDesktop && 'right-[25rem]')"
       :data-leaving="isLeaving || undefined"
       :style="{ '--leave-ms': `${SHEET_LEAVE_MS}ms` }"
       :inert="isSubmitting || isSuccess || !isSettled"
@@ -262,7 +245,9 @@ defineExpose({ dismissDialog });
         }"
       >
         <div
-          :class="cn('sheet mx-auto w-full px-4', isDesktop ? 'max-w-xl' : 'max-w-md')"
+          :class="
+            cn('sheet mx-auto w-full px-4', isDesktop ? 'sheet-desktop max-w-xl' : 'max-w-md')
+          "
           :data-tilted="!isSettled || undefined"
         >
           <ReceiptSheet
@@ -282,7 +267,7 @@ defineExpose({ dismissDialog });
             :invalid-item-id="invalidItem?.id ?? null"
             :focus-id="focusId"
             @edit-item="openEditor"
-            @delete-item="wizard.deleteItem"
+            @delete-item="deleteItem"
             @restore-item="wizard.restoreItem"
             @split-item="openSplit"
             @toggle-item="markItem"
@@ -321,7 +306,7 @@ defineExpose({ dismissDialog });
         :charges-amount="wizard.chargesAmount.value"
         :currency="wizard.currency.value"
         :hint="hint"
-        :error="validationError ?? recordError"
+        :error="dockError"
         :can-continue="canContinue"
         :is-submitting="isSubmitting"
         :is-recorded="isSuccess"
@@ -333,8 +318,8 @@ defineExpose({ dismissDialog });
             :summaries="participantSummaries"
             :currency="wizard.currency.value"
             :mode="mode"
-            :active-id="focusId"
-            @select="selectPerson"
+            :active-ids="activeIds"
+            @select="pickPerson"
             @manage="openDialog = 'people'"
           />
         </template>
@@ -367,9 +352,10 @@ defineExpose({ dismissDialog });
           v-model:payer-id="payerId"
           :summaries="participantSummaries"
           :participants="participants"
-          :expanded-id="expandedPersonId"
+          :expanded-ids="expandedIds"
           :payer-locked="payerLocked"
-          :my-share-total="myShareTotal"
+          :debt-count="wizard.debtors.value.length"
+          :my-share-total="wizard.myShareTotal.value"
           :unassigned-count="unassignedCount"
           :currency="wizard.currency.value"
           :accounts="accounts"
@@ -387,7 +373,7 @@ defineExpose({ dismissDialog });
       @update:open="syncDialog('edit', $event)"
       @save="saveItem"
       @split="dialogItemId && openSplit(dialogItemId)"
-      @delete="dialogItemId && wizard.deleteItem(dialogItemId)"
+      @delete="dialogItemId && deleteItem(dialogItemId)"
     />
     <SplitItemModal
       :open="openDialog === 'split'"
@@ -420,10 +406,13 @@ defineExpose({ dismissDialog });
     />
 
     <ReceiptSuccess
+      :link-open="openDialog === 'link'"
       :wizard="wizard"
       :visible="phase === 'done'"
       :done-route="doneRoute"
       :done-label="doneLabel"
+      @open-link="openDialog = 'link'"
+      @update:link-open="syncDialog('link', $event)"
     />
   </div>
 </template>
@@ -443,6 +432,10 @@ defineExpose({ dismissDialog });
 }
 .sheet[data-tilted] {
   transform: rotate(-2.6deg) scale(0.93);
+}
+/* Фото стоит по центру экрана, а лист — левее панели: сдвиг на половину её ширины */
+.sheet-desktop[data-tilted] {
+  transform: translateX(12.5rem) rotate(-2.6deg) scale(0.93);
 }
 
 .stamp {

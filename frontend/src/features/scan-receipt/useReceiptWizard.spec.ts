@@ -1610,14 +1610,6 @@ describe('useReceiptWizard — свободный переход между ре
     expect(wizard.items.value[0].assignedParticipantIds).toEqual([meId]);
   });
 
-  it('удаление последнего участника в «Оплате» возвращает к выбору людей', () => {
-    const wizard = onItems();
-    wizard.addParticipant('Я', true);
-    wizard.goToStep(4);
-    wizard.removeParticipant(wizard.participants.value[0].id);
-    expect(wizard.currentStep.value).toBe(3);
-  });
-
   it('полоса удалённой строки не видна суммам, проверкам и черновику и гаснет при уходе', async () => {
     vi.useFakeTimers();
     try {

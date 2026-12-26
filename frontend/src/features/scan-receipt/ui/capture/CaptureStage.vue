@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/utils';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { DEVELOP_MS, MAX_RECEIPT_PHOTOS, type OcrError } from '../../model/usePhotoStep';
 import { useReceiptFiles } from '../../model/useReceiptFiles';
-import DraftBanner from './DraftBanner.vue';
+import DraftBanner, { type DraftPreview } from './DraftBanner.vue';
 import FrameStrip from './FrameStrip.vue';
 
 const props = defineProps<{
@@ -18,7 +18,7 @@ const props = defineProps<{
   isDeveloping: boolean;
   ocrError: OcrError | null;
   /** Свежий черновик прошлого чека — предложение продолжить */
-  draft?: { itemCount: number; totalAmount: number; currency: string } | null;
+  draft?: DraftPreview | null;
 }>();
 
 const emit = defineEmits<{
@@ -40,7 +40,7 @@ const galleryInputRef = useTemplateRef<HTMLInputElement>('galleryInput');
 const photosCount = computed(() => props.previewUrls.length);
 const isBusy = computed(() => props.isOcrLoading || props.isDeveloping);
 
-const { fileError, handleFileChange } = useReceiptFiles({
+const { fileError, isConverting, handleFileChange } = useReceiptFiles({
   photosCount: () => photosCount.value,
   locked: () => isBusy.value,
   onFile: (file) => emit('addFile', file),
@@ -91,7 +91,7 @@ function openGallery() {
 }
 
 const ROUND_BUTTON =
-  'flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
+  'flex h-12 w-12 items-center justify-center rounded-full bg-surface-dark text-white transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
 </script>
 
 <template>
@@ -134,7 +134,7 @@ const ROUND_BUTTON =
       <button
         v-if="photosCount > 0 && !isBusy"
         type="button"
-        class="absolute right-4 top-[calc(0.5rem+var(--safe-area-inset-top))] flex h-11 items-center gap-1.5 rounded-full bg-white/10 px-4 text-body-sm font-semibold text-white transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        class="absolute right-4 top-[calc(0.5rem+var(--safe-area-inset-top))] flex h-11 items-center gap-1.5 rounded-full bg-surface-dark px-4 text-body-sm font-semibold text-white transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         @click="emit('resetPhoto')"
       >
         <UIcon name="refresh" size="xs" />
@@ -159,7 +159,7 @@ const ROUND_BUTTON =
               </div>
               <div>
                 <p class="text-body font-semibold">Наведите камеру на чек</p>
-                <p class="mt-1 text-body-sm text-white/60">
+                <p class="mt-1 text-body-sm text-text-secondary-dark">
                   Весь чек в кадре, свет ровный. Длинный чек снимайте частями, до трёх кадров.
                 </p>
               </div>
@@ -211,7 +211,7 @@ const ROUND_BUTTON =
             >
               <UIcon name="photo_library" size="md" />
             </button>
-            <span class="text-caption text-white/60" aria-hidden="true">Галерея</span>
+            <span class="text-caption text-text-secondary-dark" aria-hidden="true">Галерея</span>
           </div>
 
           <button
@@ -220,7 +220,9 @@ const ROUND_BUTTON =
             class="flex h-20 w-20 items-center justify-center rounded-full border-4 border-primary-hover transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-4 focus-visible:ring-offset-background-dark"
             @click="openCamera"
           >
-            <span class="flex h-16 w-16 items-center justify-center rounded-full bg-white">
+            <span
+              class="flex h-16 w-16 items-center justify-center rounded-full bg-text-primary-dark"
+            >
               <UIcon name="photo_camera" size="lg" class="text-background-dark" />
             </span>
           </button>
@@ -234,7 +236,7 @@ const ROUND_BUTTON =
             >
               <UIcon name="edit" size="md" />
             </button>
-            <span class="text-caption text-white/60" aria-hidden="true">Вручную</span>
+            <span class="text-caption text-text-secondary-dark" aria-hidden="true">Вручную</span>
           </div>
         </div>
 
@@ -262,12 +264,12 @@ const ROUND_BUTTON =
           <!-- Фото остаётся на виду: по нему понятно, что переснять -->
           <div v-else-if="ocrError" role="alert">
             <p class="text-body font-semibold">{{ ocrError.message }}</p>
-            <p class="mt-0.5 text-body-sm text-white/60">
+            <p class="mt-0.5 text-body-sm text-text-secondary-dark">
               Сделайте свет ярче или снимите ближе, чтобы текст читался.
             </p>
             <details v-if="ocrError.details" class="group">
               <summary
-                class="flex h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-lg text-body-sm text-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                class="flex h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-lg text-body-sm text-text-secondary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 Подробности
                 <UIcon
@@ -276,14 +278,16 @@ const ROUND_BUTTON =
                   class="transition-transform group-open:rotate-180"
                 />
               </summary>
-              <p class="mb-2 max-h-24 overflow-y-auto break-all text-caption text-white/60">
+              <p
+                class="mb-2 max-h-24 overflow-y-auto break-all text-caption text-text-secondary-dark"
+              >
                 {{ ocrError.details }}
               </p>
             </details>
             <div class="mt-2 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                class="h-12 rounded-lg bg-white/10 text-sm font-semibold text-white transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                class="h-12 rounded-lg bg-surface-dark text-sm font-semibold text-white transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 @click="emit('resetPhoto')"
               >
                 Другое фото
@@ -303,8 +307,14 @@ const ROUND_BUTTON =
             Вернуться к чеку
           </UButton>
 
-          <UButton v-else-if="!isDeveloping" size="xl" full-width @click="emit('scan')">
-            <UIcon name="document_scanner" size="sm" />
+          <UButton
+            v-else-if="!isDeveloping"
+            size="xl"
+            full-width
+            :loading="isConverting"
+            @click="emit('scan')"
+          >
+            <UIcon v-if="!isConverting" name="document_scanner" size="sm" />
             {{ scanLabel }}
           </UButton>
 
@@ -314,21 +324,22 @@ const ROUND_BUTTON =
     </div>
 
     <!-- Луч проявки едет той же кривой, что и край фото: линия всегда стоит на границе -->
-    <div
+    <button
       v-if="isDeveloping"
-      class="absolute inset-0 overflow-hidden"
-      aria-hidden="true"
+      type="button"
+      aria-label="Пропустить проявку"
+      class="absolute inset-0 w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       data-testid="beam-developing"
       @click="emit('skipDevelop')"
     >
-      <div class="beam beam-developing" />
-    </div>
+      <span class="beam beam-developing" aria-hidden="true" />
+    </button>
   </section>
 </template>
 
 <style scoped>
 .viewfinder {
-  --corner: rgb(255 255 255 / 0.55);
+  --corner: color-mix(in srgb, var(--color-text-primary-dark) 55%, transparent);
   --arm: 1.75rem;
   background:
     linear-gradient(var(--corner) 0 0) top left / var(--arm) 2px,
@@ -348,7 +359,7 @@ const ROUND_BUTTON =
   flex-direction: column;
   gap: 0.75rem;
   padding: 1.25rem 0.875rem 1.5rem;
-  background: rgb(255 255 255 / 0.1);
+  background: var(--color-surface-dark);
   transform: rotate(-2.6deg);
   mask-image: radial-gradient(circle at 6px 100%, transparent 5px, black 5.5px);
   mask-size: 12px 100%;
@@ -356,7 +367,7 @@ const ROUND_BUTTON =
 .ghost-receipt span {
   height: 0.375rem;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.22);
+  background: var(--color-text-tertiary-dark);
 }
 .ghost-receipt span:first-child {
   width: 55%;

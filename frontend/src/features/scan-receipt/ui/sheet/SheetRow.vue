@@ -6,7 +6,8 @@ import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
 import { calcLineTotal, calcLineTotalWithCharges } from '../../model/calcLineTotal';
 import { ALL_PARTICIPANTS_ID } from '../../model/constants';
-import type { Participant, ReceiptCharge, ReceiptItem, SheetMode } from '../../model/types';
+import type { SheetMode } from '../../model/sheetModes';
+import type { Participant, ReceiptCharge, ReceiptItem } from '../../model/types';
 import RowPeople from './RowPeople.vue';
 
 /**
@@ -87,7 +88,7 @@ const actionLabel = computed(() => {
 });
 
 const ICON_BUTTON =
-  'pointer-events-auto flex h-11 w-9 items-center justify-center rounded-lg text-text-tertiary-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-tertiary-dark';
+  'pointer-events-auto flex h-11 w-11 items-center justify-center rounded-lg text-text-tertiary-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-tertiary-dark';
 </script>
 
 <template>

@@ -31,9 +31,8 @@ const expectedAmount = computed<number | null>(() => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 });
 
-// «Сбор по операции» требует ещё и валюту — считать разницу между
-// разными валютами бессмысленно. Ссылка без неё оставляет предупреждение
-// работать, просто без авто-сбора.
+// «Сбор по операции» считается только в одной валюте; ссылка без неё
+// оставляет предупреждение, но без авто-сбора.
 const expectedOp = computed<{ amount: number; currency: string } | null>(() => {
   const amount = expectedAmount.value;
   const rawCurrency = route.query.expectedCurrency;
@@ -74,12 +73,11 @@ const draftBanner = computed(() => {
 });
 
 function handleBack() {
-  if (isSuccess.value) {
-    router.replace({ name: doneRoute.value });
-    return;
-  }
   if (isSubmitting.value || board.value?.dismissDialog()) return;
-  if (isCapturing.value) router.back();
+  if (isSuccess.value) router.replace({ name: doneRoute.value });
+  // Лист уже проступил: «назад» только обрывает проявку, иначе распознанное пропадёт
+  else if (isDeveloping.value) wizard.finishDeveloping();
+  else if (isCapturing.value) router.back();
   else wizard.goBack();
 }
 

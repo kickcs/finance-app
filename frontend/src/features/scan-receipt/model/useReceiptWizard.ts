@@ -9,10 +9,7 @@ import { useParticipantsStep } from './useParticipantsStep';
 import { useLastParty } from './useLastParty';
 import { useReceiptDraft } from './useReceiptDraft';
 import { useSubmitStep } from './useSubmitStep';
-
-/** Шаги мастера: съёмка и три режима одного листа. Номера лежат в черновиках — не менять. */
-export const STEP = { capture: 1, items: 2, people: 3, payment: 4 } as const;
-export type ReceiptStep = (typeof STEP)[keyof typeof STEP];
+import { STEP, type ReceiptStep } from './sheetModes';
 
 /** Почему нельзя перейти вперёд. */
 export type StepBlock = 'no-items' | 'invalid-item' | 'no-participants';
@@ -30,7 +27,7 @@ export function useReceiptWizard(
   const reducedMotion = usePreferredReducedMotion();
 
   // Step state
-  const currentStep = ref<number>(STEP.capture);
+  const currentStep = ref<ReceiptStep>(STEP.capture);
 
   // Step 2: Items (delegated to useItemsStep)
   const itemsStep = useItemsStep(expectedOp);
@@ -84,7 +81,7 @@ export function useReceiptWizard(
   watchDebounced(
     [items, userCharges, gapDismissed, participants, formData, currentStep],
     () => {
-      if (currentStep.value < 2 || submitStep.isSuccess.value) return;
+      if (currentStep.value < STEP.items || submitStep.isSuccess.value) return;
       draftStore.save({
         step: currentStep.value,
         items: items.value,
@@ -119,7 +116,7 @@ export function useReceiptWizard(
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
     manualMode.value = draft.manualMode;
-    currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment);
+    currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment) as ReceiptStep;
     trigger('selection');
   }
 
@@ -138,14 +135,14 @@ export function useReceiptWizard(
   // Step navigation
   function goNext() {
     if (currentStep.value < STEP.payment) {
-      currentStep.value++;
+      currentStep.value = (currentStep.value + 1) as ReceiptStep;
       trigger('selection');
     }
   }
 
   function goBack() {
     if (currentStep.value > STEP.capture) {
-      currentStep.value--;
+      currentStep.value = (currentStep.value - 1) as ReceiptStep;
       trigger('selection');
     }
   }
@@ -253,10 +250,6 @@ export function useReceiptWizard(
     participantsStep.removeParticipant(id);
     if (submitStep.payerId.value === id) {
       submitStep.payerId.value = null;
-    }
-    // Записать чек без участников нельзя, а удалить их можно и из «Оплаты»
-    if (participants.value.length === 0 && currentStep.value === STEP.payment) {
-      currentStep.value = STEP.people;
     }
   }
 

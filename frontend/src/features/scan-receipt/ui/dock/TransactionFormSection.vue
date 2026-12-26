@@ -50,7 +50,6 @@ function onDateSelect(value: DateValue | undefined) {
     aria-label="Параметры транзакции"
     class="divide-y divide-border-light border-y border-border-light dark:divide-border-dark dark:border-border-dark"
   >
-    <!-- Account -->
     <div class="py-3">
       <AccountSelector
         :accounts="accounts"
@@ -72,7 +71,6 @@ function onDateSelect(value: DateValue | undefined) {
       />
     </div>
 
-    <!-- Category -->
     <div v-if="!hideCategory" class="py-3">
       <CategoryChips
         :categories="categories"
@@ -82,7 +80,6 @@ function onDateSelect(value: DateValue | undefined) {
       />
     </div>
 
-    <!-- Date & Description -->
     <div class="grid grid-cols-[auto_minmax(0,1fr)] gap-4 py-1.5">
       <Popover v-model:open="calendarOpen">
         <PopoverTrigger as-child>

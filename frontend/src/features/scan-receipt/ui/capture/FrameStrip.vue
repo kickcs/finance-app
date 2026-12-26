@@ -18,7 +18,7 @@ const emit = defineEmits<{
 }>();
 
 const ADD_BUTTON =
-  'flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-white/30 text-white/70 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
+  'flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-text-tertiary-dark text-text-secondary-dark transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
 </script>
 
 <template>

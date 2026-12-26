@@ -23,7 +23,7 @@ const { total } = useCountUp({ total: () => props.person.total }, { duration: 26
     data-testid="person-chip"
     :aria-pressed="expandable ? undefined : active"
     :aria-expanded="expandable ? active : undefined"
-    class="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-surface-light pl-2 pr-3.5 text-left transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-surface-dark"
+    class="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-surface-light pl-2 pr-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-surface-dark"
     :style="active ? { boxShadow: `inset 0 0 0 2px ${person.color}` } : undefined"
     @click="emit('select')"
   >

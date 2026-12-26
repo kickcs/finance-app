@@ -6,8 +6,13 @@ import { formatCurrency } from '@/shared/lib/format/currency';
 import { useCountUp } from '@/shared/lib/hooks/useCountUp';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
-import { STEP, type ReceiptStep } from '../../model/useReceiptWizard';
-import type { SheetMode } from '../../model/types';
+import {
+  SHEET_MODE_ORDER,
+  SHEET_MODES,
+  STEP,
+  type ReceiptStep,
+  type SheetMode,
+} from '../../model/sheetModes';
 
 /** Панель под листом: режимы, содержимое режима и всегда видимые итог с основной кнопкой. */
 const props = defineProps<{
@@ -28,17 +33,11 @@ const emit = defineEmits<{
   submit: [];
 }>();
 
-const TABS: { mode: SheetMode; step: ReceiptStep; label: string }[] = [
-  { mode: 'items', step: STEP.items, label: 'Позиции' },
-  { mode: 'people', step: STEP.people, label: 'Кто' },
-  { mode: 'payment', step: STEP.payment, label: 'Оплата' },
-];
-
 const isDesktop = useIsDesktop();
 const reducedMotion = usePreferredReducedMotion();
 const root = useTemplateRef<HTMLElement>('root');
 
-const activeIndex = computed(() => TABS.findIndex((tab) => tab.mode === props.mode));
+const activeIndex = computed(() => SHEET_MODE_ORDER.indexOf(props.mode));
 const locked = computed(() => props.isSubmitting || props.isRecorded);
 
 const { total } = useCountUp({ total: () => props.totalAmount }, { duration: 260 });
@@ -50,16 +49,25 @@ const caption = computed(() => {
   return `Итого, сборы ${charges}`;
 });
 
-const action = computed(() => {
-  if (props.isRecorded) return { label: 'Записано', description: 'Чек записан' };
-  if (props.mode === 'items') return { label: 'Дальше', description: 'Дальше: кто участвовал' };
-  if (props.mode === 'people') return { label: 'Дальше', description: 'Дальше: оплата' };
-  return { label: 'Записать', description: 'Записать чек' };
-});
+const action = computed(() =>
+  props.isRecorded
+    ? { label: 'Записано', description: 'Чек записан' }
+    : SHEET_MODES[props.mode].action,
+);
+
+/** «Дальше» и «Записать» — одна кнопка: второе касание двойного нажатия не должно записать чек. */
+const DOUBLE_TAP_MS = 400;
+let lastAdvanceAt = -Infinity;
 
 function handleAction() {
-  if (props.mode === 'payment') emit('submit');
-  else emit('go', TABS[activeIndex.value + 1].step);
+  if (performance.now() - lastAdvanceAt < DOUBLE_TAP_MS) return;
+  const { next } = SHEET_MODES[props.mode];
+  if (next === null) {
+    emit('submit');
+    return;
+  }
+  lastAdvanceAt = performance.now();
+  emit('go', next);
 }
 
 // Панель меняет высоту скачком, а верхний край едет на transform: без пересчёта раскладки
@@ -89,7 +97,7 @@ watch(
       cn(
         'dock flex flex-col bg-background-light dark:bg-background-dark',
         isDesktop
-          ? 'relative z-40 h-full w-[25rem] shrink-0 border-l border-border-light pt-4 dark:border-border-dark'
+          ? 'absolute inset-y-0 right-0 z-40 w-[25rem] border-l border-border-light pt-4 dark:border-border-dark'
           : 'absolute inset-x-0 bottom-0 max-h-[74%] rounded-t-2xl border-t border-border-light pt-3 dark:border-border-dark',
       )
     "
@@ -102,21 +110,21 @@ watch(
           aria-hidden="true"
         />
         <button
-          v-for="tab in TABS"
-          :key="tab.mode"
+          v-for="tab in SHEET_MODE_ORDER"
+          :key="tab"
           type="button"
-          :aria-current="tab.mode === mode ? 'step' : undefined"
+          :aria-current="tab === mode ? 'step' : undefined"
           :class="
             cn(
               'relative h-11 rounded-lg text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-              tab.mode === mode
+              tab === mode
                 ? 'text-text-primary-light dark:text-text-primary-dark'
                 : 'text-text-secondary-light dark:text-text-secondary-dark',
             )
           "
-          @click="emit('go', tab.step)"
+          @click="emit('go', STEP[tab])"
         >
-          {{ tab.label }}
+          {{ SHEET_MODES[tab].label }}
         </button>
       </div>
     </nav>

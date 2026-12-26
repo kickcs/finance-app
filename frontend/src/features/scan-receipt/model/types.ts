@@ -66,6 +66,3 @@ export interface AmountReceiptCharge extends ReceiptChargeBase {
 }
 
 export type ReceiptCharge = PercentReceiptCharge | AmountReceiptCharge;
-
-/** Режимы листа: шаги 2, 3 и 4 мастера. */
-export type SheetMode = 'items' | 'people' | 'payment';

@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import { formatCurrency } from '@/shared/lib/format/currency';
+import { cn } from '@/shared/lib/utils';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import type { Participant, ParticipantSummary, ScanReceiptFormData } from '../../model/types';
 import CreateDebtsToggle from './CreateDebtsToggle.vue';
@@ -14,8 +15,9 @@ import TransactionFormSection from './TransactionFormSection.vue';
 const props = defineProps<{
   summaries: ParticipantSummary[];
   participants: Participant[];
-  /** Человек, чьи позиции раскрыты под плашками. */
-  expandedId: string | null;
+  /** Люди, чьи позиции раскрыты под плашками. */
+  expandedIds: string[];
+  debtCount: number;
   payerLocked: boolean;
   myShareTotal: number;
   unassignedCount: number;
@@ -30,7 +32,7 @@ const props = defineProps<{
 const formData = defineModel<ScanReceiptFormData>('formData', { required: true });
 const payerId = defineModel<string | null>('payerId', { required: true });
 
-const expanded = computed(() => props.summaries.find((p) => p.id === props.expandedId) ?? null);
+const expanded = computed(() => props.summaries.filter((p) => props.expandedIds.includes(p.id)));
 
 const otherPayer = computed(
   () => props.participants.find((p) => p.id === payerId.value && !p.isMe) ?? null,
@@ -42,24 +44,21 @@ const amountMismatch = computed(() => {
   if (!expected || expected <= 0) return false;
   return Math.abs(props.totalAmount - expected) / expected > 0.01;
 });
-
-// Как при записи: должен и тот, кто сам ничего не брал, но платит за другого
-const debtCount = computed(
-  () => props.summaries.filter((p) => !p.isMe && p.total > 0 && !p.paidById).length,
-);
 </script>
 
 <template>
   <div class="space-y-4">
-    <div class="details" :class="expanded && 'details-open'">
+    <div :class="cn('details', expanded.length > 0 && 'details-open')">
       <div class="min-h-0 overflow-hidden">
-        <PersonDetails
-          v-if="expanded"
-          class="mb-4"
-          :person="expanded"
-          :summaries="summaries"
-          :currency="currency"
-        />
+        <div class="space-y-2 pb-4">
+          <PersonDetails
+            v-for="person in expanded"
+            :key="person.id"
+            :person="person"
+            :summaries="summaries"
+            :currency="currency"
+          />
+        </div>
       </div>
     </div>
 

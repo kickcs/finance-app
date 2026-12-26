@@ -107,6 +107,15 @@ const CHIP_PLAIN =
       </button>
     </div>
 
+    <!-- Пока ничего не отмечено, объясняем кисть -->
+    <p
+      v-if="assignedCount === 0"
+      class="text-body-sm text-text-secondary-light dark:text-text-secondary-dark"
+      data-testid="brush-hint"
+    >
+      Выберите человека и касайтесь его позиций на листе.
+    </p>
+
     <div class="flex min-h-11 items-center gap-3">
       <div class="min-w-0 flex-1 space-y-1.5">
         <p

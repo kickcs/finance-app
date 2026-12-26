@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { formatDate } from '@/shared/lib/format/date';
 import type { ReceiptWizard } from '../model/useReceiptWizard';
 import { useReceiptShare, type ReceiptShareData } from '../model/useReceiptShare';
@@ -13,10 +13,14 @@ const props = defineProps<{
   doneLabel: string;
 }>();
 
-const linkOpen = ref(false);
+const emit = defineEmits<{ openLink: [] }>();
+
+/** Окно ссылки закрывает и «назад», поэтому состоянием владеет экран чека. */
+const linkOpen = defineModel<boolean>('linkOpen', { required: true });
 
 const {
   participantSummaries,
+  debtors,
   charges,
   chargesAmount,
   subtotal,
@@ -26,9 +30,6 @@ const {
   formData,
 } = props.wizard;
 
-const owers = computed(() =>
-  participantSummaries.value.filter((p) => !p.isMe && p.total > 0 && !p.paidByName),
-);
 const enabledCharges = computed(() => charges.value.filter((c) => c.enabled));
 const hasCharges = computed(() => enabledCharges.value.length > 0 && chargesAmount.value > 0);
 
@@ -59,14 +60,14 @@ const shareActions = [
     :currency="currency"
     :store-name="storeName"
     :display-date="formatDate(formData.date)"
-    :owers="owers"
+    :owers="debtors"
     :has-charges="hasCharges"
     :enabled-charges="enabledCharges"
     :is-sharing="isSharing"
     :share-actions="shareActions"
     :done-route="doneRoute"
     :done-label="doneLabel"
-    @share-link="linkOpen = true"
+    @share-link="emit('openLink')"
   />
   <ShareLinkSheet
     v-model:open="linkOpen"

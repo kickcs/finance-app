@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { ensureJpegDecodable, isAcceptableImage } from './imageFile';
 import { MAX_RECEIPT_PHOTOS } from './usePhotoStep';
@@ -8,7 +8,7 @@ const MAX_DIMENSION = 1536; // Good enough for OCR, keeps JPEG under ~2MB
 
 const LIMIT_ERROR = `Максимум ${MAX_RECEIPT_PHOTOS} кадра одного чека`;
 
-/** Convert image to JPEG via <img> + Canvas (universal iOS/Android support) */
+/** Через <img> и Canvas: такой путь работает и на iOS, и на Android. */
 function toJpeg(file: File): Promise<File> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -28,7 +28,7 @@ function toJpeg(file: File): Promise<File> {
       URL.revokeObjectURL(url);
       canvas.toBlob(
         (blob) => {
-          if (!blob) return reject(new Error('Canvas toBlob returned null'));
+          if (!blob) return reject(new Error('не получилось сжать фото'));
           resolve(new File([blob], file.name.replace(/\.\w+$/, '.jpg'), { type: 'image/jpeg' }));
         },
         'image/jpeg',
@@ -37,13 +37,12 @@ function toJpeg(file: File): Promise<File> {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error(`Image load failed for ${file.type}`));
+      reject(new Error('не получилось открыть фото'));
     };
     img.src = url;
   });
 }
 
-/** Конвертирует один кадр (HEIC→JPEG декод + ресайз/перекодирование). */
 async function convertFrame(rawFile: File): Promise<File> {
   return toJpeg(await ensureJpegDecodable(rawFile));
 }
@@ -56,7 +55,7 @@ function invalidReason(file: File): string | null {
 
 function convertError(file: File, reason: unknown): string {
   const msg = reason instanceof Error ? reason.message : String(reason);
-  return `Ошибка обработки (${file.type}, ${Math.round(file.size / 1024)}KB): ${msg}`;
+  return `Не получилось обработать кадр (${Math.round(file.size / 1024)} КБ): ${msg}`;
 }
 
 /** Приём кадров чека из камеры, галереи и буфера: проверка, конвертация, лимит. */
@@ -67,6 +66,8 @@ export function useReceiptFiles(options: {
   onFile: (file: File) => void;
 }) {
   const fileError = ref<string | null>(null);
+  /** Сколько кадров ещё готовится: распознавать без них рано. */
+  const convertingCount = ref(0);
 
   async function addFiles(rawFiles: File[]) {
     if (rawFiles.length === 0) return;
@@ -89,7 +90,9 @@ export function useReceiptFiles(options: {
     });
 
     // Конвертируем параллельно, отдаём по порядку выбора.
+    convertingCount.value += valid.length;
     const results = await Promise.allSettled(valid.map(convertFrame));
+    convertingCount.value -= valid.length;
     results.forEach((result, i) => {
       if (result.status === 'fulfilled') options.onFile(result.value);
       else fileError.value = convertError(valid[i], result.reason);
@@ -114,5 +117,5 @@ export function useReceiptFiles(options: {
     addFiles([file]);
   });
 
-  return { fileError, handleFileChange };
+  return { fileError, isConverting: computed(() => convertingCount.value > 0), handleFileChange };
 }

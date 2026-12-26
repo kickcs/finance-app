@@ -6,7 +6,8 @@ import { formatDate } from '@/shared/lib/format/date';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { calcChargeAmount } from '../../model/calcLineTotal';
 import type { SheetRowEntry } from '../../model/useRemovedItems';
-import type { Participant, ReceiptCharge, SheetMode } from '../../model/types';
+import type { SheetMode } from '../../model/sheetModes';
+import type { Participant, ReceiptCharge } from '../../model/types';
 import ChargeRow from './ChargeRow.vue';
 import RemovedRow from './RemovedRow.vue';
 import SheetRow from './SheetRow.vue';
@@ -89,8 +90,36 @@ const PRINT_ACTION =
       </p>
     </header>
 
+    <TransitionGroup tag="div" name="sheet-rows" class="relative">
+      <div
+        v-for="row in visibleRows"
+        :key="`${row.kind}:${row.id}`"
+        :data-row-id="row.id"
+        class="w-full"
+      >
+        <SheetRow
+          v-if="row.kind === 'item'"
+          :item="row.item"
+          :index="numberById.get(row.id) ?? 0"
+          :mode="mode"
+          :currency="currency"
+          :participants="participants"
+          :charges="charges"
+          :subtotal="subtotal"
+          :is-invalid="invalidItemId === row.id"
+          :focus-id="focusId"
+          @edit="emit('editItem', row.id)"
+          @delete="emit('deleteItem', row.id)"
+          @split="emit('splitItem', row.id)"
+          @toggle="emit('toggleItem', row.id)"
+          @toggle-all="emit('toggleItemForAll', row.id)"
+        />
+        <RemovedRow v-else :name="row.item.name" @restore="emit('restoreItem', row.id)" />
+      </div>
+    </TransitionGroup>
+
     <!-- Пустой результат -->
-    <div v-if="rows.length === 0" class="flex flex-col items-center gap-5 px-6 py-10 text-center">
+    <div v-if="itemCount === 0" class="flex flex-col items-center gap-5 px-6 py-10 text-center">
       <div>
         <h3 class="text-body font-semibold text-text-primary-light dark:text-text-primary-dark">
           Позиции не найдены
@@ -115,34 +144,6 @@ const PRINT_ACTION =
     </div>
 
     <template v-else>
-      <TransitionGroup tag="div" name="sheet-rows" class="relative">
-        <div
-          v-for="row in visibleRows"
-          :key="`${row.kind}:${row.id}`"
-          :data-row-id="row.id"
-          class="w-full"
-        >
-          <SheetRow
-            v-if="row.kind === 'item'"
-            :item="row.item"
-            :index="numberById.get(row.id) ?? 0"
-            :mode="mode"
-            :currency="currency"
-            :participants="participants"
-            :charges="charges"
-            :subtotal="subtotal"
-            :is-invalid="invalidItemId === row.id"
-            :focus-id="focusId"
-            @edit="emit('editItem', row.id)"
-            @delete="emit('deleteItem', row.id)"
-            @split="emit('splitItem', row.id)"
-            @toggle="emit('toggleItem', row.id)"
-            @toggle-all="emit('toggleItemForAll', row.id)"
-          />
-          <RemovedRow v-else :name="row.item.name" @restore="emit('restoreItem', row.id)" />
-        </div>
-      </TransitionGroup>
-
       <div
         v-if="visibleCharges.length > 0"
         aria-label="Сборы и чаевые"

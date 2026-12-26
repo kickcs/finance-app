@@ -280,7 +280,7 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 
 - `ScanReceiptPage.vue` читает query `importedId` / `expectedAmount` → `useReceiptWizard(importedId)` → `useSubmitStep(…, importedId)`.
 - После успешного OCR-сабмита `useSubmitStep.ts` вызывает `importedTransactionsApi.confirm(linkedImportId, {transactionId, accountId})` напрямую (best-effort, флаг `importConfirmed` от дублей при ретрае; при ошибке — warning-toast, сабмит не фейлится) и инвалидирует `importedTransactionQueryKeys.all`.
-- `Step4Summary` done-route: `importedId ? IMPORT_INBOX : DASHBOARD`.
+- `ScanReceiptPage.vue` done-route: `importedId ? IMPORT_INBOX : DASHBOARD`.
 
 ---
 

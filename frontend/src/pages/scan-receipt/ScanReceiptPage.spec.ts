@@ -4,14 +4,16 @@ import { http, HttpResponse } from 'msw';
 import { bodyText, createTestRouter, mockUser, renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
+import { CaptureStage } from '@/features/scan-receipt';
 import ScanReceiptPage from './ScanReceiptPage.vue';
 
 vi.mock('vaul-vue', async () => (await import('@/test/stubs/vaul')).vaulStub);
 
 // Без движения суммы ставятся сразу: часы кадров jsdom не совпадают с performance.now()
+let reducedMotion = true;
 vi.stubGlobal('matchMedia', (media: string) => ({
   media,
-  matches: media.includes('reduced-motion: reduce'),
+  matches: reducedMotion && media.includes('reduced-motion: reduce'),
   addEventListener: () => {},
   removeEventListener: () => {},
 }));
@@ -90,6 +92,30 @@ async function openDraft(tab?: 'Позиции' | 'Кто' | 'Оплата', que
   return page;
 }
 
+/** Кадр и нажатие «Распознать»: экран остаётся в проявке. */
+async function scanPhoto() {
+  server.use(
+    http.post('*/api/receipts/scan', () =>
+      HttpResponse.json({
+        items: [{ name: 'Плов', quantity: 1, unitPrice: 40000, totalPrice: 40000 }],
+        totalAmount: 40000,
+        serviceChargePercent: null,
+        serviceChargeAmount: null,
+        currency: 'UZS',
+        date: '2026-03-20',
+        storeName: 'Кафе',
+        hashtags: [],
+      }),
+    ),
+  );
+  // jsdom не декодирует картинки, поэтому кадр приходит уже готовым
+  const photo = new File(['data'], 'r.jpg', { type: 'image/jpeg' });
+  wrapper!.findComponent(CaptureStage).vm.$emit('addFile', photo);
+  await flushPromises();
+  await press('Распознать');
+  await vi.waitFor(() => expect(testId('beam-developing')).not.toBeNull());
+}
+
 const openDialog = () => document.body.querySelector('[role="dialog"], [data-drawer-root]');
 const activeTab = () => document.body.querySelector('[aria-current="step"]')?.textContent?.trim();
 const rows = () => [...document.body.querySelectorAll<HTMLElement>('[data-row-id]')];
@@ -116,6 +142,7 @@ function trackWrites(failDebt: (attempt: number) => boolean = () => false) {
 
 beforeEach(() => {
   localStorage.clear();
+  reducedMotion = true;
   setIsDesktopForTests(false);
   server.use(http.get('*/api/payment-methods', () => HttpResponse.json([])));
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -191,7 +218,59 @@ describe('ScanReceiptPage — один лист на все режимы', () =>
   });
 });
 
+describe('ScanReceiptPage — подсказки листа', () => {
+  it('без единой строки показывает пустое состояние рядом с возвратом удалённой', async () => {
+    setIsDesktopForTests(true);
+    saveOldDraft({ items: [item('plov', 'Плов', 40000, ['me'])] });
+    await openDraft();
+    await press('Удалить позицию 1');
+    expect(bodyText()).toContain('Позиции не найдены');
+    expect(testId('board-announcement')?.textContent).toContain('Удалено: Плов');
+
+    await press('Вернуть: Плов');
+    expect(bodyText()).not.toContain('Позиции не найдены');
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('в «Оплате» можно раскрыть нескольких людей сразу', async () => {
+    saveOldDraft({ step: 4 });
+    await openDraft();
+    const chips = [...document.body.querySelectorAll<HTMLElement>('[data-testid="person-chip"]')];
+    chips.forEach((chip) => chip.click());
+    await flushPromises();
+    expect(chips.map((chip) => chip.getAttribute('aria-expanded'))).toEqual(['true', 'true']);
+    expect(bodyText()).toContain('1 позиция');
+  });
+});
+
 describe('ScanReceiptPage — «назад»', () => {
+  it('во время проявки открывает лист, а не выбрасывает распознанное', async () => {
+    reducedMotion = false;
+    const { router } = await renderPage();
+    await scanPhoto();
+    await press('Назад');
+    expect(activeTab()).toBe('Позиции');
+    expect(rows()).toHaveLength(1);
+    expect(router.currentRoute.value.name).toBe('scan-receipt');
+  });
+
+  it('после записи сначала закрывает «Ссылку на чек», потом уходит', async () => {
+    trackWrites();
+    saveOldDraft({ step: 4 });
+    const { router } = await openDraft();
+    await press('Записать чек');
+    await vi.waitFor(() => expect(bodyText()).toContain('На главную'), { timeout: 3000 });
+    await press('Поделиться ссылкой');
+    expect(openDialog()).not.toBeNull();
+
+    await press('Назад');
+    expect(openDialog()).toBeNull();
+    expect(router.currentRoute.value.name).toBe('scan-receipt');
+
+    await press('Назад');
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('dashboard'));
+  });
+
   it('закрывает окно, потом режим, потом экран', async () => {
     saveOldDraft();
     const { router } = await openDraft('Кто');
@@ -230,14 +309,33 @@ describe('ScanReceiptPage — запись', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('dashboard'));
   });
 
+  it('двойное нажатие «Дальше» открывает «Оплату», но ничего не пишет', async () => {
+    const writes = trackWrites();
+    saveOldDraft({ step: 3 });
+    await openDraft();
+    await press('Дальше: оплата');
+    await press('Записать чек');
+    expect(activeTab()).toBe('Оплата');
+    expect(writes.transactions).toHaveLength(0);
+
+    // Осознанное нажатие после паузы записывает
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await press('Записать чек');
+    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
+  });
+
   it('после ошибки повтор дописывает только недостающее', async () => {
     const writes = trackWrites((attempt) => attempt === 1);
     saveOldDraft();
     await openDraft('Оплата');
 
     await press('Записать чек');
-    await vi.waitFor(() => expect(bodyText()).toContain('дублей не будет'));
+    await vi.waitFor(() => expect(bodyText()).toContain('Попробуйте ещё раз'));
     expect(testId('record-stamp')).toBeNull();
+
+    await press('Кто');
+    expect(bodyText()).not.toContain('Попробуйте ещё раз');
+    await press('Оплата');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());

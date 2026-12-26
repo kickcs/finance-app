@@ -4,6 +4,7 @@ import { UButton, UIcon, UModal } from '@/shared/ui';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
 import { useHaptics } from '@/shared/lib/haptics';
 import { calcLineTotal } from '../model/calcLineTotal';
+import { canSplitItem } from '../model/useItemsStep';
 import type { ReceiptItem } from '../model/types';
 
 const props = defineProps<{
@@ -32,7 +33,7 @@ const nameInputRef = useTemplateRef<HTMLInputElement>('nameInput');
 const priceInputRef = useTemplateRef<HTMLInputElement>('priceInput');
 
 const currencySymbol = computed(() => getCurrencySymbol(props.currency));
-const canSplit = computed(() => (props.item?.qty ?? 0) >= 0.02);
+const canSplit = computed(() => !!props.item && canSplitItem(props.item));
 
 watch(
   () => props.open,

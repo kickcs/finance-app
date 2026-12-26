@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { formatCurrency } from '@/shared/lib/format/currency';
+import { pluralize } from '@/shared/lib/format/pluralize';
 import type { ParticipantSummary } from '../../model/types';
 import PersonItems from './PersonItems.vue';
 
@@ -12,6 +13,14 @@ const props = defineProps<{
 
 /** Те, за кого этот человек платит: их суммы уже входят в его итог. */
 const dependents = computed(() => props.summaries.filter((p) => p.paidById === props.person.id));
+
+const caption = computed(() => {
+  const { itemCount } = props.person;
+  const items = `${itemCount} ${pluralize(itemCount, 'позиция', 'позиции', 'позиций')}`;
+  const count = dependents.value.length;
+  if (count === 0) return items;
+  return `${items}, платит за ${count} ${pluralize(count, 'человека', 'человек', 'человек')}`;
+});
 </script>
 
 <template>
@@ -20,6 +29,18 @@ const dependents = computed(() => props.summaries.filter((p) => p.paidById === p
     data-testid="person-details"
     class="rounded-xl bg-surface-light px-3.5 py-2.5 dark:bg-surface-dark"
   >
+    <p class="mb-1 flex items-baseline gap-2">
+      <span
+        class="min-w-0 truncate text-body-sm font-semibold text-text-primary-light dark:text-text-primary-dark"
+      >
+        {{ person.name }}
+      </span>
+      <span
+        class="shrink-0 text-caption tabular-nums text-text-secondary-light dark:text-text-secondary-dark"
+      >
+        {{ caption }}
+      </span>
+    </p>
     <PersonItems :items="person.items" :currency="currency" />
     <p
       v-if="person.paidByName"

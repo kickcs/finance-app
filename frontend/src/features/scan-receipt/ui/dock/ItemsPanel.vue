@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatCurrency } from '@/shared/lib/format/currency';
+import { cn } from '@/shared/lib/utils';
 import DockNotice from './DockNotice.vue';
 
 defineProps<{
@@ -35,7 +36,7 @@ const ACTION =
       </button>
       <button
         type="button"
-        :class="[ACTION, 'text-text-secondary-light dark:text-text-secondary-dark']"
+        :class="cn(ACTION, 'text-text-secondary-light dark:text-text-secondary-dark')"
         @click="emit('dismissMismatch')"
       >
         Скрыть

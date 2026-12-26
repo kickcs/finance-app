@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
-import { UIcon, UToggle } from '@/shared/ui';
+import { UBadge, UIcon, UToggle } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
 import type { ReceiptCharge } from '../../model/types';
@@ -46,9 +46,9 @@ function handleInput(event: Event) {
 }
 
 const EDIT_BUTTON =
-  'flex h-11 shrink-0 items-center rounded-md px-1 font-mono text-body-sm font-semibold tabular-nums text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-hover';
+  'flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md px-1 font-mono text-body-sm font-semibold tabular-nums text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-hover';
 const EDIT_INPUT =
-  'h-9 shrink-0 rounded-md border border-primary/40 bg-primary/10 px-1.5 text-right font-mono text-body-sm font-semibold tabular-nums text-primary outline-none focus:border-primary dark:text-primary-hover';
+  'h-11 shrink-0 rounded-md border border-primary/40 bg-primary/10 px-1.5 text-right font-mono text-body-sm font-semibold tabular-nums text-primary outline-none focus:border-primary dark:text-primary-hover';
 </script>
 
 <template>
@@ -65,19 +65,14 @@ const EDIT_INPUT =
       v-if="!readonly"
       :model-value="charge.enabled"
       :aria-label="`${charge.enabled ? 'Выключить' : 'Включить'} ${charge.label}`"
-      class="h-11 shrink-0 origin-left scale-[0.8] items-center"
+      class="mr-1 h-11 shrink-0 items-center"
       @update:model-value="emit('toggle')"
     />
 
     <div class="flex min-w-0 flex-1 items-center gap-1">
       <span class="min-w-0 text-body-sm text-text-secondary-light dark:text-text-secondary-dark">
         {{ charge.label }}
-        <span
-          v-if="auto"
-          class="ml-0.5 inline-block rounded bg-primary/10 px-1 text-caption-sm font-semibold text-primary dark:text-primary-hover"
-        >
-          авто
-        </span>
+        <UBadge v-if="auto" size="xs" class="ml-0.5">авто</UBadge>
       </span>
 
       <template v-if="charge.type === 'percent'">
@@ -148,7 +143,7 @@ const EDIT_INPUT =
       v-if="!readonly"
       type="button"
       :aria-label="`Удалить ${charge.label}`"
-      class="-mr-3 flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-text-tertiary-light transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-tertiary-dark"
+      class="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-text-tertiary-light transition-colors hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-text-tertiary-dark"
       @click="emit('remove')"
     >
       <UIcon name="close" size="xs" />
