@@ -31,6 +31,7 @@ interface ProfileResponse {
     widgetOrder: string[];
     hiddenWidgets: string[];
     hiddenAccountIds: string[];
+    cafeSplitThreshold?: number | null;
   } | null;
   quickActionsHidden: boolean;
   quickActionsHintDismissed: boolean;
@@ -56,6 +57,7 @@ function transformProfile(profile: ProfileResponse): Profile {
           widget_order: widgetOrder(profile.dashboardSettings.widgetOrder),
           hidden_widgets: knownWidgets(profile.dashboardSettings.hiddenWidgets),
           hidden_account_ids: profile.dashboardSettings.hiddenAccountIds,
+          cafe_split_threshold: profile.dashboardSettings.cafeSplitThreshold,
         }
       : null,
     quick_actions_hidden: profile.quickActionsHidden,
@@ -97,6 +99,7 @@ export const profileApi = {
             widgetOrder: updates.dashboard_settings.widget_order,
             hiddenWidgets: updates.dashboard_settings.hidden_widgets,
             hiddenAccountIds: updates.dashboard_settings.hidden_account_ids,
+            cafeSplitThreshold: updates.dashboard_settings.cafe_split_threshold,
           }
         : updates.dashboard_settings,
       quickActionsHidden: updates.quick_actions_hidden,

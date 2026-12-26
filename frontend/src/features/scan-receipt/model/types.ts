@@ -66,5 +66,3 @@ export interface AmountReceiptCharge extends ReceiptChargeBase {
 }
 
 export type ReceiptCharge = PercentReceiptCharge | AmountReceiptCharge;
-
-export type WizardDirection = 'forward' | 'back';

@@ -18,6 +18,7 @@ import {
   invalidateAccountRelated,
   invalidateDebtRelated,
 } from '@/shared/api/invalidation';
+import { HttpError } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
 import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS, getCategoryById } from '@/entities/category';
@@ -49,6 +50,8 @@ interface SubmitPayload {
   formData: TransactionFormData;
   /** Pre-computed snapshots from synchronous submit() path */
   precomputedSnapshots?: OptimisticSnapshots;
+  /** Без тостов: об итоге рассказывает вызывающий. */
+  quiet?: boolean;
 }
 
 interface OptimisticSnapshots {
@@ -348,10 +351,11 @@ export function useSubmitTransaction() {
       return snapshotAndApplyOptimistic(queryClient, userId, formData);
     },
 
-    onError: (_err, _variables, context) => {
+    onError: (_err, { quiet }, context) => {
       if (context) {
         rollbackFromSnapshots(queryClient, context);
       }
+      if (quiet) return;
 
       toast({
         title: 'Ошибка',
@@ -361,12 +365,13 @@ export function useSubmitTransaction() {
       });
     },
 
-    onSuccess: (data, { userId, formData }) => {
+    onSuccess: (data, { userId, formData, quiet }) => {
       assertNonDebt(formData);
 
       if (formData.type === 'expense') {
         incrementCounter('expenses_count');
       }
+      if (quiet) return;
 
       const transactionId = data.id;
       const onUndo = async () => {
@@ -423,6 +428,11 @@ export function useSubmitTransaction() {
     }
   }
 
+  /** Как `submitAndWait`, но без тостов и с ошибкой наружу — для записи нескольких операций подряд. */
+  function submitQuietly(userId: string, formData: TransactionFormData): Promise<Transaction> {
+    return mutation.mutateAsync({ userId, formData, quiet: true });
+  }
+
   /**
    * Rollback a created transaction and invalidate related caches.
    * Used by the undo toast and when split debt creation fails after the
@@ -445,7 +455,12 @@ export function useSubmitTransaction() {
         await debtsApi.delete(debt.id);
       }
 
-      await transactionsApi.delete(transactionId);
+      try {
+        await transactionsApi.delete(transactionId);
+      } catch (e) {
+        // Уже удалили из истории — отменять нечего.
+        if (!(e instanceof HttpError && e.status === 404)) throw e;
+      }
       removeTransactionsFromCaches(
         queryClient,
         userId,
@@ -478,6 +493,7 @@ export function useSubmitTransaction() {
     error: mutation.error,
     submit,
     submitAndWait,
+    submitQuietly,
     rollbackTransaction,
   };
 }

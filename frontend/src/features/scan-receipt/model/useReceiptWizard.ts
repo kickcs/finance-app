@@ -1,15 +1,20 @@
-import { ref, watch } from 'vue';
-import { watchDebounced } from '@vueuse/core';
+import { computed, ref, watch } from 'vue';
+import { usePreferredReducedMotion, watchDebounced } from '@vueuse/core';
 import { useHaptics } from '@/shared/lib/haptics';
-import { useToast } from '@/shared/ui';
-import { usePhotoStep, type OcrResult } from './usePhotoStep';
+import { DEVELOP_MS, usePhotoStep, type OcrResult } from './usePhotoStep';
 import { useItemsStep, type ExpectedOperation } from './useItemsStep';
+import { useRemovedItems } from './useRemovedItems';
 import { uid } from './uid';
 import { useParticipantsStep } from './useParticipantsStep';
 import { useLastParty } from './useLastParty';
 import { useReceiptDraft } from './useReceiptDraft';
 import { useSubmitStep } from './useSubmitStep';
-import type { WizardDirection } from './types';
+import { STEP, type ReceiptStep } from './sheetModes';
+
+/** Почему нельзя перейти вперёд. */
+export type StepBlock = 'no-items' | 'invalid-item' | 'no-participants';
+
+export type ReceiptWizard = ReturnType<typeof useReceiptWizard>;
 
 export function useReceiptWizard(
   userId: () => string | null,
@@ -19,11 +24,10 @@ export function useReceiptWizard(
   expectedOp: () => ExpectedOperation | null = () => null,
 ) {
   const { trigger } = useHaptics();
-  const { toast } = useToast();
+  const reducedMotion = usePreferredReducedMotion();
 
   // Step state
-  const currentStep = ref(1);
-  const direction = ref<WizardDirection>('forward');
+  const currentStep = ref<ReceiptStep>(STEP.capture);
 
   // Step 2: Items (delegated to useItemsStep)
   const itemsStep = useItemsStep(expectedOp);
@@ -37,6 +41,13 @@ export function useReceiptWizard(
     getItemWithChargesTotal,
     setOcrTotalAmount,
   } = itemsStep;
+
+  const removedItems = useRemovedItems(itemsStep);
+
+  /** Первая позиция без названия или без цены — с ней дальше нельзя. */
+  const firstInvalidItem = computed(
+    () => items.value.find((item) => !item.name.trim() || item.unitPrice <= 0) ?? null,
+  );
 
   // Step 3: Participants (delegated to useParticipantsStep)
   const participantsStep = useParticipantsStep(items);
@@ -70,7 +81,7 @@ export function useReceiptWizard(
   watchDebounced(
     [items, userCharges, gapDismissed, participants, formData, currentStep],
     () => {
-      if (currentStep.value < 2 || submitStep.isSuccess.value) return;
+      if (currentStep.value < STEP.items || submitStep.isSuccess.value) return;
       draftStore.save({
         step: currentStep.value,
         items: items.value,
@@ -105,8 +116,7 @@ export function useReceiptWizard(
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
     manualMode.value = draft.manualMode;
-    direction.value = 'forward';
-    currentStep.value = Math.min(Math.max(draft.step, 2), 4);
+    currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment) as ReceiptStep;
     trigger('selection');
   }
 
@@ -124,23 +134,43 @@ export function useReceiptWizard(
 
   // Step navigation
   function goNext() {
-    if (currentStep.value < 4) {
-      direction.value = 'forward';
-      currentStep.value++;
+    if (currentStep.value < STEP.payment) {
+      currentStep.value = (currentStep.value + 1) as ReceiptStep;
       trigger('selection');
     }
   }
 
   function goBack() {
-    if (currentStep.value > 1) {
-      direction.value = 'back';
-      currentStep.value--;
+    if (currentStep.value > STEP.capture) {
+      currentStep.value = (currentStep.value - 1) as ReceiptStep;
       trigger('selection');
     }
   }
 
+  /** Назад — всегда, вперёд — с проверками. Возвращает причину отказа или `null`. */
+  function goToStep(target: ReceiptStep): StepBlock | null {
+    if (target === currentStep.value) return null;
+    if (target > currentStep.value && target > STEP.items) {
+      if (items.value.length === 0) return 'no-items';
+      if (firstInvalidItem.value) return 'invalid-item';
+    }
+    const blocked = target === STEP.payment && participants.value.length === 0;
+    const next = blocked ? STEP.people : target;
+    if (next !== currentStep.value) {
+      currentStep.value = next;
+      trigger('selection');
+    }
+    return blocked ? 'no-participants' : null;
+  }
+
+  // Полосы удалённых строк живут до ухода из режима «Позиции»
+  watch(currentStep, (step) => {
+    if (step !== STEP.items) removedItems.clear();
+  });
+
   // Step 1: Photo (delegated to usePhotoStep)
   function handleOcrResult(result: OcrResult) {
+    manualMode.value = false;
     items.value = result.items.map((item) => ({
       id: uid(),
       name: item.name,
@@ -191,7 +221,15 @@ export function useReceiptWizard(
     }
   }
 
-  const photoStep = usePhotoStep(handleOcrResult, goNext);
+  const photoStep = usePhotoStep(handleOcrResult, goNext, () =>
+    reducedMotion.value === 'reduce' ? 0 : DEVELOP_MS,
+  );
+
+  /** «Переснять»: сразу к чистой камере, а не к кадрам, которые не прочитались. */
+  function retakePhoto() {
+    photoStep.resetPhoto();
+    currentStep.value = STEP.capture;
+  }
 
   // Ручной режим: без фото и OCR — сразу к позициям с одной пустой строкой
   const manualMode = ref(false);
@@ -215,25 +253,14 @@ export function useReceiptWizard(
     }
   }
 
-  // Мягкое удаление позиции: тост с «Вернуть» на прежний индекс
-  function deleteItemWithUndo(id: string) {
-    const snapshot = itemsStep.deleteItem(id);
-    if (!snapshot) return;
-    toast({
-      title: 'Позиция удалена',
-      action: {
-        label: 'Вернуть',
-        onClick: () => itemsStep.restoreItem(snapshot.item, snapshot.index),
-      },
-    });
-  }
-
   return {
     // Step state
     currentStep,
-    direction,
     goNext,
     goBack,
+    goToStep,
+    firstInvalidItem,
+    retakePhoto,
     // Step 1
     ...photoStep,
     // Step 2
@@ -252,8 +279,14 @@ export function useReceiptWizard(
     freshDraft,
     restoreDraft,
     discardDraft,
+    // Строки листа вместе с полосами «удалено — Вернуть»
+    sheetRows: removedItems.rows,
+    deleteItem: removedItems.remove,
+    restoreItem: removedItems.restore,
+    splitItem: (id: string, firstQty: number) =>
+      removedItems.replaceRow(id, () => itemsStep.splitItem(id, firstQty)),
+    explodeItem: (id: string) => removedItems.replaceRow(id, () => itemsStep.explodeItem(id)),
     // Overrides
-    deleteItem: deleteItemWithUndo,
     removeParticipant: removeParticipantAndSyncPayer,
   };
 }

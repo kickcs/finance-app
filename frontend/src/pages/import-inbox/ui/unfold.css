@@ -1,0 +1,30 @@
+/* Раскрытие и складывание строки. Внутри `.unfold` — ровно один блок: он и обрезает содержимое. */
+.unfold {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+.unfold > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.unfold-enter-active,
+.unfold-leave-active {
+  transition:
+    grid-template-rows 360ms var(--ease-out-quint),
+    opacity 200ms linear;
+}
+.unfold-leave-active {
+  pointer-events: none;
+}
+.unfold-enter-from,
+.unfold-leave-to {
+  grid-template-rows: minmax(0, 0fr);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .unfold-enter-active,
+  .unfold-leave-active {
+    transition: none;
+  }
+}

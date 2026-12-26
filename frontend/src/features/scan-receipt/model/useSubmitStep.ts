@@ -109,6 +109,14 @@ export function useSubmitStep(
     return found && !found.isMe ? found : null;
   });
 
+  /** Кто должен мне: за кого платит другой, тот сам ничего не должен. */
+  const debtors = computed(() =>
+    participantSummaries.value.filter((summary) => {
+      if (summary.isMe || summary.total <= 0) return false;
+      return !participants.value.find((p) => p.id === summary.id)?.paidById;
+    }),
+  );
+
   /** Моя доля (включая тех, за кого плачу я) — сумма долга при «Платил не я» */
   const myShareTotal = computed(() => {
     const mine = participantSummaries.value.find((s) => s.isMe);
@@ -180,15 +188,8 @@ export function useSubmitStep(
       // Create debts for non-me participants, sequentially so a failure mid-way
       // is retryable without duplicating the already-created ones
       if (formData.value.createDebts) {
-        const nonMeSummaries = participantSummaries.value.filter((p) => {
-          if (p.isMe) return false;
-          if (p.total <= 0) return false;
-          if (createdDebtParticipantIds.has(p.id)) return false;
-          const participant = participants.value.find((pp) => pp.id === p.id);
-          if (participant?.paidById) return false;
-          return true;
-        });
-        for (const summary of nonMeSummaries) {
+        const pending = debtors.value.filter((p) => !createdDebtParticipantIds.has(p.id));
+        for (const summary of pending) {
           await debtsApi.create({
             user_id: uid_,
             name: `Чек: ${storeName.value || 'Без названия'}`,
@@ -263,6 +264,7 @@ export function useSubmitStep(
     payer,
     myShareTotal,
     participantSummaries,
+    debtors,
     isSubmitting,
     submitError,
     isSuccess,

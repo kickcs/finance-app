@@ -109,6 +109,21 @@ describe('useSubmitTransaction', () => {
     queryClient.clear();
   });
 
+  it('submitQuietly записывает без тоста и отдаёт ошибку вызывающему', async () => {
+    const c = mountComposable();
+    await expect(c.submitQuietly(USER_ID, makeFormData())).resolves.toMatchObject({
+      id: mockTransactionResponse.id,
+    });
+
+    server.use(
+      http.post('*/api/transactions', () =>
+        HttpResponse.json({ message: 'Счёт закрыт' }, { status: 400 }),
+      ),
+    );
+    await expect(c.submitQuietly(USER_ID, makeFormData())).rejects.toThrow();
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
   it('does not leak the optimistic row into an unrelated account infinite list', async () => {
     queryClient.setQueryData(transactionQueryKeys.infiniteByAccount('acc-1'), {
       pages: [{ data: [], nextCursor: null, hasMore: false }],
@@ -418,6 +433,15 @@ describe('useSubmitTransaction', () => {
 
       expect(created?.id).toBe(mockTransactionResponse.id);
       expect(created?.payment_sibling?.id).toBe('tx-second');
+    });
+
+    it('rollbackTransaction: операцию уже удалили — это тоже отмена', async () => {
+      server.use(
+        http.delete('*/api/transactions/:id', () =>
+          HttpResponse.json({ message: 'Transaction not found' }, { status: 404 }),
+        ),
+      );
+      expect(await mountComposable().rollbackTransaction('tx-a', USER_ID)).toBe(true);
     });
 
     it('rollbackTransaction drops both rows from the caches', async () => {

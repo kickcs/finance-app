@@ -183,4 +183,31 @@ describe('useImportedTransactions', () => {
     expect(result.items.value).toHaveLength(0);
     expect(result.pendingCount.value).toBe(0);
   });
+
+  it('сбой одного подтверждения не возвращает в список соседа, который уже закрылся', async () => {
+    const items = ['imp-1', 'imp-2', 'imp-3'].map((id) => ({ ...INBOX_RESPONSE.items[0], id }));
+    let failSecond!: () => void;
+    const secondPending = new Promise<void>((resolve) => (failSecond = resolve));
+    server.use(
+      http.get('*/api/telegram-import/inbox', () => HttpResponse.json({ items, count: 3 })),
+      http.post('*/api/telegram-import/inbox/imp-2/confirm', async () => {
+        await secondPending;
+        return HttpResponse.json({ message: 'boom' }, { status: 500 });
+      }),
+      http.post('*/api/telegram-import/inbox/imp-1/confirm', () =>
+        HttpResponse.json({ success: true, counterpartId: null }),
+      ),
+    );
+    const result = mountComposable();
+    await flushPromises();
+
+    const second = result.confirmImported('imp-2', { transactionId: 'tx-2', accountId: 'acc-1' });
+    await flushPromises();
+    await result.confirmImported('imp-1', { transactionId: 'tx-1', accountId: 'acc-1' });
+    failSecond();
+    await expect(second).rejects.toThrow();
+
+    expect(result.items.value.map((i) => i.id)).toEqual(['imp-2', 'imp-3']);
+    expect(result.pendingCount.value).toBe(2);
+  });
 });

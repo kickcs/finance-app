@@ -35,6 +35,11 @@ export function canExplodeItem(item: Pick<ReceiptItem, 'qty'>): boolean {
   return Number.isInteger(item.qty) && item.qty >= 2 && item.qty <= MAX_EXPLODE_LINES;
 }
 
+/** Можно ли разделить на две строки: в каждой должно остаться хотя бы 0.01. */
+export function canSplitItem(item: Pick<ReceiptItem, 'qty'>): boolean {
+  return item.qty >= 0.02;
+}
+
 export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => null) {
   const { trigger } = useHaptics();
 
@@ -164,7 +169,7 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     }
   }
 
-  /** Возвращает снапшот для undo (тост «Вернуть» в useReceiptWizard). */
+  /** Возвращает снапшот для undo (полоса «Вернуть» в useRemovedItems). */
   function deleteItem(id: string): { item: ReceiptItem; index: number } | null {
     const index = items.value.findIndex((i) => i.id === id);
     if (index === -1) return null;

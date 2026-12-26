@@ -94,6 +94,22 @@ describe('useCountUp', () => {
     wrapper.unmount();
   });
 
+  it('остаётся на исходном значении, если оно вернулось до первого кадра', async () => {
+    const source = ref(100);
+    const { result, wrapper } = mountComposable(() =>
+      useCountUp({ a: () => source.value }, { duration: 400 }),
+    );
+
+    source.value = 200;
+    await nextTick();
+    source.value = 100;
+    await nextTick();
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(result.a.value).toBe(100);
+    wrapper.unmount();
+  });
+
   it('при prefers-reduced-motion присваивает целевое значение мгновенно', async () => {
     motionPreference.value = 'reduce';
     const source = ref(0);

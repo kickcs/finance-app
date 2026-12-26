@@ -57,9 +57,9 @@ export function useCountUp<K extends string>(
     () => keys.map((k) => getters[k]()),
     (targets) => {
       const nextTo = Object.fromEntries(keys.map((k, i) => [k, targets[i]])) as Record<K, number>;
-      if (keys.every((k) => current.value[k] === nextTo[k])) return;
-
+      // Сначала гасим петлю: значение могло вернуться к исходному до первого кадра
       cancelAnimationFrame(rafId);
+      if (keys.every((k) => current.value[k] === nextTo[k])) return;
 
       if (reducedMotion.value === 'reduce') {
         // Гасим и петлю: если настройка сменилась посреди анимации, уцелевший

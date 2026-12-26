@@ -35,8 +35,8 @@
    → ReplyAggregator (debounce 3с) → бот отвечает сводкой «✅ Импортировано: N»
 
 [Frontend] инбокс поллится раз в 30с → баннер на Истории + страница инбокса
-   → ImportConfirmPage: prefill формы из импорта
-   → submitAndWait (создаёт транзакцию) → confirmImported(id, {transactionId, accountId, toAccountId?})
+   → черновик операции → «Готовы к записи» или один вопрос под строкой
+   → useImportRecorder: создаёт транзакцию или долг → confirmImported(id, {transactionId, accountId, toAccountId?})
         → markConfirmed + upsert card→account mapping + поиск встречного перевода
    → транзакция появляется в Истории (оптимистично)
 ```
@@ -251,16 +251,16 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 ### 4.3. Pages `import-inbox`
 
 `src/pages/import-inbox/`:
-- **`ImportInboxPage.vue`** — список или `EmptyState`; клик → `IMPORT_CONFIRM`.
-- **`ui/ImportInboxItem.vue`** — иконка/цвет по типу (income=↓/success, expense=↑/danger); «Сумма неизвестна» при `amount=null`.
-- **`confirm/ImportConfirmPage.vue`** — флоу подтверждения:
-  - **Prefill** (watch на item, keyed `prefilledId` чтобы рефетч не затёр правки): income→income; expense→expense; `date = occurred_at ?? now`; `description = merchant`; `accountId = suggested_account_id`; `categoryId = suggested_category_id` (отдельный watch: ждёт загрузки категорий, не трогает уже выбранную и пропускает удалённую категорию — `model/categoryPrefill.ts`).
-  - **Submit:** `submitAndWait` создаёт транзакцию → `confirmImported(id, {transactionId, accountId, toAccountId?})`.
-  - **Retry-bookkeeping:** `createdTransactionId` / `splitDebtsCreated` — если confirm упал после создания транзакции, ретрай НЕ дублирует (переиспользует id, только повторяет confirm). Сброс при смене item и после успешного confirm.
-  - **Split:** `createDebtsForSplit` после транзакции; при неудаче — `rollbackTransaction`.
-  - **`onDebtSubmitted` (известный компромисс):** DebtPanel создаёт долг+транзакцию сам и НЕ отдаёт transactionId → импорт помечается `dismissed` (а не `confirmed`); `transaction_id` для долга не проставляется.
-  - **`toScanReceipt`:** `SCAN_RECEIPT?importedId=<id>&expectedAmount=<abs(amount)>`.
-  - **`:hide-scan-receipt="true"`** на `TransactionForm` — скрывает внутреннюю иконку скана (у страницы своя кнопка с контекстом импорта).
+- **`ImportInboxPage.vue`** — две группы: «Готовы к записи» (строка с кнопкой «Записать», внизу «Записать N готовых») и «Нужен ваш ответ» (один вопрос с кнопками). Нажатие на строку раскрывает поля и действия.
+- **`confirm/ImportConfirmPage.vue`** — та же операция на полном экране: сюда ведут уведомления, здесь заполняют перевод, покупку крипты и оплату с двух счетов. После записи открывается следующая операция в выбранном порядке (`useImportQueue`).
+
+Оба экрана работают через `model/useImportReview.ts`, поэтому правила у них одни:
+- **Черновик** (`importDraft.ts`, хранилище `importDraftStore.ts`) — все правки одной операции. Живёт рядом с `QueryClient`, поэтому переживает рефетч, переход на полный экран и уход со страницы. При уходе с полного экрана незаконченное (перевод, крипта, пустая вторая часть оплаты, счёт в чужой валюте) сбрасывается: в инбокс попадает только то, что в нём видно. Категорию подставляет `categoryPrefill.ts`, когда загрузятся категории.
+- **Вопросы** (`useImportQuestions.ts`, правила в `triage.ts`) — чистая функция `pendingQuestions`: сумма → счёт → возврат долга → P2P → кафе → категория. Пустой список значит «готова». Пока грузятся счета, категории, долги или профиль, группы не показываем.
+- **Кафе** (`cafeSplit.ts`) — порог хранится в профиле, `dashboardSettings.cafeSplitThreshold`: число, `null` — не спрашивать, поля нет — значение по умолчанию (100 000 для профиля в UZS, для остальных выключено).
+- **Запись** (`useImportRecorder.ts`) — единственное место, где импорт становится операцией. Каждый шаг отмечается в `draft.record`: если confirm упал после создания транзакции, повтор только закроет импорт. Разделение создаёт долги после транзакции, при неудаче транзакция откатывается; если откат не прошёл, повтор начинает с него.
+- **`useImportBatch.ts`** — запись из строки и «Записать все»: по очереди, ошибка на одной не останавливает остальные. Операцию, открытую для правки, очередь пропускает.
+- **Чек** — `SCAN_RECEIPT?importedId=<id>&expectedAmount=<сумма>&expectedCurrency=<валюта>`.
 
 ### 4.4. Widget `ImportInboxBanner`
 
@@ -280,7 +280,7 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 
 - `ScanReceiptPage.vue` читает query `importedId` / `expectedAmount` → `useReceiptWizard(importedId)` → `useSubmitStep(…, importedId)`.
 - После успешного OCR-сабмита `useSubmitStep.ts` вызывает `importedTransactionsApi.confirm(linkedImportId, {transactionId, accountId})` напрямую (best-effort, флаг `importConfirmed` от дублей при ретрае; при ошибке — warning-toast, сабмит не фейлится) и инвалидирует `importedTransactionQueryKeys.all`.
-- `Step4Summary` done-route: `importedId ? IMPORT_INBOX : DASHBOARD`.
+- `ScanReceiptPage.vue` done-route: `importedId ? IMPORT_INBOX : DASHBOARD`.
 
 ---
 
@@ -322,7 +322,7 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 
 ### Добавить поле в импортированную операцию
 1. Backend: колонка в ORM-сущности + миграция; поле в `domain/models.ts`; пробросить в `insertIfNew`, `findPendingWithSuggestions`, маппинге ответа контроллера.
-2. Frontend: поле в `model/types.ts` + `transformImported()` + использование в `ImportConfirmPage`/`ImportInboxItem`.
+2. Frontend: поле в `model/types.ts` + `transformImported()` + использование в `importDraft.ts` и `ImportInboxRow`/`ImportConfirmForm`.
 
 ### Изменить частоту обновления инбокса
 `useImportedTransactions.ts` → `refetchInterval` / `staleTime`.
@@ -403,7 +403,7 @@ telegram-import.module.ts
 entities/imported-transaction/   model/types.ts, api/* (Api, queryKeys, 3 composables)
 features/link-telegram/ui/        TelegramSection.vue, TelegramCardsList.vue
 features/tma-auth/                model/useTmaEntry.ts, ui/TmaLoginForm.vue
-pages/import-inbox/               ImportInboxPage.vue, ui/ImportInboxItem.vue, confirm/ImportConfirmPage.vue
+pages/import-inbox/               ImportInboxPage.vue, confirm/ImportConfirmPage.vue, ui/*, model/* (черновик, вопросы, запись)
 pages/tma/                        TmaEntryPage.vue
 widgets/ImportInboxBanner/        ImportInboxBanner.vue
 shared/lib/telegram/              loadTelegramWebApp.ts — загрузка Telegram Web App SDK

@@ -20,6 +20,7 @@ export interface DashboardSettings {
   widgetOrder: WidgetId[];
   hiddenWidgets: WidgetId[];
   hiddenAccountIds: string[];
+  cafeSplitThreshold?: number | null;
 }
 
 export interface ProfileProps {
@@ -313,8 +314,8 @@ export class Profile extends AggregateRoot<string> {
     }
 
     if (data.dashboardSettings !== undefined) {
-      this._dashboardSettings = data.dashboardSettings;
-      changes.dashboardSettings = data.dashboardSettings;
+      this._dashboardSettings = this.mergeDashboardSettings(data.dashboardSettings);
+      changes.dashboardSettings = this._dashboardSettings;
     }
 
     if (data.quickActionsHidden !== undefined) {
@@ -354,6 +355,14 @@ export class Profile extends AggregateRoot<string> {
     if (Object.keys(changes).length > 0) {
       this.addDomainEvent(new ProfileUpdatedEvent(this.id, changes));
     }
+  }
+
+  private mergeDashboardSettings(next: DashboardSettings | null): DashboardSettings | null {
+    const savedThreshold = this._dashboardSettings?.cafeSplitThreshold;
+    if (!next || next.cafeSplitThreshold !== undefined || savedThreshold === undefined) {
+      return next;
+    }
+    return { ...next, cafeSplitThreshold: savedThreshold };
   }
 
   setRefreshToken(token: string | null): void {

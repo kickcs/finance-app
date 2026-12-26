@@ -203,7 +203,9 @@ function formatChargeBadge(charge: ReceiptCharge): string {
 <style scoped>
 .receipt-slide-up-enter-active,
 .receipt-slide-up-leave-active {
-  transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    opacity 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .receipt-slide-up-enter-from,
 .receipt-slide-up-leave-to {
@@ -251,6 +253,20 @@ function formatChargeBadge(charge: ReceiptCharge): string {
   to {
     transform: translateY(0);
     opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .receipt-slide-up-enter-active,
+  .receipt-slide-up-leave-active {
+    transition: none;
+  }
+  .success-icon,
+  .success-hero,
+  .success-list,
+  .success-actions,
+  .success-done {
+    animation: none;
   }
 }
 </style>
