@@ -123,8 +123,7 @@ function handleAmountBlur() {
   editingParticipantId.value = null;
 }
 
-// Разделение включается сразу при открытии шторки. Клавиатурный хак,
-// который раньше настраивался здесь же, теперь внутри UOverlay.
+// Разделение включается сразу при открытии шторки.
 watch(
   () => props.open,
   (isOpen) => {
@@ -140,7 +139,6 @@ watch(
     :model-value="open"
     :title="`Разделить ${formatCurrency(totalAmount, currency)}`"
     desktop="dialog"
-    fill
     @update:model-value="emit('update:open', $event)"
   >
     <template #action>
@@ -154,25 +152,9 @@ watch(
       </UButton>
     </template>
 
-    <!-- Люди — чипами по частоте: выбранные подсвечены, повторный тап
-         снимает. Отдельный инпут и отдельный ряд «быстрых контактов»
-         делали одно и то же в двух местах. -->
-    <PersonPicker
-      multiple
-      :people="people"
-      :debts="debts"
-      :selected="participantNames"
-      label="Кто участвует"
-      @select="toggleParticipant"
-      @create="(name: string) => createPerson({ name })"
-    />
-
     <!-- Participants list -->
     <Transition v-bind="sectionFade">
-      <div
-        v-if="splitData.participants.length > 0 || splitData.isIncluded"
-        class="mt-4 space-y-1.5"
-      >
+      <div v-if="splitData.participants.length > 0 || splitData.isIncluded" class="space-y-1.5">
         <div class="flex items-center justify-between">
           <span class="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark">
             Участники
@@ -354,13 +336,33 @@ watch(
         </div>
         <UProgressBar :value="totalSplit" :max="totalAmount" :color="progressColor" size="sm" />
 
-        <!-- Validation error -->
-        <p v-if="validationError" class="text-xs text-danger flex items-center gap-1">
-          <UIcon name="error" size="xs" />
-          {{ validationError }}
+        <!-- Строка занята и без ошибки: появляясь при наборе суммы, она
+             сдвигала бы поле под пальцем -->
+        <p
+          v-if="splitData.method === 'custom' || validationError"
+          class="flex min-h-4 items-center gap-1 text-xs text-danger"
+        >
+          <template v-if="validationError">
+            <UIcon name="error" size="xs" />
+            {{ validationError }}
+          </template>
         </p>
       </div>
     </Transition>
+
+    <!-- Чипы в подвале: шторка растёт вверх с каждым участником, а они
+         остаются под пальцем -->
+    <template #footer>
+      <PersonPicker
+        multiple
+        :people="people"
+        :debts="debts"
+        :selected="participantNames"
+        label="Кто участвует"
+        @select="toggleParticipant"
+        @create="(name: string) => createPerson({ name })"
+      />
+    </template>
   </UOverlay>
 </template>
 

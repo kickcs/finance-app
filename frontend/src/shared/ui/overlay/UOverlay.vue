@@ -35,9 +35,8 @@ const props = withDefaults(
     desktop?: 'panel' | 'dialog';
     maxHeight?: string;
     /**
-     * Шторка для текстового ввода: высота фиксирована (top/bottom), не зависит
-     * от контента и клавиатуры — вместо геометрии, которая гонится за
-     * visualViewport на каждое нажатие (см. удалённый useDrawerKeyboard).
+     * Вся высота экрана — пока открыта клавиатура: она закроет низ, а поле
+     * останется на месте. Без набора текста высоту задаёт содержимое.
      */
     fill?: boolean;
   }>(),
@@ -111,11 +110,10 @@ const SURFACE_CLASS = 'flex flex-col bg-card-light dark:bg-card-dark';
     <DrawerPortal>
       <DrawerOverlay :class="OVERLAY_CLASS" />
       <!--
-        fill: top и bottom зафиксированы (высота не зависит ни от контента, ни
-        от клавиатуры — раньше этим ведала геометрия из useDrawerKeyboard, она
-        удалена вместе с хуком). Иначе предел высоты приходит через
-        CSS-переменную --overlay-max-h, а не напрямую в style.maxHeight, чтобы
-        класс max-h-[var(--overlay-max-h)] был единственным источником истины.
+        fill: top и bottom зафиксированы, высота не зависит ни от содержимого,
+        ни от клавиатуры. Иначе предел высоты приходит через CSS-переменную
+        --overlay-max-h, а не напрямую в style.maxHeight, чтобы класс
+        max-h-[var(--overlay-max-h)] был единственным источником истины.
       -->
       <DrawerContent
         ref="drawerContentRef"

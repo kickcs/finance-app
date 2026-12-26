@@ -56,7 +56,6 @@ function saveCustom() {
   <UOverlay
     :model-value="open"
     title="Когда спрашивать про кафе"
-    fill
     @update:model-value="emit('update:open', $event)"
   >
     <p class="text-sm leading-snug text-text-secondary-light dark:text-text-secondary-dark">

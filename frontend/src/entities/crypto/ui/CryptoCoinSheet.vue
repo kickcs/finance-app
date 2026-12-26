@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { UOverlay } from '@/shared/ui/overlay';
-import { UInput } from '@/shared/ui/input';
+import { SheetSearch, UOverlay } from '@/shared/ui/overlay';
 import { UIcon } from '@/shared/ui/icon';
 import { cn } from '@/shared/lib/utils';
 import { useIsDesktop } from '@/shared/lib/platform/useIsDesktop';
@@ -34,7 +33,8 @@ const emit = defineEmits<{
 }>();
 
 const query = ref('');
-const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
+const searchRef = ref<InstanceType<typeof SheetSearch> | null>(null);
+const isExpanded = ref(false);
 const isDesktop = useIsDesktop();
 
 const { results, isSearching, error } = useCryptoCatalogSearch(query);
@@ -67,9 +67,10 @@ watch(
   async (open) => {
     if (!open) return;
     query.value = '';
+    isExpanded.value = false;
     addFailed.value = false;
     await nextTick();
-    if (props.open && isDesktop.value && !props.listOnly) searchInputRef.value?.focus();
+    if (props.open && isDesktop.value && !props.listOnly) searchRef.value?.focus();
   },
   { immediate: true },
 );
@@ -99,22 +100,17 @@ const HINT = 'px-2 text-xs text-text-tertiary-light dark:text-text-tertiary-dark
     :model-value="open"
     :title="title ?? 'Криптовалюта'"
     desktop="dialog"
-    :fill="!listOnly"
+    :fill="isExpanded"
     @update:model-value="emit('update:open', $event)"
   >
-    <!-- Поиск не уезжает при прокрутке списка -->
-    <div
+    <SheetSearch
       v-if="!listOnly"
-      class="sticky -top-4 z-10 -mx-5 -mt-4 bg-card-light px-5 pb-3 pt-4 dark:bg-card-dark"
-    >
-      <UInput
-        ref="searchInputRef"
-        v-model="query"
-        variant="search"
-        placeholder="Тикер или название: BTC, Ethereum…"
-        data-testid="coin-sheet-search"
-      />
-    </div>
+      ref="searchRef"
+      v-model="query"
+      v-model:expanded="isExpanded"
+      placeholder="Тикер или название: BTC, Ethereum…"
+      data-testid="coin-sheet-search"
+    />
 
     <button
       v-for="coin in localCoins"
