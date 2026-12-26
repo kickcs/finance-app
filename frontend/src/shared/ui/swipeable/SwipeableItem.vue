@@ -33,8 +33,8 @@ const emit = defineEmits<{
   'action-right': [];
 }>();
 const { translateX, isDragging, resetSwipe, handlers } = useSwipe({
-  leftEnabled: !!props.leftAction && !props.disabled,
-  rightEnabled: !!props.rightAction && !props.disabled,
+  leftEnabled: !!props.leftAction,
+  rightEnabled: !!props.rightAction,
   fullSwipeThreshold: props.fullSwipe ? 200 : undefined,
   onFullSwipeLeft: () => emit('action-left'),
   onFullSwipeRight: () => emit('action-right'),
