@@ -102,6 +102,15 @@ export function useImportReview({
         (currencyFollowsAccount || accountHoldsCurrency(a, formData.currency)),
     );
   }
+  function cashAccountOf(draft: ImportDraft) {
+    return accounts.value.find((a) => a.id === draft.formData.toAccountId) ?? null;
+  }
+  /** Куда могли лечь снятые наличные; счета типа «Наличные» первыми. */
+  function cashAccountsFor({ formData }: ImportDraft) {
+    return accounts.value
+      .filter((a) => a.id !== formData.accountId && accountHoldsCurrency(a, formData.currency))
+      .sort((a, b) => Number(b.type === 'cash') - Number(a.type === 'cash'));
+  }
 
   const questions = useImportQuestions({
     drafts: store.drafts,
@@ -109,6 +118,7 @@ export function useImportReview({
     cafeSetting: () => profileQuery.dashboardSettings.value?.cafe_split_threshold,
     baseCurrency,
     accountOf,
+    cashAccountOf,
     categoryOf,
   });
   const { questionOf } = questions;
@@ -199,6 +209,8 @@ export function useImportReview({
     frequentCategoriesFor,
     accountOf,
     accountsFor,
+    cashAccountOf,
+    cashAccountsFor,
     ...questions,
 
     record: keepingQuestion(recorder.record),

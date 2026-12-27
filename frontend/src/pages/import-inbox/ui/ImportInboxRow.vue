@@ -4,6 +4,7 @@ import { UIcon } from '@/shared/ui/icon';
 import { IconBadge } from '@/shared/ui/icon-badge';
 import { USpinner } from '@/shared/ui/spinner';
 import { cn } from '@/shared/lib/utils';
+import { transferFee } from '@/features/add-transaction/model/transferFee';
 import type { RepaymentGroup } from '../model/debtRepayment';
 import type { ImportDraft } from '../model/importDraft';
 import { amountLabel, importTimeLabel, importTitle } from '../model/importLabels';
@@ -45,10 +46,19 @@ const DEBT_BADGES = {
 const badge = computed(() => {
   if (props.question === 'debt') return DEBT_BADGES[isIncome.value ? 'given' : 'taken'];
   if (props.draft.hasDebtAssign) return DEBT_BADGES[props.draft.debtDirection ?? 'given'];
+  if (props.draft.isCashTransfer) {
+    return { icon: 'payments', bgClass: 'bg-info-light', iconClass: 'text-info' };
+  }
   if (category.value) return { icon: category.value.icon, color: category.value.color };
   return isIncome.value
     ? { icon: 'arrow_downward', bgClass: 'bg-success-light', iconClass: 'text-success' }
     : { icon: 'arrow_upward', bgClass: 'bg-danger-light', iconClass: 'text-danger' };
+});
+
+const fee = computed(() => {
+  const { formData } = props.draft;
+  const value = transferFee(formData);
+  return value > 0 ? amountLabel(value, formData.currency, review.baseCurrency.value) : null;
 });
 
 /** Готовая строка говорит, куда запишется операция; вопрос — откуда она пришла. */
@@ -56,6 +66,12 @@ const subtitle = computed(() => {
   const { item, hasDebtAssign, debtAssign, hasSplit, splitCount } = props.draft;
   const time = importTimeLabel(item);
   if (props.question) return [item.card_mask, time].filter(Boolean).join(', ');
+  if (props.draft.isCashTransfer) {
+    const account = review.cashAccountOf(props.draft);
+    return [account && `На «${account.name}»`, fee.value && `комиссия ${fee.value}`, time]
+      .filter(Boolean)
+      .join(', ');
+  }
   if (hasDebtAssign) return `Долг: ${debtAssign.personName}, ${time}`;
   return [category.value?.name, hasSplit && `разделено на ${splitCount}`, time]
     .filter(Boolean)
@@ -63,8 +79,10 @@ const subtitle = computed(() => {
 });
 
 const amount = computed(() => {
-  const { formData } = props.draft;
+  const { formData, isCashTransfer, cashTotal } = props.draft;
   if (formData.amount <= 0) return 'Нет суммы';
+  // Деньги не потрачены, поэтому без минуса; сумма — как в сообщении банка.
+  if (isCashTransfer) return amountLabel(cashTotal, formData.currency, review.baseCurrency.value);
   return amountLabel(
     isIncome.value ? formData.amount : -formData.amount,
     formData.currency,

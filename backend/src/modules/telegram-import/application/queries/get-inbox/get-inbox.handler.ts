@@ -21,6 +21,8 @@ function toResponse(item: InboxItem) {
     transactionId: item.transactionId,
     suggestedAccountId: item.suggestedAccountId,
     suggestedCategoryId: item.suggestedCategoryId,
+    isCashWithdrawal: item.isCashWithdrawal,
+    suggestedToAccountId: item.suggestedToAccountId,
     createdAt: item.createdAt.toISOString(),
   };
 }

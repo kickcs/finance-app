@@ -7,6 +7,7 @@ import {
   type TransactionFormData,
 } from '@/features/add-transaction/model/useTransactionForm';
 import { useSplitExpense } from '@/features/split-expense/model/useSplitExpense';
+import { detectCashFee, findCashAccount, withCashTotal } from './cashWithdrawal';
 import { decideCategoryPrefill } from './categoryPrefill';
 import { emptyCryptoTicket } from './cryptoPurchase';
 import {
@@ -71,6 +72,13 @@ export function createImportDraft(source: ImportedTransaction) {
   updateField('date', source.occurred_at ? new Date(source.occurred_at).getTime() : Date.now());
   updateField('description', source.merchant ?? '');
 
+  /** Списано при снятии наличных: на руки плюс комиссия. */
+  const cashTotal = ref(formData.value.amount);
+  if (source.is_cash_withdrawal) {
+    setType('transfer');
+    formData.value = withCashTotal(formData.value, cashTotal.value);
+  }
+
   /** Банк прислал операцию без суммы — её вводит человек. */
   const needsManualAmount = computed(() => item.value.amount === null);
   /** Сумма из уведомления — первая часть оплаты; вторая добавляется к ней сверху. */
@@ -87,6 +95,11 @@ export function createImportDraft(source: ImportedTransaction) {
       : 'expense',
   );
   const reviewType = computed<ReviewType>(() => (isCrypto.value ? 'crypto' : type.value));
+
+  /** Снятие наличных: перевод, который целиком виден и заполняется в инбоксе. */
+  const isCashTransfer = computed(
+    () => item.value.is_cash_withdrawal && type.value === 'transfer' && !isCrypto.value,
+  );
 
   const debtDirection = computed(() => debtDirectionForType(type.value));
   const hasDebtAssign = computed(() => debtAssign.value.personName.trim().length > 0);
@@ -133,7 +146,10 @@ export function createImportDraft(source: ImportedTransaction) {
 
   /** Панели общей формы отдают её целиком. */
   function replaceForm(next: TransactionFormData) {
-    formData.value = next;
+    const { feeAmount, feeType } = formData.value;
+    const isFeeChanged = next.feeAmount !== feeAmount || next.feeType !== feeType;
+    formData.value =
+      isCashTransfer.value && isFeeChanged ? withCashTotal(next, cashTotal.value, next) : next;
   }
 
   function dropSecondPart() {
@@ -144,6 +160,11 @@ export function createImportDraft(source: ImportedTransaction) {
 
   /** Правка итога при двух счетах двигает вторую часть: первая закреплена банком. */
   function setAmount(value: number) {
+    if (isCashTransfer.value) {
+      cashTotal.value = value;
+      formData.value = withCashTotal(formData.value, value);
+      return;
+    }
     const part = formData.value.secondPart;
     if (part && secondPartAnchor.value === 'primary') {
       const second = Math.max(0, Math.round((value - bankAmount.value) * 100) / 100);
@@ -160,6 +181,16 @@ export function createImportDraft(source: ImportedTransaction) {
       ...formData.value,
       accountId: account.id,
       currency: accountHoldsCurrency(account, currency) ? currency : fallback,
+    };
+  }
+
+  function selectCashAccount(account: AccountWithBalances) {
+    const { currency, amount } = formData.value;
+    formData.value = {
+      ...formData.value,
+      toAccountId: account.id,
+      toCurrency: currency,
+      toAmount: amount,
     };
   }
 
@@ -180,7 +211,14 @@ export function createImportDraft(source: ImportedTransaction) {
       resetDebtAssign();
     }
     if (formData.value.type === 'expense' && split.splitData.value.enabled) split.setEnabled(false);
+    const isCashWithdrawal = item.value.is_cash_withdrawal;
+    // Расходом или доходом списание записывается целиком, вместе с комиссией.
+    if (isCashWithdrawal && type.value === 'transfer') updateField('amount', cashTotal.value);
     setType(next);
+    if (isCashWithdrawal && next === 'transfer') {
+      setAmount(formData.value.amount);
+      if (latestReferences) prefillCashAccount(latestReferences);
+    }
   }
 
   /** Перевод и покупку криптовалюты заполняют только на полном экране. */
@@ -192,7 +230,10 @@ export function createImportDraft(source: ImportedTransaction) {
     if ((next === 'crypto') !== isCrypto.value) error.value = null;
     if (!needsFullScreen.value) plainForm = { ...formData.value };
     isCrypto.value = next === 'crypto';
-    if (next !== 'crypto') applyType(next);
+    if (next === 'crypto') return;
+    const wasTransfer = type.value === 'transfer';
+    applyType(next);
+    if (isCashTransfer.value && !wasTransfer) plainForm = { ...formData.value };
   }
 
   // Подсказка категории применяется один раз: дальше решает человек.
@@ -223,12 +264,30 @@ export function createImportDraft(source: ImportedTransaction) {
     }
   }
 
+  function prefillCashAccount(references: DraftReferences) {
+    const { type: formType, toAccountId, currency, accountId } = formData.value;
+    if (!item.value.is_cash_withdrawal || formType !== 'transfer' || toAccountId) return;
+    const account = findCashAccount(
+      references.accounts.filter((a) => a.id !== accountId && accountHoldsCurrency(a, currency)),
+      item.value.suggested_to_account_id,
+    );
+    if (account) selectCashAccount(account);
+  }
+
   /** Банк мог прислать отмену и уменьшить сумму; правку человека не перетираем. */
   function followServerAmount(next: ImportedTransaction) {
     const before = bankAmount.value;
     const after = Math.abs(next.amount ?? 0);
     if (after === before) return;
+    const isCashTotalKept = cashTotal.value === before;
+    if (isCashTotalKept) cashTotal.value = after;
     const follow = (form: TransactionFormData): TransactionFormData => {
+      if (item.value.is_cash_withdrawal && form.type === 'transfer') {
+        if (!isCashTotalKept) return form;
+        const isFeeEdited =
+          form.feeType === 'percent' || form.feeAmount !== detectCashFee(before, form.currency);
+        return withCashTotal(form, after, isFeeEdited ? form : undefined);
+      }
       const second = form.secondPart?.amount ?? 0;
       return form.amount === before + second ? { ...form, amount: after + second } : form;
     };
@@ -245,12 +304,24 @@ export function createImportDraft(source: ImportedTransaction) {
     followServerAmount(next);
     item.value = next;
     prefillAccount(references);
+    prefillCashAccount(references);
     prefillCategory(references);
+  }
+
+  /** Снятие наличных в валюте банка строка инбокса показывает целиком. */
+  function isCashTransferVisible(): boolean {
+    const { amount, currency, toCurrency } = formData.value;
+    return (
+      isCashTransfer.value &&
+      amount > 0 &&
+      currency === item.value.currency &&
+      (!toCurrency || toCurrency === currency)
+    );
   }
 
   /** В инбокс уходит только то, что в нём видно и можно поправить. */
   function dropUnfinished() {
-    if (needsFullScreen.value && plainForm) {
+    if (needsFullScreen.value && plainForm && !isCashTransferVisible()) {
       const { date, description } = formData.value;
       formData.value = { ...plainForm, date, description };
       isCrypto.value = false;
@@ -265,6 +336,7 @@ export function createImportDraft(source: ImportedTransaction) {
   }
 
   function enterFullScreen() {
+    if (isCashTransfer.value && !isLocked.value) plainForm = { ...formData.value };
     isOnFullScreen.value = true;
   }
   function leaveFullScreen() {
@@ -295,6 +367,8 @@ export function createImportDraft(source: ImportedTransaction) {
     type,
     reviewType,
     isCrypto,
+    isCashTransfer,
+    cashTotal,
     needsManualAmount,
     bankAmount,
     secondPartAnchor,
@@ -315,6 +389,7 @@ export function createImportDraft(source: ImportedTransaction) {
     updateField,
     setAmount,
     selectAccount,
+    selectCashAccount,
     applyDebtAssign,
     resetDebtAssign,
     pickType,

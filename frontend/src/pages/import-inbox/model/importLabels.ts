@@ -13,7 +13,10 @@ export function cleanMerchantName(merchant: string | null | undefined): string {
 }
 
 /** Название операции; без мерчанта — по направлению. */
-export function importTitle(item: Pick<ImportedTransaction, 'merchant' | 'type'>): string {
+export function importTitle(
+  item: Pick<ImportedTransaction, 'merchant' | 'type' | 'is_cash_withdrawal'>,
+): string {
+  if (item.is_cash_withdrawal) return 'Снятие наличных';
   return cleanMerchantName(item.merchant) || (item.type === 'income' ? 'Пополнение' : 'Списание');
 }
 

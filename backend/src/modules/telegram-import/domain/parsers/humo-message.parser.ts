@@ -7,8 +7,12 @@ import {
 /** Зачисление не от операции по карте (зарплата, перевод со счёта): сумма в строке 💸. */
 const BALANCE_CREDIT_MARKER = 'Счет по карте изменен';
 
+/** Снятие в банкомате: деньги остаются у владельца, поэтому инбокс предлагает перевод. */
+export const CASH_WITHDRAWAL_MARKER = 'Снятие наличных';
+
 const TYPE_MARKERS: Array<{ marker: string; type: ParsedMessageType }> = [
   { marker: 'Оплата', type: 'expense' },
+  { marker: CASH_WITHDRAWAL_MARKER, type: 'expense' },
   { marker: 'Пополнение', type: 'income' },
   { marker: BALANCE_CREDIT_MARKER, type: 'income' },
   // Возврат/отмена операции: приходит с ➕, но это НЕ доход — сумма возвращается
@@ -50,6 +54,10 @@ function toLines(text: string): string[] {
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
+}
+
+export function isCashWithdrawal(text: string): boolean {
+  return toLines(text)[0]?.includes(CASH_WITHDRAWAL_MARKER) ?? false;
 }
 
 export class HumoMessageParser implements BankMessageParser {

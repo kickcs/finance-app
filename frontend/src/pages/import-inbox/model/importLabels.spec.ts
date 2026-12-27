@@ -30,9 +30,13 @@ describe('cleanMerchantName', () => {
 
 describe('importTitle', () => {
   it('без мерчанта называет направление', () => {
-    expect(importTitle({ merchant: 'KORZINKA>TOS', type: 'expense' })).toBe('KORZINKA');
-    expect(importTitle({ merchant: null, type: 'expense' })).toBe('Списание');
-    expect(importTitle({ merchant: ' >TOS', type: 'income' })).toBe('Пополнение');
+    const item = { type: 'expense', is_cash_withdrawal: false } as const;
+    expect(importTitle({ ...item, merchant: 'KORZINKA>TOS' })).toBe('KORZINKA');
+    expect(importTitle({ ...item, merchant: null })).toBe('Списание');
+    expect(importTitle({ ...item, merchant: ' >TOS', type: 'income' })).toBe('Пополнение');
+    expect(importTitle({ ...item, merchant: 'ATB OLMAZ', is_cash_withdrawal: true })).toBe(
+      'Снятие наличных',
+    );
   });
 });
 

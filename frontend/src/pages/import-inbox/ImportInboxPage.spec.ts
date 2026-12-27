@@ -217,6 +217,53 @@ describe('ImportInboxPage: группы', () => {
   });
 });
 
+describe('ImportInboxPage: снятие наличных', () => {
+  const wallet = {
+    ...mockAccountResponse,
+    id: 'acc-cash',
+    name: 'Кошелёк',
+    balances: [balanceResponse('acc-cash', 'UZS', 0)],
+  };
+  const withdrawal = inboxItem('imp-1', {
+    amount: 60_600,
+    merchant: 'HAMKORBANK ATB OLMAZ',
+    suggestedCategoryId: null,
+    isCashWithdrawal: true,
+  });
+
+  it('спрашивает счёт один раз и записывает перевод с комиссией', async () => {
+    const calls = serveImports({ accounts: [importCard, wallet], inbox: [withdrawal] });
+    await renderPage();
+    expect(rows('asking')[0]).toContain('Куда положили наличные?');
+
+    await answer('Кошелёк');
+    expect(rows('ready')[0]).toContain('На «Кошелёк», комиссия 600');
+    await button(/^Записать: Снятие наличных/).trigger('click');
+    await settled(0);
+    expect(calls.transactions).toEqual([
+      expect.objectContaining({
+        type: 'transfer',
+        accountId: 'acc-1',
+        toAccountId: 'acc-cash',
+        amount: 60_000,
+        toAmount: 60_000,
+        feeAmount: 600,
+      }),
+    ]);
+    expect(calls.confirms[0].body).toMatchObject({ accountId: 'acc-1', toAccountId: 'acc-cash' });
+  });
+
+  it('счёт прошлого снятия известен — операция сразу готова', async () => {
+    serveImports({
+      accounts: [importCard, wallet],
+      inbox: [{ ...withdrawal, suggestedToAccountId: 'acc-cash' }],
+    });
+    await renderPage();
+    expect(rows('ready')).toHaveLength(1);
+    expect(rows('asking')).toHaveLength(0);
+  });
+});
+
 describe('ImportInboxPage: запись', () => {
   const five = () => [1, 2, 3, 4, 5].map((n) => inboxItem(`imp-${n}`, { merchant: `SHOP ${n}` }));
 

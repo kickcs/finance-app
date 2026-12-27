@@ -20,6 +20,8 @@ const props = defineProps<{
   formData: TransactionFormData;
   accounts: AccountWithBalances[];
   userCurrency?: string;
+  /** Не подставлять счёт зачисления: его должен выбрать человек. */
+  manualTarget?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -132,7 +134,7 @@ watch(
   () =>
     [props.formData.accountId, props.formData.toAccountId, availableTargetAccounts.value] as const,
   ([sourceId, targetId, targets]) => {
-    if (sourceId && !targetId && targets.length > 0) {
+    if (!props.manualTarget && sourceId && !targetId && targets.length > 0) {
       const firstTarget = targets.find((a) => a.id !== sourceId) ?? targets[0];
       if (firstTarget) {
         handleTargetSelect(firstTarget.id);

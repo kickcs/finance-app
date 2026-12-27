@@ -172,6 +172,8 @@ describe('findLinkCandidates', () => {
       transaction_id: null,
       suggested_account_id: 'acc-1',
       suggested_category_id: null,
+      is_cash_withdrawal: false,
+      suggested_to_account_id: null,
       created_at: '2026-12-03T10:01:00',
       ...overrides,
     };

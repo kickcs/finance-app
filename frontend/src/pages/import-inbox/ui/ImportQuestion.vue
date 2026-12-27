@@ -37,7 +37,9 @@ const match = computed<RepaymentGroup | null>(
 const isOwedToMe = computed(() => match.value?.debtType === 'given');
 const difference = computed(() => (match.value ? repaymentDifferenceLabel(match.value) : null));
 
-const accounts = computed(() => review.accountsFor(props.draft));
+const accounts = computed(() =>
+  props.kind === 'cash' ? review.cashAccountsFor(props.draft) : review.accountsFor(props.draft),
+);
 
 const question = computed<{ lead: string; rest?: string }>(() => {
   switch (props.kind) {
@@ -56,6 +58,8 @@ const question = computed<{ lead: string; rest?: string }>(() => {
         };
       }
       return { lead: isIncome.value ? 'На какой счёт?' : 'С какого счёта?' };
+    case 'cash':
+      return { lead: 'Куда положили наличные?' };
     case 'debt':
       return { lead: debtStatement(), rest: 'Это возврат?' };
     case 'p2p':
@@ -154,6 +158,23 @@ function continueAs(type: 'transfer' | 'crypto') {
           :disabled="disabled"
           @click="review.openFull(draft)"
         />
+      </template>
+
+      <template v-else-if="kind === 'cash'">
+        <ActionChip
+          v-for="account in accounts.slice(0, MAX_CHOICES)"
+          :key="account.id"
+          :label="account.name"
+          :disabled="disabled"
+          @click="draft.selectCashAccount(account)"
+        />
+        <ActionChip
+          v-if="accounts.length > MAX_CHOICES"
+          label="Другой счёт"
+          :disabled="disabled"
+          @click="review.openFull(draft)"
+        />
+        <ActionChip label="Это расход" :disabled="disabled" @click="draft.pickType('expense')" />
       </template>
 
       <template v-else-if="kind === 'debt'">

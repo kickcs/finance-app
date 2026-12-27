@@ -16,6 +16,10 @@ export interface ImportedTransaction {
   transaction_id: string | null;
   suggested_account_id: string | null;
   suggested_category_id: string | null;
+  /** Снятие в банкомате: записывается переводом на счёт наличных. */
+  is_cash_withdrawal: boolean;
+  /** Счёт, на который записали прошлое снятие наличных. */
+  suggested_to_account_id: string | null;
   created_at: string;
 }
 

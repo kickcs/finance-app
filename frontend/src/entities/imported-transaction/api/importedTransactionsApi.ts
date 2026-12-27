@@ -19,6 +19,8 @@ interface ImportedTransactionResponse {
   transactionId: string | null;
   suggestedAccountId: string | null;
   suggestedCategoryId: string | null;
+  isCashWithdrawal?: boolean;
+  suggestedToAccountId?: string | null;
   createdAt: string;
 }
 
@@ -35,8 +37,10 @@ function transformImported(item: ImportedTransactionResponse): ImportedTransacti
     status: item.status,
     transaction_id: item.transactionId,
     suggested_account_id: item.suggestedAccountId,
-    // ?? null — защита от бэкенда без этого поля (деплой фронта раньше бэка)
+    // ?? — защита от бэкенда без этих полей (деплой фронта раньше бэка)
     suggested_category_id: item.suggestedCategoryId ?? null,
+    is_cash_withdrawal: item.isCashWithdrawal ?? false,
+    suggested_to_account_id: item.suggestedToAccountId ?? null,
     created_at: item.createdAt,
   };
 }

@@ -44,6 +44,13 @@ const INBOX = [
     card: '*1951',
   },
   { type: 'expense', amount: null, merchant: 'BEZ SUMMY', card: '*1951' },
+  {
+    type: 'expense',
+    amount: 60_600,
+    merchant: 'HAMKORBANK ATB OLMAZ',
+    card: '*1951',
+    text: '🏧 Снятие наличных',
+  },
   { type: 'expense', amount: 18_000, merchant: 'MAGNIT', card: '*7777' },
   { type: 'income', amount: 1_500_000, merchant: 'POPOLNENIE', card: '*1951' },
 ];
@@ -103,8 +110,8 @@ const pastImports = (userId) =>
   );
 
 function seedInbox(userId) {
-  const rows = INBOX.map(({ type, amount, merchant, card }, i) => {
-    const values = [userId, `Стенд: ${merchant}`, type, amount, 'UZS', merchant, card];
+  const rows = INBOX.map(({ type, amount, merchant, card, text = `Стенд: ${merchant}` }, i) => {
+    const values = [userId, text, type, amount, 'UZS', merchant, card];
     return `(${values.map(quote).join(', ')}, now() - interval '${i} hours', ${quote(`stand-${i}`)})`;
   });
   const sql = `

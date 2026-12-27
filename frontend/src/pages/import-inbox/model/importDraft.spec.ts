@@ -27,6 +27,8 @@ const item = (overrides: Partial<ImportedTransaction> = {}) =>
     occurred_at: '2026-12-03T18:35:00.000Z',
     suggested_account_id: 'hamkor',
     suggested_category_id: 'cat-groceries',
+    is_cash_withdrawal: false,
+    suggested_to_account_id: null,
     ...overrides,
   }) as ImportedTransaction;
 
@@ -122,5 +124,73 @@ describe('createImportDraft: уход с полного экрана', () => {
     draft.record = { kind: 'transaction', transactionId: 'tx-1', accountId: 'hamkor' };
     draft.leaveFullScreen();
     expect(draft.type).toBe('transfer');
+  });
+});
+
+describe('createImportDraft: снятие наличных', () => {
+  const withdrawal = {
+    amount: -60_600,
+    merchant: 'HAMKORBANK ATB OLMAZ',
+    suggested_category_id: null,
+    is_cash_withdrawal: true,
+    suggested_to_account_id: 'uzcard',
+  };
+  const cash = {
+    type: 'transfer',
+    accountId: 'hamkor',
+    toAccountId: 'uzcard',
+    amount: 60_000,
+    toAmount: 60_000,
+    toCurrency: 'UZS',
+    feeAmount: 600,
+  };
+
+  it('сразу перевод на счёт прошлого снятия, комиссия отдельно', () => {
+    const draft = createDraft(withdrawal);
+    expect(draft.formData).toMatchObject(cash);
+    expect(draft.validate()).toBeNull();
+  });
+
+  it('правка комиссии не меняет списанного', () => {
+    const draft = createDraft(withdrawal);
+    draft.enterFullScreen();
+    draft.replaceForm({ ...draft.formData, feeAmount: 0 });
+    expect(draft.formData).toMatchObject({ amount: 60_600, toAmount: 60_600, feeAmount: 0 });
+    draft.replaceForm({ ...draft.formData, feeType: 'percent', feeAmount: 1 });
+    expect(draft.formData).toMatchObject({ amount: 60_000, toAmount: 60_000 });
+  });
+
+  it('расходом записывается всё списание, обратно — снова переводом', () => {
+    const draft = createDraft(withdrawal);
+    draft.pickType('expense');
+    expect(draft.formData).toMatchObject({ type: 'expense', amount: 60_600, feeAmount: 0 });
+    draft.pickType('transfer');
+    expect(draft.formData).toMatchObject(cash);
+  });
+
+  it('уход с полного экрана: выбранный счёт остаётся, чужая валюта — нет', () => {
+    const draft = createDraft({ ...withdrawal, suggested_to_account_id: null });
+    draft.enterFullScreen();
+    draft.replaceForm({ ...draft.formData, toAccountId: 'visa', toCurrency: 'USD', toAmount: 5 });
+    draft.leaveFullScreen();
+    expect(draft.formData).toMatchObject({ ...cash, toAccountId: null, toCurrency: null });
+
+    draft.enterFullScreen();
+    draft.replaceForm({ ...draft.formData, toAccountId: 'uzcard', toCurrency: 'UZS' });
+    draft.leaveFullScreen();
+    expect(draft.formData).toMatchObject(cash);
+  });
+
+  it('исправленная комиссия переживает частичную отмену', () => {
+    const draft = createDraft(withdrawal);
+    draft.replaceForm({ ...draft.formData, feeAmount: 0 });
+    draft.sync(item({ ...withdrawal, amount: -40_400 }), references);
+    expect(draft.formData).toMatchObject({ amount: 40_400, feeAmount: 0 });
+  });
+
+  it('банк отменил часть — комиссия и сумма считаются заново', () => {
+    const draft = createDraft(withdrawal);
+    draft.sync(item({ ...withdrawal, amount: -40_400 }), references);
+    expect(draft.formData).toMatchObject({ amount: 40_000, toAmount: 40_000, feeAmount: 400 });
   });
 });

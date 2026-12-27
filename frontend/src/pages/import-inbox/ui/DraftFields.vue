@@ -21,6 +21,12 @@ const accountName = computed(() => {
   return names.filter(Boolean).join(' + ') || null;
 });
 
+/** Счета перевода в строке инбокса; на полном экране они в своей панели. */
+const cashAccounts = computed(() => {
+  if (!props.nested || !props.draft.isCashTransfer) return null;
+  return [accountName.value ?? '…', review.cashAccountOf(props.draft)?.name ?? '…'].join(' → ');
+});
+
 const calendarOpen = ref(false);
 const calendarValue = computed(() => {
   const date = new Date(props.draft.formData.date);
@@ -44,6 +50,15 @@ function selectDate(value: DateValue | undefined) {
     :nested="nested"
     :disabled="draft.isLocked"
     @click="openSheet('account', draft)"
+  />
+  <ReviewFieldRow
+    v-if="cashAccounts"
+    icon="account_balance_wallet"
+    label="Счета"
+    :value="cashAccounts"
+    nested
+    :disabled="draft.isLocked"
+    @click="review.openFull(draft)"
   />
   <slot name="after-account" />
 

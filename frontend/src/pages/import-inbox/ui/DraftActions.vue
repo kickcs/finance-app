@@ -30,6 +30,7 @@ const debtLabel = computed(() => {
   <slot name="before" />
 
   <ActionChip
+    v-if="!draft.isCashTransfer"
     icon="document_scanner"
     label="Чек"
     :disabled="draft.isLocked"
