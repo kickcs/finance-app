@@ -14,6 +14,10 @@ import {
   suggestionKey,
   MerchantCategoryRow,
 } from '../../../domain/category-suggestion';
+import {
+  CASH_WITHDRAWAL_MARKER,
+  isCashWithdrawal,
+} from '../../../domain/parsers/humo-message.parser';
 import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 function toDomain(orm: ImportedTransactionOrmEntity): ImportedTransaction {
@@ -78,10 +82,16 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
         rows.entities.map((e) => e.merchant).filter((m): m is string => m !== null && m !== ''),
       ),
     ];
-    const categorySuggestions = await this.findCategorySuggestions(userId, merchants);
+    const withdrawals = new Set(rows.entities.filter((e) => isCashWithdrawal(e.rawText)));
+    const [categorySuggestions, cashAccounts] = await Promise.all([
+      this.findCategorySuggestions(userId, merchants),
+      withdrawals.size > 0 ? this.findCashAccounts(userId) : new Map<string, string>(),
+    ]);
 
     return rows.entities.map((orm, i) => ({
       ...toDomain(orm),
+      isCashWithdrawal: withdrawals.has(orm),
+      suggestedToAccountId: withdrawals.has(orm) ? (cashAccounts.get(orm.currency) ?? null) : null,
       suggestedAccountId: (rows.raw[i] as { suggested_account_id: string | null })
         .suggested_account_id,
       // здесь проверяется тип ИМПОРТА (не транзакции, как в SQL-фильтре ниже)
@@ -90,6 +100,26 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
           ? (categorySuggestions.get(suggestionKey(orm.merchant, orm.type)) ?? null)
           : null,
     }));
+  }
+
+  /** Валюта → счёт, на который записали последнее снятие наличных в ней. */
+  private async findCashAccounts(userId: string): Promise<Map<string, string>> {
+    const raw = await this.repo
+      .createQueryBuilder('it')
+      .select('it.currency', 'currency')
+      .addSelect('t.to_account_id', 'accountId')
+      .distinctOn(['it.currency'])
+      .innerJoin('transactions', 't', 't.id = it.transaction_id')
+      .where('it.userId = :userId', { userId })
+      .andWhere("it.status = 'confirmed'")
+      .andWhere('it.rawText LIKE :marker', { marker: `%${CASH_WITHDRAWAL_MARKER}%` })
+      .andWhere("t.type = 'transfer'")
+      .andWhere('t.to_account_id IS NOT NULL')
+      .andWhere('t.to_currency = it.currency')
+      .orderBy('it.currency')
+      .addOrderBy('it.occurredAt', 'DESC')
+      .getRawMany<{ currency: string; accountId: string }>();
+    return new Map(raw.map((r) => [r.currency, r.accountId]));
   }
 
   /**

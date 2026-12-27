@@ -5,6 +5,7 @@ const input = (overrides: Partial<TriageInput> = {}): TriageInput => ({
   recorded: false,
   importType: 'expense',
   merchant: 'KORZINKA',
+  isCashWithdrawal: false,
   suggestedCategoryId: 'groceries',
   type: 'expense',
   isCrypto: false,
@@ -23,6 +24,7 @@ const input = (overrides: Partial<TriageInput> = {}): TriageInput => ({
 
 const context = (overrides: Partial<TriageContext> = {}): TriageContext => ({
   accountFits: true,
+  cashAccountFits: false,
   categoryExists: true,
   isCafe: false,
   matchesDebt: false,
@@ -84,6 +86,13 @@ describe('pendingQuestions', () => {
   it('недозаполненные перевод и крипта в «Готовы» не попадают', () => {
     expect(pendingQuestions(input({ type: 'transfer' }), context())).toEqual(['p2p']);
     expect(pendingQuestions(input({ isCrypto: true }), context())).toEqual(['p2p']);
+  });
+
+  it('снятие наличных готово, как только известен счёт для них', () => {
+    const cash = input({ isCashWithdrawal: true, type: 'transfer', categoryId: 'transfer' });
+    expect(pendingQuestions(cash, context({ cashAccountFits: true }))).toEqual([]);
+    expect(pendingQuestions(cash, context())).toEqual(['cash']);
+    expect(pendingQuestions(cash, context({ accountFits: false }))).toEqual(['account', 'cash']);
   });
 
   it('уже записанную операцию осталось только закрыть', () => {

@@ -411,3 +411,23 @@ describe('ImportConfirmPage: очередь', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.params.id).toBe('imp-2'));
   });
 });
+
+describe('ImportConfirmPage: снятие наличных', () => {
+  it('неизвестный счёт наличных не подставляется наугад', async () => {
+    const other = {
+      ...mockAccountResponse,
+      id: 'acc-2',
+      name: 'Другая карта',
+      balances: [balanceResponse('acc-2', 'UZS', 0)],
+    };
+    serve({
+      accounts: [card, other],
+      inbox: [importItem('imp-1', { amount: 60_600, isCashWithdrawal: true })],
+    });
+    await renderPage();
+    await flushPromises();
+    expect(page().get('[data-testid="cash-amounts"]').text()).toMatch(/60\s600.*60\s000/s);
+    expect(page().text()).toContain('Выберите счёт');
+    expect(page().get('[data-testid="submit-btn"]').attributes('disabled')).toBeDefined();
+  });
+});

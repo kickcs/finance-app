@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { goBackOr } from '@/app/router';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
+import { transferFee } from '@/features/add-transaction/model/transferFee';
 import { AppHeader } from '@/widgets/header';
 import { EmptyState, SkeletonListItem, UIcon, UBadge } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
@@ -44,7 +45,9 @@ const readyCount = computed(() => ready.value.filter(({ status }) => status === 
 const readyTotal = computed(() => {
   const totals = new Map<string, number>();
   for (const { type, formData } of ready.value) {
-    const signed = type === 'income' ? formData.amount : -formData.amount;
+    // Перевод между своими счетами — не трата: в итог идёт только комиссия.
+    const spent = type === 'transfer' ? transferFee(formData) : formData.amount;
+    const signed = type === 'income' ? spent : -spent;
     totals.set(formData.currency, (totals.get(formData.currency) ?? 0) + signed);
   }
   if (totals.size > 2) return '';

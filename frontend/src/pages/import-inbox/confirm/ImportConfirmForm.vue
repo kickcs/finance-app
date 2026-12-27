@@ -9,7 +9,7 @@ import { cn } from '@/shared/lib/utils';
 import { vSharedElement } from '@/shared/lib/view-transition';
 import type { RepaymentGroup } from '../model/debtRepayment';
 import type { ImportDraft } from '../model/importDraft';
-import { importMomentLabel, importTitle } from '../model/importLabels';
+import { amountLabel, importMomentLabel, importTitle } from '../model/importLabels';
 import { REVIEW_TYPE_LABELS } from '../model/reviewRows';
 import type { QuestionKind } from '../model/triage';
 import { useImportCryptoPurchase } from '../model/useImportCryptoPurchase';
@@ -235,6 +235,15 @@ onBeforeUnmount(() => props.draft.leaveFullScreen());
           >
             {{ sourceLine }}
           </p>
+          <p
+            v-if="draft.isCashTransfer"
+            class="mt-1 text-center text-sm font-medium tabular-nums text-text-primary-light dark:text-text-primary-dark"
+            data-testid="cash-amounts"
+          >
+            Списано {{ amountLabel(draft.cashTotal, draft.formData.currency, baseCurrency) }}, на
+            руки
+            {{ amountLabel(draft.formData.amount, draft.formData.currency, baseCurrency) }}
+          </p>
 
           <div
             v-if="draft.needsManualAmount"
@@ -269,6 +278,7 @@ onBeforeUnmount(() => props.draft.leaveFullScreen());
         :form-data="draft.formData"
         :accounts="accounts"
         :user-currency="baseCurrency"
+        :manual-target="draft.isCashTransfer"
         @update:form-data="draft.replaceForm($event)"
       />
 

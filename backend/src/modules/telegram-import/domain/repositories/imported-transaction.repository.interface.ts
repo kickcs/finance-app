@@ -6,6 +6,9 @@ export interface InboxItem extends ImportedTransaction {
   suggestedAccountId: string | null;
   /** Категория, которую пользователь выбирал для этого мерчанта ≥3 раз (самая частая) */
   suggestedCategoryId: string | null;
+  isCashWithdrawal: boolean;
+  /** Счёт, на который записали последнее снятие наличных в той же валюте */
+  suggestedToAccountId: string | null;
 }
 
 export interface ImportedTransactionCreate {

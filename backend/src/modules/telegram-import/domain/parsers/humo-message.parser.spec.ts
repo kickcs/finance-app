@@ -1,4 +1,4 @@
-import { HumoMessageParser } from './humo-message.parser';
+import { HumoMessageParser, isCashWithdrawal } from './humo-message.parser';
 import { ParserRegistry } from './parser-registry';
 import { computeDedupHash, computeUnparsedDedupHash } from './dedup-hash';
 
@@ -47,6 +47,13 @@ const NEUTRAL_HEADER_INCOME = `💸 Операция
 🕓 22:40 16.07.2026
 💰 2.723.732,36 UZS`;
 
+const CASH_WITHDRAWAL = `🏧 Снятие наличных
+➖ 60.600,00 UZS
+📍 HAMKORBANK ATB OLMAZ
+💳 HUMOCARD *1951
+🕓 16:21 22.12.2026
+💰 1.311.707,76 UZS`;
+
 const REVERSAL = `❌ Отмена операций карты
 ➕ 82.762,90 UZS
 📍 oplata
@@ -56,6 +63,17 @@ const REVERSAL = `❌ Отмена операций карты
 
 describe('HumoMessageParser', () => {
   const parser = new HumoMessageParser();
+
+  it('снятие наличных: списание, отличимое от обычной оплаты', () => {
+    expect(parser.parse(CASH_WITHDRAWAL)).toMatchObject({
+      type: 'expense',
+      amount: 60600,
+      merchant: 'HAMKORBANK ATB OLMAZ',
+      balanceAfter: 1311707.76,
+    });
+    expect(isCashWithdrawal(CASH_WITHDRAWAL)).toBe(true);
+    expect(isCashWithdrawal(PAYMENT)).toBe(false);
+  });
 
   it('canParse возвращает true для всех трёх форматов', () => {
     expect(parser.canParse(PAYMENT)).toBe(true);

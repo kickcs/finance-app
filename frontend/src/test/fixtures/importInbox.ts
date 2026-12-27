@@ -33,6 +33,8 @@ export function inboxItem(id: string, overrides: Body = {}): Body {
     transactionId: null,
     suggestedAccountId: 'acc-1',
     suggestedCategoryId: 'cat-groceries',
+    isCashWithdrawal: false,
+    suggestedToAccountId: null,
     createdAt: IMPORT_OCCURRED_AT,
     ...overrides,
   };

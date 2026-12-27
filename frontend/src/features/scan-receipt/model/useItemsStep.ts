@@ -14,6 +14,15 @@ export interface ExpectedOperation {
   currency: string;
 }
 
+/** Позиции не сошлись с итогом, напечатанным в чеке. */
+export interface TotalMismatch {
+  diff: number;
+  /** Позиции и сборы пользователя, без автоматического «Сбора по операции». */
+  itemsTotal: number;
+  /** Разницу уже закрыл «Сбор по операции». */
+  coveredByGap: boolean;
+}
+
 /**
  * Id строки «Сбор по операции». Константа, а не uid(): при ручной правке строка
  * копируется в userCharges с тем же id, иначе `:key` в списке сменится, Vue
@@ -21,7 +30,7 @@ export interface ExpectedOperation {
  */
 export const GAP_CHARGE_ID = 'op-gap';
 
-const GAP_CHARGE_LABEL = 'Сбор по операции';
+export const GAP_CHARGE_LABEL = 'Сбор по операции';
 
 /** Максимум строк при «разложить по 1 шт» — защита от случайного qty=100. */
 const MAX_EXPLODE_LINES = 10;
@@ -103,15 +112,19 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
   const totalAmount = computed(() => subtotal.value + chargesAmount.value);
 
   // Расхождение суммы позиций+сборов с итогом чека (>1% — предупреждаем).
-  // Считается без сбора по операции: этот сбор объясняет разницу с банком, а не
-  // с напечатанным итогом, и иначе плашка горела бы всегда.
-  const totalMismatch = computed<{ diff: number } | null>(() => {
+  // Считается без сбора по операции: он закрыл бы собой и нераспознанную позицию.
+  const totalMismatch = computed<TotalMismatch | null>(() => {
     if (mismatchDismissed.value) return null;
     const ocr = ocrTotalAmount.value;
     if (!ocr || ocr <= 0 || items.value.length === 0) return null;
-    const diff = ocr - (subtotal.value + userChargesAmount.value);
-    if (Math.abs(diff) / ocr <= 0.01) return null;
-    return { diff };
+    const matches = (total: number) => Math.abs(ocr - total) / ocr <= 0.01;
+    const itemsTotal = subtotal.value + userChargesAmount.value;
+    if (matches(itemsTotal)) return null;
+    return {
+      diff: ocr - itemsTotal,
+      itemsTotal,
+      coveredByGap: gapCharge.value !== null && matches(totalAmount.value),
+    };
   });
 
   // Новый чек — обе «я это уже видел» отметки сбрасываются: и скрытая плашка

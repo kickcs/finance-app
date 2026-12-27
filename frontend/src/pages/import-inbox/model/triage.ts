@@ -3,13 +3,14 @@ import { suggestsCryptoPurchase } from './cryptoPurchase';
 import type { OperationType } from './reviewRows';
 
 /** Вопросы инбокса в том порядке, в котором они задаются. */
-export type QuestionKind = 'amount' | 'account' | 'debt' | 'p2p' | 'cafe' | 'category';
+export type QuestionKind = 'amount' | 'account' | 'cash' | 'debt' | 'p2p' | 'cafe' | 'category';
 
 export interface TriageInput {
   /** Операция уже записана, осталось закрыть импорт. */
   recorded: boolean;
   importType: ImportedTransactionType;
   merchant: string | null;
+  isCashWithdrawal: boolean;
   suggestedCategoryId: string | null;
 
   type: OperationType;
@@ -30,6 +31,8 @@ export interface TriageInput {
 export interface TriageContext {
   /** На выбранном счёте есть баланс в валюте операции. */
   accountFits: boolean;
+  /** Счёт наличных выбран и подходит для перевода. */
+  cashAccountFits: boolean;
   categoryExists: boolean;
   isCafe: boolean;
   matchesDebt: boolean;
@@ -44,6 +47,9 @@ export function pendingQuestions(input: TriageInput, context: TriageContext): Qu
   const questions: QuestionKind[] = [];
   if (input.amount <= 0) questions.push('amount');
   if (!context.accountFits) questions.push('account');
+  if (input.isCashWithdrawal && input.type === 'transfer' && !input.isCrypto) {
+    return context.cashAccountFits ? questions : [...questions, 'cash'];
+  }
   // Перевод и крипту дозаполняют на полном экране: пока не записаны, вопрос остаётся открытым.
   const isUnfinished = input.isCrypto || input.type === 'transfer';
   if (isUnfinished && input.importType === 'expense') return [...questions, 'p2p'];

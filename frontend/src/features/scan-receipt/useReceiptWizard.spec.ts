@@ -370,6 +370,21 @@ describe('useItemsStep — сбор по операции', () => {
     expect(step.totalAmount.value).toBe(300000);
   });
 
+  it('сверка с чеком называет сумму без сбора и знает, что он закрыл разницу', () => {
+    const step = withOp(300490);
+    addPricedItem(step, 296990);
+    step.setOcrTotalAmount(300490);
+    expect(step.totalAmount.value).toBe(300490);
+    expect(step.totalMismatch.value).toEqual({
+      diff: 3500,
+      itemsTotal: 296990,
+      coveredByGap: true,
+    });
+
+    step.removeCharge(GAP_CHARGE_ID);
+    expect(step.totalMismatch.value).toMatchObject({ diff: 3500, coveredByGap: false });
+  });
+
   it('ручная правка суммы отключает автопересчёт', () => {
     const step = withOp(300000);
     const id = addPricedItem(step, 290000);
@@ -1212,7 +1227,7 @@ describe('useItemsStep — сверка суммы с чеком', () => {
     step.items.value = [makeReceiptItem({ qty: 1, unitPrice: 90000 })];
     step.setOcrTotalAmount(100000);
 
-    expect(step.totalMismatch.value).toEqual({ diff: 10000 });
+    expect(step.totalMismatch.value).toMatchObject({ diff: 10000 });
 
     step.dismissMismatch();
     expect(step.totalMismatch.value).toBeNull();
@@ -1236,7 +1251,7 @@ describe('useItemsStep — сверка суммы с чеком', () => {
     expect(step.totalMismatch.value).toBeNull();
 
     step.setOcrTotalAmount(100000);
-    expect(step.totalMismatch.value).toEqual({ diff: 10000 });
+    expect(step.totalMismatch.value).toMatchObject({ diff: 10000 });
   });
 
   it('addDiffAsItem добавляет «Прочее» на разницу и сверка сходится', () => {

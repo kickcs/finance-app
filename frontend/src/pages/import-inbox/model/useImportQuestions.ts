@@ -19,6 +19,8 @@ export function useImportQuestions(options: {
   cafeSetting: MaybeRefOrGetter<number | null | undefined>;
   baseCurrency: MaybeRefOrGetter<string>;
   accountOf: (draft: ImportDraft) => AccountWithBalances | null;
+  /** Счёт, на который легли снятые наличные. */
+  cashAccountOf: (draft: ImportDraft) => AccountWithBalances | null;
   categoryOf: (draft: ImportDraft) => Category | null;
 }) {
   const repayments = computed(() => {
@@ -46,6 +48,7 @@ export function useImportQuestions(options: {
         recorded: draft.isRecorded,
         importType: item.type,
         merchant: item.merchant,
+        isCashWithdrawal: item.is_cash_withdrawal,
         suggestedCategoryId: item.suggested_category_id,
         type: draft.type,
         isCrypto: draft.isCrypto,
@@ -60,6 +63,10 @@ export function useImportQuestions(options: {
       },
       {
         accountFits: accountHoldsCurrency(options.accountOf(draft), formData.currency),
+        cashAccountFits:
+          accountHoldsCurrency(options.cashAccountOf(draft), formData.currency) &&
+          formData.toAccountId !== formData.accountId &&
+          formData.toCurrency === formData.currency,
         categoryExists: !!category,
         isCafe: !!category && isCafeCategory(category),
         matchesDebt: !!repaymentMatchOf(draft),
