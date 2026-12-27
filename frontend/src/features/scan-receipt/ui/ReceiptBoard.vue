@@ -327,7 +327,6 @@ defineExpose({ dismissDialog });
 
         <ItemsPanel
           v-if="mode === 'items'"
-          :total-amount="wizard.totalAmount.value"
           :ocr-total-amount="wizard.ocrTotalAmount.value"
           :total-mismatch="wizard.totalMismatch.value"
           :currency="wizard.currency.value"
