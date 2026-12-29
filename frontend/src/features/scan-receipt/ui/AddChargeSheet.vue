@@ -1,206 +1,182 @@
 <script setup lang="ts">
-import { ref, computed, watch, useTemplateRef } from 'vue';
-import { UButton, UModal } from '@/shared/ui';
-import { cn } from '@/shared/lib/utils';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import { UButton } from '@/shared/ui';
+import { UOverlay } from '@/shared/ui/overlay';
+import { getCurrencyLabel } from '@/shared/lib/format/currency';
 import { useHaptics } from '@/shared/lib/haptics';
-import { getCurrencySymbol } from '@/shared/lib/format/currency';
-import { CHARGE_PRESETS, AMOUNT_CHARGE_PRESETS } from '../model/constants';
-import type { NewChargeInput } from '../model/useItemsStep';
+import { cn } from '@/shared/lib/utils';
+import { calcChargeAmount } from '../model/calcLineTotal';
+import { AMOUNT_CHARGE_PRESETS, CHARGE_PRESETS, MAX_CHARGE_PERCENT } from '../model/constants';
+import { plainAmount } from '../model/receiptText';
 import type { ReceiptCharge } from '../model/types';
+import type { NewChargeInput } from '../model/useItemsStep';
+import FormField from './fields/FormField.vue';
+import NumberField from './fields/NumberField.vue';
+import { ACCENT, CHIP, CHIP_OFF, FIELD, FOCUS_RING, MUTED, SURFACE } from './styles';
 
 const props = defineProps<{
   open: boolean;
   charges: ReceiptCharge[];
+  subtotal: number;
   currency: string;
 }>();
 
-const emit = defineEmits<{
-  'update:open': [value: boolean];
-  add: [charge: NewChargeInput];
-}>();
+const emit = defineEmits<{ 'update:open': [value: boolean]; add: [charge: NewChargeInput] }>();
 
 const { trigger } = useHaptics();
 
+type ChargeType = ReceiptCharge['type'];
+
 const label = ref('');
-const mode = ref<'percent' | 'amount'>('percent');
-const value = ref<number | null>(null);
+const type = ref<ChargeType>('percent');
+const value = ref(0);
 
-const valueInputRef = useTemplateRef<HTMLInputElement>('valueInput');
-const currencySymbol = computed(() => getCurrencySymbol(props.currency));
+const valueField = useTemplateRef('valueField');
 
-// Пресеты, которых ещё нет в списке (по названию)
-const percentPresets = computed(() => {
-  const existing = new Set(props.charges.map((c) => c.label));
-  return CHARGE_PRESETS.filter((p) => !existing.has(p.label));
-});
-
-const amountPresets = computed(() => {
-  const existing = new Set(props.charges.map((c) => c.label));
-  return AMOUNT_CHARGE_PRESETS.filter((p) => !existing.has(p));
-});
-
-const isValid = computed(
-  () => label.value.trim().length > 0 && value.value !== null && value.value > 0,
+const usedLabels = computed(() => new Set(props.charges.map((charge) => charge.label)));
+const percentPresets = computed(() =>
+  CHARGE_PRESETS.filter((preset) => !usedLabels.value.has(preset.label)),
 );
+const amountPresets = computed(() =>
+  AMOUNT_CHARGE_PRESETS.filter((preset) => !usedLabels.value.has(preset)),
+);
+
+const types = computed(() => [
+  { type: 'percent' as const, label: '%', description: 'Процент' },
+  { type: 'amount' as const, label: getCurrencyLabel(props.currency), description: 'Сумма' },
+]);
+
+const isPercent = computed(() => type.value === 'percent');
+const isValid = computed(() => label.value.trim().length > 0 && value.value > 0);
+
+const newCharge = computed<NewChargeInput>(() => {
+  const name = label.value.trim();
+  return isPercent.value
+    ? { label: name, type: 'percent', percent: value.value }
+    : { label: name, type: 'amount', amount: value.value };
+});
+
+const addLabel = computed(() => {
+  const amount = calcChargeAmount(props.subtotal, { ...newCharge.value, id: '', enabled: true });
+  return amount > 0 ? `Добавить, +${plainAmount(amount, props.currency)}` : 'Добавить';
+});
 
 watch(
   () => props.open,
   (open) => {
-    if (open) {
-      label.value = '';
-      mode.value = 'percent';
-      value.value = null;
-    }
+    if (!open) return;
+    label.value = '';
+    type.value = 'percent';
+    value.value = 0;
   },
 );
 
-function addPercentPreset(preset: (typeof CHARGE_PRESETS)[number]) {
-  trigger('selection');
-  emit('add', { label: preset.label, type: 'percent', percent: preset.defaultPercent });
+function add(charge: NewChargeInput) {
+  emit('add', charge);
   emit('update:open', false);
 }
 
-// Пресеты «Чаевые»/«Доставка» — суммы: подставляем имя и переводим форму в режим суммы
-function pickAmountPreset(presetLabel: string) {
+/** У чаевых и доставки нет обычного размера: подставляем имя, сумму вводит пользователь. */
+async function pickAmountPreset(preset: string) {
   trigger('selection');
-  label.value = presetLabel;
-  mode.value = 'amount';
-  valueInputRef.value?.focus();
+  label.value = preset;
+  type.value = 'amount';
+  value.value = 0;
+  await nextTick();
+  valueField.value?.focus();
 }
 
-function setMode(newMode: 'percent' | 'amount') {
-  if (mode.value === newMode) return;
-  mode.value = newMode;
+function setType(next: ChargeType) {
+  if (type.value === next) return;
   trigger('selection');
+  type.value = next;
+  if (isPercent.value) value.value = Math.min(value.value, MAX_CHARGE_PERCENT);
 }
 
 function handleAdd() {
-  if (!isValid.value) return;
-  trigger('selection');
-  const name = label.value.trim();
-  emit(
-    'add',
-    mode.value === 'percent'
-      ? { label: name, type: 'percent', percent: value.value! }
-      : { label: name, type: 'amount', amount: value.value! },
-  );
-  emit('update:open', false);
+  if (isValid.value) add(newCharge.value);
 }
 </script>
 
 <template>
-  <UModal
+  <UOverlay
     :model-value="open"
     title="Добавить сбор"
+    desktop="dialog"
     @update:model-value="emit('update:open', $event)"
   >
-    <div class="space-y-4">
-      <!-- Пресеты -->
-      <div v-if="percentPresets.length > 0 || amountPresets.length > 0">
-        <p
-          class="text-xs font-semibold text-text-tertiary-light dark:text-text-tertiary-dark uppercase tracking-wide mb-2"
+    <div class="space-y-3">
+      <div v-if="percentPresets.length + amountPresets.length > 0" class="flex flex-wrap gap-2">
+        <button
+          v-for="preset in percentPresets"
+          :key="preset.label"
+          type="button"
+          :class="cn(CHIP, CHIP_OFF)"
+          @click="add({ label: preset.label, type: 'percent', percent: preset.defaultPercent })"
         >
-          Частые
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="preset in percentPresets"
-            :key="preset.label"
-            type="button"
-            class="px-3 py-2 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-body-sm font-medium text-text-primary-light dark:text-text-primary-dark active:scale-95 transition-all"
-            @click="addPercentPreset(preset)"
-          >
-            {{ preset.label }}
-            <span class="text-primary tabular-nums">{{ preset.defaultPercent }}%</span>
-          </button>
-          <button
-            v-for="presetLabel in amountPresets"
-            :key="presetLabel"
-            type="button"
-            class="px-3 py-2 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-body-sm font-medium text-text-primary-light dark:text-text-primary-dark active:scale-95 transition-all"
-            @click="pickAmountPreset(presetLabel)"
-          >
-            {{ presetLabel }}
-            <span class="text-text-tertiary-light dark:text-text-tertiary-dark">…</span>
-          </button>
-        </div>
+          {{ preset.label }}
+          <b :class="cn('font-semibold tabular-nums', ACCENT)">{{ preset.defaultPercent }}%</b>
+        </button>
+        <button
+          v-for="preset in amountPresets"
+          :key="preset"
+          type="button"
+          :class="cn(CHIP, CHIP_OFF)"
+          @click="pickAmountPreset(preset)"
+        >
+          {{ preset }}
+        </button>
       </div>
-
-      <!-- Свой сбор -->
-      <div class="space-y-3">
-        <p
-          class="text-xs font-semibold text-text-tertiary-light dark:text-text-tertiary-dark uppercase tracking-wide"
-        >
-          Свой сбор
-        </p>
-
+      <FormField label="Свой сбор">
         <input
           v-model="label"
           type="text"
-          placeholder="Название — например, Обслуживание"
-          aria-label="Название сбора"
-          class="w-full px-3 py-2.5 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark placeholder:text-text-tertiary-light dark:placeholder:text-text-tertiary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
+          placeholder="Название, например «Музыка»"
+          autocomplete="off"
+          enterkeyhint="next"
+          :class="FIELD"
+          @keydown.enter.prevent="valueField?.focus()"
         />
-
-        <div class="flex items-center gap-2">
-          <!-- Сегмент-контрол: % | сумма -->
-          <div
-            class="flex p-0.5 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark shrink-0"
-            role="group"
-            aria-label="Тип сбора"
+      </FormField>
+      <div class="flex gap-2.5">
+        <div
+          role="group"
+          aria-label="Тип сбора"
+          :class="cn('flex shrink-0 rounded-xl p-0.5', SURFACE)"
+        >
+          <button
+            v-for="option in types"
+            :key="option.type"
+            type="button"
+            :aria-pressed="type === option.type"
+            :aria-label="option.description"
+            :class="
+              cn(
+                'min-h-11 min-w-13 rounded-lg px-2 text-sm font-semibold transition-colors duration-150',
+                FOCUS_RING,
+                type === option.type ? 'bg-primary text-white' : MUTED,
+              )
+            "
+            @click="setType(option.type)"
           >
-            <button
-              type="button"
-              :aria-pressed="mode === 'percent'"
-              :class="
-                cn(
-                  'px-3 py-2 rounded-[10px] font-semibold transition-all',
-                  mode === 'percent'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-text-secondary-light dark:text-text-secondary-dark',
-                )
-              "
-              @click="setMode('percent')"
-            >
-              %
-            </button>
-            <button
-              type="button"
-              :aria-pressed="mode === 'amount'"
-              :class="
-                cn(
-                  'px-3 py-2 rounded-[10px] font-semibold transition-all',
-                  mode === 'amount'
-                    ? 'bg-primary text-white shadow-sm'
-                    : 'text-text-secondary-light dark:text-text-secondary-dark',
-                )
-              "
-              @click="setMode('amount')"
-            >
-              {{ currencySymbol }}
-            </button>
-          </div>
-
-          <input
-            ref="valueInput"
-            v-model.number="value"
-            type="number"
-            inputmode="decimal"
-            min="0"
-            :step="mode === 'percent' ? 0.1 : 1"
-            :placeholder="mode === 'percent' ? '10' : '5 000'"
-            :aria-label="mode === 'percent' ? 'Процент сбора' : 'Сумма сбора'"
-            class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 tabular-nums"
-            @keydown.enter.prevent="handleAdd"
-          />
+            {{ option.label }}
+          </button>
         </div>
+        <NumberField
+          ref="valueField"
+          v-model="value"
+          :max="isPercent ? MAX_CHARGE_PERCENT : undefined"
+          :placeholder="isPercent ? '10' : '5 000'"
+          :aria-label="isPercent ? 'Процент сбора' : 'Сумма сбора'"
+          enterkeyhint="done"
+          :class="FIELD"
+          @keydown.enter.prevent="handleAdd"
+        />
       </div>
     </div>
 
-    <template #actions>
-      <UButton variant="primary" size="lg" full-width :disabled="!isValid" @click="handleAdd">
-        Добавить сбор
-      </UButton>
+    <template #footer>
+      <UButton size="xl" full-width :disabled="!isValid" @click="handleAdd">{{ addLabel }}</UButton>
     </template>
-  </UModal>
+  </UOverlay>
 </template>

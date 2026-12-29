@@ -6,5 +6,5 @@ export {
   type PaymentParts,
   type ResolvePartsInput,
 } from './model/paymentParts';
-export { secondPartCandidates, startSecondPart } from './model/secondPartAccounts';
+export { balanceIn, secondPartCandidates, startSecondPart } from './model/secondPartAccounts';
 export { default as PaymentPartsEditor } from './ui/PaymentPartsEditor.vue';

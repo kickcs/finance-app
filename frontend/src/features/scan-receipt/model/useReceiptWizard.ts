@@ -2,10 +2,11 @@ import { computed, ref, watch } from 'vue';
 import { usePreferredReducedMotion, watchDebounced } from '@vueuse/core';
 import { useHaptics } from '@/shared/lib/haptics';
 import { DEVELOP_MS, usePhotoStep, type OcrResult } from './usePhotoStep';
-import { useItemsStep, type ExpectedOperation } from './useItemsStep';
+import { isBlankItem, useItemsStep, type ExpectedOperation } from './useItemsStep';
 import { useRemovedItems } from './useRemovedItems';
 import { uid } from './uid';
 import { useParticipantsStep } from './useParticipantsStep';
+import { itemProblem } from './receiptText';
 import { useLastParty } from './useLastParty';
 import { useReceiptDraft } from './useReceiptDraft';
 import { useSubmitStep } from './useSubmitStep';
@@ -46,7 +47,7 @@ export function useReceiptWizard(
 
   /** Первая позиция без названия или без цены — с ней дальше нельзя. */
   const firstInvalidItem = computed(
-    () => items.value.find((item) => !item.name.trim() || item.unitPrice <= 0) ?? null,
+    () => items.value.find((item) => itemProblem(item) !== null) ?? null,
   );
 
   // Step 3: Participants (delegated to useParticipantsStep)
@@ -245,6 +246,13 @@ export function useReceiptWizard(
     goNext();
   }
 
+  /** Пустую строку возвращать незачем: она уходит без полосы «Вернуть». */
+  function deleteItem(id: string) {
+    const item = items.value.find((i) => i.id === id);
+    if (item && isBlankItem(item)) items.value = items.value.filter((i) => i.id !== id);
+    else removedItems.remove(id);
+  }
+
   // Удаление участника сбрасывает его и как выбранного плательщика чека
   function removeParticipantAndSyncPayer(id: string) {
     participantsStep.removeParticipant(id);
@@ -281,7 +289,7 @@ export function useReceiptWizard(
     discardDraft,
     // Строки листа вместе с полосами «удалено — Вернуть»
     sheetRows: removedItems.rows,
-    deleteItem: removedItems.remove,
+    deleteItem,
     restoreItem: removedItems.restore,
     splitItem: (id: string, firstQty: number) =>
       removedItems.replaceRow(id, () => itemsStep.splitItem(id, firstQty)),

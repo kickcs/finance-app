@@ -1603,7 +1603,7 @@ describe('useReceiptWizard — свободный переход между ре
     expect(wizard.currentStep.value).toBe(2);
   });
 
-  it('в «Оплату» без участников приводит к выбору людей', () => {
+  it('в «Итог» без участников приводит к выбору людей', () => {
     const wizard = onItems();
     expect(wizard.goToStep(4)).toBe('no-participants');
     expect(wizard.currentStep.value).toBe(3);

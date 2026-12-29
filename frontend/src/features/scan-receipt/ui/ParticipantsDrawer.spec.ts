@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
+import LastPartyCard from './LastPartyCard.vue';
 import ParticipantsDrawer from './ParticipantsDrawer.vue';
 import type { Participant } from '../model/types';
 
@@ -32,7 +33,7 @@ function contact(name: string) {
 
 function mountDrawer(props: Record<string, unknown> = {}) {
   return mount(ParticipantsDrawer, {
-    props: { open: true, participants: [], assignedCounts: {}, ...props },
+    props: { open: true, participants: [], assignedCounts: {}, lastParty: null, ...props },
     global: {
       provide: { user: ref({ id: 'u1' }) },
       stubs: { UOverlay: OverlayStub, UIcon: true, InitialAvatar: true },
@@ -40,8 +41,25 @@ function mountDrawer(props: Record<string, unknown> = {}) {
   });
 }
 
-const rowTexts = (wrapper: ReturnType<typeof mountDrawer>) =>
-  wrapper.findAll('[data-testid="participant-row"]').map((r) => r.text());
+type Drawer = ReturnType<typeof mountDrawer>;
+
+const rows = (wrapper: Drawer) => wrapper.findAll('[data-testid="participant-row"]');
+/** Подпись строки говорит и имя, и что сделает нажатие. */
+const rowLabels = (wrapper: Drawer) => rows(wrapper).map((row) => row.attributes('aria-label'));
+const press = (wrapper: Drawer, label: string) =>
+  wrapper.get(`[aria-label="${label}"]`).trigger('click');
+/** Имена по разделам: «В чеке» и «Контакты». */
+const sections = (wrapper: Drawer) =>
+  Object.fromEntries(
+    wrapper
+      .findAll('section')
+      .map((section) => [
+        section.get('h3').text(),
+        section
+          .findAll('[data-testid="participant-row"]')
+          .map((row) => row.attributes('aria-label')!.replace(/^.*: /, '')),
+      ]),
+  );
 
 beforeEach(() => {
   peopleRef.value = [];
@@ -55,37 +73,37 @@ describe('ParticipantsDrawer', () => {
   it('показывает всех контактов, а не первые восемь', () => {
     peopleRef.value = Array.from({ length: 14 }, (_, i) => contact(`Человек ${i}`));
     const wrapper = mountDrawer();
-    // 14 контактов + строка «Я»
-    expect(wrapper.findAll('[data-testid="participant-row"]')).toHaveLength(15);
+    // 14 контактов + строка «Вы»
+    expect(rows(wrapper)).toHaveLength(15);
   });
 
   it('фильтрует список по поиску', async () => {
     peopleRef.value = [contact('Азиз'), contact('Марина'), contact('Тимур')];
     const wrapper = mountDrawer();
     await wrapper.find('input').setValue('мар');
-    expect(rowTexts(wrapper)).toHaveLength(1);
-    expect(rowTexts(wrapper)[0]).toContain('Марина');
+    expect(rowLabels(wrapper)).toEqual(['Добавить: Марина']);
   });
 
   it('тап по контакту добавляет его в участники', async () => {
     peopleRef.value = [contact('Азиз')];
     const wrapper = mountDrawer();
-    await wrapper.findAll('[data-testid="participant-row"]')[1].trigger('click');
+    await press(wrapper, 'Добавить: Азиз');
     expect(wrapper.emitted('add')?.[0]).toEqual(['Азиз', false]);
   });
 
-  it('первая строка добавляет «Я»', async () => {
+  it('в контактах первой стоит строка «Вы», она добавляет «Я»', async () => {
+    peopleRef.value = [contact('Азиз')];
     const wrapper = mountDrawer();
-    await wrapper.find('[data-testid="participant-row"]').trigger('click');
+    expect(sections(wrapper)).toEqual({ Контакты: ['Вы', 'Азиз'] });
+    await press(wrapper, 'Добавить: Вы');
     expect(wrapper.emitted('add')?.[0]).toEqual(['Я', true]);
   });
 
   it('повторный тап убирает участника без назначенных позиций', async () => {
     peopleRef.value = [contact('Азиз')];
     const wrapper = mountDrawer({ participants: [participant('Азиз')] });
-    const rows = wrapper.findAll('[data-testid="participant-row"]');
-    expect(rows[1].attributes('aria-pressed')).toBe('true');
-    await rows[1].trigger('click');
+    expect(wrapper.get('[aria-label="Убрать: Азиз"]').attributes('aria-pressed')).toBe('true');
+    await press(wrapper, 'Убрать: Азиз');
     expect(wrapper.emitted('remove')?.[0]).toEqual(['p-Азиз']);
   });
 
@@ -95,11 +113,10 @@ describe('ParticipantsDrawer', () => {
       participants: [participant('Азиз')],
       assignedCounts: { 'p-Азиз': 3 },
     });
-    const row = () => wrapper.findAll('[data-testid="participant-row"]')[1];
-    await row().trigger('click');
+    await press(wrapper, 'Убрать: Азиз');
     expect(wrapper.emitted('remove')).toBeUndefined();
-    expect(row().text()).toContain('Убрать?');
-    await row().trigger('click');
+    expect(wrapper.text()).toContain('Убрать?');
+    await press(wrapper, 'Точно убрать: Азиз');
     expect(wrapper.emitted('remove')?.[0]).toEqual(['p-Азиз']);
   });
 
@@ -108,7 +125,7 @@ describe('ParticipantsDrawer', () => {
     const wrapper = mountDrawer();
     await wrapper.find('input').setValue('Новенький');
     const create = wrapper.find('[data-testid="participant-create"]');
-    expect(create.text()).toContain('Новенький');
+    expect(create.attributes('aria-label')).toBe('Добавить: Новенький');
     await create.trigger('click');
     expect(wrapper.emitted('add')?.[0]).toEqual(['Новенький', false]);
   });
@@ -122,7 +139,7 @@ describe('ParticipantsDrawer', () => {
 
   it('участник не из контактов остаётся в списке и сохраняется в контакты', async () => {
     const wrapper = mountDrawer({ participants: [participant('Гость')] });
-    expect(rowTexts(wrapper).join(' ')).toContain('Гость');
+    expect(sections(wrapper)['В чеке']).toEqual(['Гость']);
     await wrapper.find('[data-testid="save-to-contacts"]').trigger('click');
     expect(createPerson).toHaveBeenCalledWith({ name: 'Гость', color: '#4F46E5' });
   });
@@ -160,10 +177,34 @@ describe('ParticipantsDrawer', () => {
     const wrapper = mountDrawer({
       participants: [participant('Иван', { id: 'p-1' }), participant('Иван', { id: 'p-2' })],
     });
-    // «Я» + строка контакта (первый Иван) + отдельная строка для второго
-    const rows = wrapper.findAll('[data-testid="participant-row"]');
-    expect(rows).toHaveLength(3);
-    expect(rows.filter((r) => r.attributes('aria-pressed') === 'true')).toHaveLength(2);
+    expect(sections(wrapper)).toEqual({ 'В чеке': ['Иван', 'Иван'], Контакты: ['Вы'] });
+  });
+
+  it('пока шторка открыта, добавленный и убранный остаются на своих местах', async () => {
+    peopleRef.value = [contact('Азиз'), contact('Марина')];
+    const wrapper = mountDrawer({ participants: [participant('Марина')] });
+    const before = sections(wrapper);
+    expect(before).toEqual({ 'В чеке': ['Марина'], Контакты: ['Вы', 'Азиз'] });
+
+    await wrapper.setProps({ participants: [participant('Азиз')] });
+    expect(sections(wrapper)).toEqual(before);
+
+    await wrapper.setProps({ open: false });
+    await wrapper.setProps({ open: true });
+    expect(sections(wrapper)).toEqual({ 'В чеке': ['Азиз'], Контакты: ['Вы', 'Марина'] });
+  });
+
+  it('пустому чеку предлагает прошлую компанию', async () => {
+    const lastParty = {
+      members: [{ name: 'Аня', isMe: false, paidByName: null }],
+      savedAt: Date.now(),
+    };
+    const wrapper = mountDrawer({ lastParty });
+    await wrapper.getComponent(LastPartyCard).vm.$emit('restore');
+    expect(wrapper.emitted('restoreLastParty')).toHaveLength(1);
+
+    await wrapper.setProps({ participants: [participant('Аня')] });
+    expect(wrapper.findComponent(LastPartyCard).exists()).toBe(false);
   });
 
   it('кнопка «Готово» закрывает шторку', async () => {

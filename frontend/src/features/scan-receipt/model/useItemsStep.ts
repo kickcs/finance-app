@@ -38,7 +38,7 @@ const MAX_EXPLODE_LINES = 10;
 /**
  * Можно ли разложить позицию по 1 шт на строку: целое qty в диапазоне
  * [2, MAX_EXPLODE_LINES]. Единый источник правды — используется и моделью
- * (explodeItem), и UI (кнопка в SplitItemModal), чтобы правило не разъезжалось.
+ * (explodeItem), и UI (кнопка в SplitItemSheet), чтобы правило не разъезжалось.
  */
 export function canExplodeItem(item: Pick<ReceiptItem, 'qty'>): boolean {
   return Number.isInteger(item.qty) && item.qty >= 2 && item.qty <= MAX_EXPLODE_LINES;
@@ -47,6 +47,11 @@ export function canExplodeItem(item: Pick<ReceiptItem, 'qty'>): boolean {
 /** Можно ли разделить на две строки: в каждой должно остаться хотя бы 0.01. */
 export function canSplitItem(item: Pick<ReceiptItem, 'qty'>): boolean {
   return item.qty >= 0.02;
+}
+
+/** Строка, в которую ещё ничего не вписали. */
+export function isBlankItem(item: ReceiptItem): boolean {
+  return !item.name.trim() && item.unitPrice === 0 && !item.ocrTotalPrice;
 }
 
 export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => null) {

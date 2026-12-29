@@ -10,8 +10,8 @@ const SERVICE_KEYWORDS =
 /** Максимум кадров одного чека (длинный чек по частям) */
 export const MAX_RECEIPT_PHOTOS = 3;
 
-/** Столько луч идёт сверху вниз, пока фото сменяется листом. */
-export const DEVELOP_MS = 1500;
+/** Столько съёмка гаснет, открывая чек под ней. */
+export const DEVELOP_MS = 900;
 
 export interface OcrError {
   message: string;

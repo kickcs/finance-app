@@ -1,34 +1,28 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
-import { UButton, UIcon, UInput, InitialAvatar, useToast } from '@/shared/ui';
+import { InitialAvatar, UButton, UIcon, UInput, useToast } from '@/shared/ui';
 import { UOverlay } from '@/shared/ui/overlay';
-import { cn } from '@/shared/lib/utils';
-import { pluralize } from '@/shared/lib/format/pluralize';
-import { useHaptics } from '@/shared/lib/haptics';
-import { useIsDesktop } from '@/shared/lib/platform';
 import { usePeople, personKey } from '@/entities/person';
+import { useHaptics } from '@/shared/lib/haptics';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
+import { useIsDesktop } from '@/shared/lib/platform';
+import { cn } from '@/shared/lib/utils';
+import { ME_NAME, paidByCaption, personName } from '../model/personName';
+import { countItems } from '../model/receiptText';
 import type { Participant } from '../model/types';
+import type { LastParty } from '../model/useLastParty';
+import LastPartyCard from './LastPartyCard.vue';
+import TickMark from './TickMark.vue';
+import { ACCENT, CHIP, CHIP_OFF, CHIP_ON, FOCUS_RING, INK, LINK, MUTED, ROW_COVER } from './styles';
 
-/**
- * Выбор участников чека: шторка на телефоне, правая панель на компьютере.
- *
- * Раньше это была центрированная `UModal` с двумя разными списками — чипы
- * контактов (обрезанные `slice(0, 8)`, без поиска: остальных людей просто не
- * существовало) и отдельный список уже добавленных. Человека приходилось
- * искать глазами в одном списке, тапать «добавить» и потом искать его же во
- * втором. Здесь список один: все контакты целиком, с поиском, и тап по строке
- * переключает участие — состояние видно сразу по подсветке и галочке.
- *
- * Ручной ввод имени тоже растворился в поиске: если совпадений нет, первой
- * строкой встаёт «Создать «…»».
- */
+/** Участники чека одним списком: нажатие на строку добавляет человека или убирает. */
 const props = defineProps<{
   open: boolean;
   participants: Participant[];
   /** Сколько позиций назначено участнику — для подтверждения удаления */
   assignedCounts: Record<string, number>;
+  lastParty: LastParty | null;
 }>();
 
 const emit = defineEmits<{
@@ -36,16 +30,16 @@ const emit = defineEmits<{
   add: [name: string, isMe: boolean];
   remove: [id: string];
   setPaidBy: [id: string, paidById: string | null];
+  restoreLastParty: [];
 }>();
 
-/** Ключ строки «Я»: имя может совпасть с контактом, идентичность — нет. */
+/** Ключ строки «Вы»: имя может совпасть с контактом, идентичность — нет. */
 const ME_ROW_KEY = '__me__';
-const ME_NAME = 'Я';
 
 interface PersonRow {
   key: string;
   name: string;
-  color: string | null;
+  color: string;
   /** Участник чека с этим именем, если он уже добавлен. */
   participant: Participant | null;
   isMe: boolean;
@@ -60,12 +54,12 @@ const { userId } = useCurrentUser();
 const { people, isLoading, createPerson } = usePeople(userId);
 
 const searchQuery = ref('');
-const searchInputRef = ref<InstanceType<typeof UInput> | null>(null);
+const searchInput = useTemplateRef('searchInput');
 
-/** Раскрытый селектор «кто платит» (id участника) */
+/** Раскрытый выбор «кто платит» (id участника) */
 const expandedPayerId = ref<string | null>(null);
 
-/** Удаление в два тапа: первый — подтверждение на строке */
+/** Удаление в два нажатия: первое спрашивает на самой строке */
 const confirmingRemoveId = ref<string | null>(null);
 const { start: scheduleConfirmReset, stop: cancelConfirmReset } = useTimeoutFn(
   () => (confirmingRemoveId.value = null),
@@ -76,157 +70,152 @@ const { start: scheduleConfirmReset, stop: cancelConfirmReset } = useTimeoutFn(
 /** Имена, для которых createPerson ещё в полёте */
 const savingKeys = ref<Set<string>>(new Set());
 
-const meParticipant = computed(() => props.participants.find((p) => p.isMe) ?? null);
+/** Кто был в чеке при открытии: пока шторка открыта, строки не прыгают между разделами. */
+const pinnedKeys = ref<string[]>([]);
 
+const contacts = computed(() =>
+  [...people.value]
+    // Контакт с именем «Я» уже покрыт строкой «Вы»
+    .filter((person) => personKey(person.name) !== personKey(ME_NAME))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+);
+const contactKeys = computed(() => new Set(contacts.value.map((c) => personKey(c.name))));
+
+/** Строку контакта занимает первый одноимённый участник, тёзки получают свои строки. */
 const participantByKey = computed(() => {
   const map = new Map<string, Participant>();
-  for (const p of props.participants) {
-    if (p.isMe) continue;
-    // Первый одноимённый занимает строку контакта, тёзки получают свои строки.
-    const key = personKey(p.name);
-    if (!map.has(key)) map.set(key, p);
+  for (const person of props.participants) {
+    const key = personKey(person.name);
+    if (!person.isMe && !map.has(key)) map.set(key, person);
   }
   return map;
 });
 
-/** Контакты по алфавиту: порядок с сервера читался бы как случайный. */
-const contacts = computed(() =>
-  [...people.value]
-    // Контакт с именем «Я» покрывает строка «Я» — иначе в списке было бы два
-    // одинаковых человека, один из которых заводит второго участника-двойника.
-    .filter((p) => personKey(p.name) !== personKey(ME_NAME))
-    .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
-);
+function rowKeyOf(person: Participant): string {
+  if (person.isMe) return ME_ROW_KEY;
+  const key = personKey(person.name);
+  const ownsContactRow = contactKeys.value.has(key) && participantByKey.value.get(key) === person;
+  return ownsContactRow ? key : `participant:${person.id}`;
+}
 
-/**
- * Единый список: «Я», участники, которых нет в контактах (иначе введённое
- * руками имя исчезло бы из списка), затем все контакты целиком.
- */
+function participantRow(participant: Participant): PersonRow {
+  return {
+    key: rowKeyOf(participant),
+    name: personName(participant),
+    color: participant.color,
+    participant,
+    isMe: participant.isMe,
+    inContacts: participant.isMe || contactKeys.value.has(personKey(participant.name)),
+  };
+}
+
 const rows = computed<PersonRow[]>(() => {
-  const list: PersonRow[] = [
-    {
-      key: ME_ROW_KEY,
-      name: meParticipant.value?.name ?? ME_NAME,
-      color: meParticipant.value?.color ?? null,
-      participant: meParticipant.value,
-      isMe: true,
-      inContacts: true,
-    },
-  ];
-
-  const contactKeys = new Set(contacts.value.map((c) => personKey(c.name)));
-  for (const p of props.participants) {
-    if (p.isMe) continue;
-    const key = personKey(p.name);
-    // Строку контакта займёт первый участник с этим именем; его тёзки всё равно
-    // получают собственную строку — иначе второй «Иван» пропал бы из списка
-    // вместе с единственной возможностью его убрать. Ключ строки — id
-    // участника, чтобы у тёзок вне контактов не совпадали `:key`.
-    if (contactKeys.has(key) && participantByKey.value.get(key) === p) continue;
-    list.push({
-      key: `participant:${p.id}`,
-      name: p.name,
-      color: p.color,
-      participant: p,
-      isMe: false,
-      inContacts: contactKeys.has(key),
-    });
-  }
-
-  for (const contact of contacts.value) {
-    const key = personKey(contact.name);
-    const participant = participantByKey.value.get(key) ?? null;
-    list.push({
-      key,
-      name: contact.name,
-      // Цвет добавленного участника важнее цвета контакта: иначе один и тот же
-      // человек светился бы в шторке одним цветом, а в чипах плательщиков и на
-      // панели участников — другим (цвет участнику раздаёт мастер по порядку).
-      color: participant?.color ?? contact.color,
-      participant,
-      isMe: false,
-      inContacts: true,
-    });
-  }
-
-  return list;
+  const inReceipt = props.participants.map(participantRow);
+  const taken = new Set(inReceipt.map((row) => row.key));
+  const free = contacts.value.map((contact) => ({
+    key: personKey(contact.name),
+    name: contact.name,
+    color: contact.color,
+    participant: null,
+    isMe: false,
+    inContacts: true,
+  }));
+  const me = {
+    key: ME_ROW_KEY,
+    name: personName({ name: ME_NAME, isMe: true }),
+    color: 'var(--color-primary)',
+    participant: null,
+    isMe: true,
+    inContacts: true,
+  };
+  return [...inReceipt, ...[me, ...free].filter((row) => !taken.has(row.key))];
 });
 
 const query = computed(() => searchQuery.value.trim());
 
+/** Свою строку находят и «Я», и «Вы». */
+const searchNames = (row: PersonRow) => (row.isMe ? [row.name, ME_NAME] : [row.name]);
+
 const filteredRows = computed(() => {
   const needle = query.value.toLowerCase();
   if (!needle) return rows.value;
-  return rows.value.filter((row) => row.name.toLowerCase().includes(needle));
+  return rows.value.filter((row) =>
+    searchNames(row).some((name) => name.toLowerCase().includes(needle)),
+  );
+});
+
+const sections = computed(() => {
+  const pinned = new Map(pinnedKeys.value.map((key, index) => [key, index]));
+  const order = (row: PersonRow) => pinned.get(row.key) ?? pinned.size;
+  const isPinned = (row: PersonRow) => pinned.has(row.key) || !row.inContacts;
+  const byName = (a: PersonRow, b: PersonRow) =>
+    Number(b.isMe) - Number(a.isMe) || a.name.localeCompare(b.name, 'ru');
+  return [
+    {
+      title: 'В чеке',
+      rows: filteredRows.value.filter(isPinned).sort((a, b) => order(a) - order(b)),
+    },
+    { title: 'Контакты', rows: filteredRows.value.filter((row) => !isPinned(row)).sort(byName) },
+  ].filter((section) => section.rows.length > 0);
 });
 
 /** Имени нет ни среди участников, ни среди контактов — предлагаем завести. */
 const canCreate = computed(() => {
   if (!query.value) return false;
   const key = personKey(query.value);
-  return !rows.value.some((row) => personKey(row.name) === key);
+  return !rows.value.some((row) => searchNames(row).some((name) => personKey(name) === key));
 });
 
-const selectedCount = computed(() => props.participants.length);
-
 const doneLabel = computed(() =>
-  selectedCount.value > 0
-    ? `Готово · ${selectedCount.value} ${pluralize(selectedCount.value, 'участник', 'участника', 'участников')}`
-    : 'Готово',
+  props.participants.length > 0 ? `Готово, ${props.participants.length}` : 'Готово',
 );
 
 watch(
   () => props.open,
   async (isOpen) => {
-    if (!isOpen) {
-      cancelConfirmReset();
-      return;
-    }
+    cancelConfirmReset();
+    if (!isOpen) return;
     searchQuery.value = '';
     expandedPayerId.value = null;
     confirmingRemoveId.value = null;
+    pinnedKeys.value = props.participants.map(rowKeyOf);
     await nextTick();
-    if (!props.open) return;
-    // Автофокус только на компьютере: на телефоне клавиатура сразу съела бы
-    // половину шторки, а список открыт как раз чтобы выбирать пальцем.
-    if (isDesktop.value) searchInputRef.value?.focus();
+    // На телефоне клавиатура сразу закрыла бы половину списка
+    if (props.open && isDesktop.value) searchInput.value?.focus();
   },
+  { immediate: true },
 );
 
-function assignedCount(participant: Participant): number {
-  return props.assignedCounts[participant.id] ?? 0;
+const assignedCount = (participant: Participant) => props.assignedCounts[participant.id] ?? 0;
+
+function rowCaption(participant: Participant): string {
+  const count = assignedCount(participant);
+  return count > 0 ? countItems(count) : 'без позиций';
 }
 
-/**
- * Подпись под именем — только у добавленных: сколько позиций на них назначено.
- * Невыбранная строка всегда приходит из контактов, подписывать её нечем.
- */
-function rowMeta(row: PersonRow): string | null {
-  if (!row.participant) return null;
-  const count = assignedCount(row.participant);
-  if (count > 0) return `${count} ${pluralize(count, 'позиция', 'позиции', 'позиций')}`;
-  return 'Без позиций';
+function rowLabel({ name, participant }: PersonRow): string {
+  if (!participant) return `Добавить: ${name}`;
+  const isConfirming = confirmingRemoveId.value === participant.id;
+  return isConfirming ? `Точно убрать: ${name}` : `Убрать: ${name}`;
 }
 
-function rowAriaLabel(row: PersonRow): string {
-  if (!row.participant) return `Добавить ${row.name} в участники`;
-  if (confirmingRemoveId.value === row.participant.id) {
-    return `Подтвердить: убрать ${row.name} из участников`;
-  }
-  return `Убрать ${row.name} из участников`;
+function payerCaption(participant: Participant): string {
+  const payer = props.participants.find((person) => person.id === participant.paidById);
+  if (payer) return paidByCaption(payer);
+  return participant.isMe ? 'платите сами' : 'платит сам';
 }
 
-function payerName(participant: Participant): string | null {
-  if (!participant.paidById) return null;
-  return props.participants.find((p) => p.id === participant.paidById)?.name ?? null;
+/** Платить за другого может только тот, кто платит сам за себя. */
+function payerOptions(participant: Participant) {
+  return [
+    { id: null, name: participant.isMe ? 'Сами' : 'Сам' },
+    ...props.participants
+      .filter((person) => person.id !== participant.id && !person.paidById)
+      .map((person) => ({ id: person.id, name: personName(person) })),
+  ];
 }
 
-/** Кандидаты в плательщики: все, кроме самого участника и зависимых */
-function payerOptions(participant: Participant): Participant[] {
-  return props.participants.filter((p) => p.id !== participant.id && !p.paidById);
-}
-
-function togglePayerSelector(id: string) {
+function togglePayerOptions(id: string) {
   expandedPayerId.value = expandedPayerId.value === id ? null : id;
   trigger('selection');
 }
@@ -237,15 +226,11 @@ function choosePayer(participantId: string, paidById: string | null) {
 }
 
 function requestRemove(participant: Participant) {
-  if (confirmingRemoveId.value === participant.id) {
+  const isConfirmed = confirmingRemoveId.value === participant.id;
+  // Без позиций терять нечего, подтверждение не нужно
+  if (isConfirmed || assignedCount(participant) === 0) {
     cancelConfirmReset();
     confirmingRemoveId.value = null;
-    emit('remove', participant.id);
-    return;
-  }
-  // Участник без позиций уходит сразу: подтверждать нечего, терять нечего.
-  if (assignedCount(participant) === 0) {
-    trigger('selection');
     emit('remove', participant.id);
     return;
   }
@@ -255,30 +240,21 @@ function requestRemove(participant: Participant) {
 }
 
 function toggleRow(row: PersonRow) {
-  if (row.participant) {
-    requestRemove(row.participant);
-    return;
-  }
-  trigger('selection');
-  emit('add', row.isMe ? ME_NAME : row.name, row.isMe);
+  if (row.participant) requestRemove(row.participant);
+  else emit('add', row.isMe ? ME_NAME : row.name, row.isMe);
 }
 
 function handleCreate() {
-  const name = query.value;
-  if (!name || !canCreate.value) return;
-  emit('add', name, false);
+  emit('add', query.value, false);
   searchQuery.value = '';
-  trigger('selection');
-  // Компанию обычно набирают подряд — оставляем фокус в поиске.
-  nextTick(() => searchInputRef.value?.focus());
+  // Компанию обычно набирают подряд, поэтому фокус остаётся в поиске
+  nextTick(() => searchInput.value?.focus());
 }
 
-/** Enter на клавиатуре: добавляем первое совпадение или заводим новое имя. */
+/** Enter добавляет первое совпадение или заводит новое имя; в пустом поиске он молчит. */
 function handleSearchEnter() {
-  // Без запроса первой строкой стоит «Я» — Enter в пустом поиске молча
-  // записывал бы вас в чек, хотя ничего не искали.
   if (!query.value) return;
-  const first = filteredRows.value[0];
+  const first = sections.value[0]?.rows[0];
   if (first && !first.participant) {
     toggleRow(first);
     searchQuery.value = '';
@@ -289,19 +265,18 @@ function handleSearchEnter() {
 
 async function saveToContacts(row: PersonRow) {
   if (row.inContacts || savingKeys.value.has(row.key)) return;
-  savingKeys.value = new Set(savingKeys.value).add(row.key);
+  // Строка сменит ключ на ключ контакта, но должна остаться в разделе «В чеке»
+  const at = pinnedKeys.value.indexOf(row.key);
+  pinnedKeys.value.splice(at === -1 ? pinnedKeys.value.length : at, 0, personKey(row.name));
+  savingKeys.value.add(row.key);
   try {
-    await createPerson({ name: row.name, color: row.color ?? undefined });
+    await createPerson({ name: row.name, color: row.color });
     trigger('success');
   } catch {
-    // Оптимистичный контакт откатывается сам, но молча: без этого ветка
-    // уходила в необработанный reject, а человек считал, что сохранилось.
     trigger('error');
     toast({ title: 'Не удалось сохранить в контакты', variant: 'error' });
   } finally {
-    const next = new Set(savingKeys.value);
-    next.delete(row.key);
-    savingKeys.value = next;
+    savingKeys.value.delete(row.key);
   }
 }
 </script>
@@ -315,226 +290,192 @@ async function saveToContacts(row: PersonRow) {
     @update:model-value="emit('update:open', $event)"
   >
     <template #action>
-      <UButton
-        variant="primary"
-        size="sm"
-        data-testid="participants-done"
-        @click="emit('update:open', false)"
-      >
+      <UButton size="lg" data-testid="participants-done" @click="emit('update:open', false)">
         {{ doneLabel }}
       </UButton>
     </template>
 
     <!-- Поиск липнет к верху: список длинный, а искать приходится в нём же -->
-    <div
-      class="sticky -top-4 -mx-5 -mt-4 z-10 bg-card-light dark:bg-card-dark px-5 pt-4 pb-3 space-y-2"
-    >
+    <div class="sticky -top-4 z-10 -mx-5 -mt-4 bg-card-light px-5 pb-2 pt-4 dark:bg-card-dark">
       <UInput
-        ref="searchInputRef"
+        ref="searchInput"
         v-model="searchQuery"
         variant="search"
-        placeholder="Поиск или новое имя..."
-        aria-label="Поиск человека по имени"
+        placeholder="Поиск или новое имя"
+        aria-label="Поиск или новое имя"
         data-testid="participants-search"
         @keydown.enter.prevent="handleSearchEnter"
       />
-      <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
-        <template v-if="selectedCount > 0">
-          Выбрано {{ selectedCount }} — тапните по человеку, чтобы добавить или убрать
-        </template>
-        <template v-else>Тапните по человеку, чтобы добавить его в чек</template>
-      </p>
     </div>
 
-    <div class="space-y-1 pb-1">
-      <!-- Новое имя прямо из поиска — вместо отдельного поля ручного ввода -->
+    <div v-if="canCreate" class="relative flex min-h-13 items-center gap-2.5">
       <button
-        v-if="canCreate"
         type="button"
         data-testid="participant-create"
-        :aria-label="`Создать участника ${query}`"
-        class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors hover:bg-surface-light dark:hover:bg-surface-dark"
+        :aria-label="`Добавить: ${query}`"
+        :class="ROW_COVER"
         @click="handleCreate"
-      >
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
-          <UIcon name="person_add" size="sm" class="text-primary" />
-        </span>
-        <span class="min-w-0 flex-1 truncate text-sm font-medium text-primary">
-          Создать «{{ query }}»
-        </span>
-      </button>
-
-      <div
-        v-for="row in filteredRows"
-        :key="row.key"
+      />
+      <span
         :class="
           cn(
-            'rounded-xl border transition-colors',
-            row.participant
-              ? 'border-primary/25 bg-primary/[0.05]'
-              : 'border-transparent hover:bg-surface-light dark:hover:bg-surface-dark',
-            row.participant && confirmingRemoveId === row.participant.id
-              ? 'border-danger/40 bg-danger/[0.06]'
-              : '',
+            'pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15',
+            ACCENT,
           )
         "
       >
-        <button
-          type="button"
-          data-testid="participant-row"
-          :aria-pressed="!!row.participant"
-          :aria-label="rowAriaLabel(row)"
-          class="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-transform active:scale-[0.99]"
-          @click="toggleRow(row)"
-        >
-          <!-- «Я» до добавления цвета ещё не имеет — рисуем иконкой -->
-          <span
-            v-if="row.isMe && !row.color"
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10"
-            aria-hidden="true"
-          >
-            <UIcon name="person" size="sm" class="text-primary" />
-          </span>
-          <InitialAvatar v-else :name="row.name" :color="row.color ?? ''" size="md" translucent />
+        <UIcon name="add" size="sm" />
+      </span>
+      <span :class="cn('pointer-events-none min-w-0 flex-1 break-words font-medium', INK)">
+        Добавить «{{ query }}»
+      </span>
+    </div>
 
-          <span class="min-w-0 flex-1">
+    <div v-if="participants.length === 0 && !query" class="pt-1">
+      <p :class="cn('mb-3', MUTED)">Нажмите на имя, чтобы добавить человека в чек.</p>
+      <LastPartyCard
+        v-if="lastParty?.members?.length"
+        :party="lastParty"
+        @restore="emit('restoreLastParty')"
+      />
+    </div>
+
+    <section v-for="section in sections" :key="section.title">
+      <h3 :class="cn('pb-0.5 pt-2.5 text-body-sm font-medium', MUTED)">{{ section.title }}</h3>
+      <ul>
+        <li v-for="row in section.rows" :key="row.key">
+          <div class="relative flex min-h-13 items-center gap-2.5">
+            <button
+              type="button"
+              data-testid="participant-row"
+              :aria-pressed="!!row.participant"
+              :aria-label="rowLabel(row)"
+              :class="ROW_COVER"
+              @click="toggleRow(row)"
+            />
+            <InitialAvatar
+              class="pointer-events-none relative"
+              :name="row.name"
+              :color="row.color"
+              :translucent="!row.participant"
+            />
             <span
-              class="block truncate text-sm font-semibold text-text-primary-light dark:text-text-primary-dark"
+              :class="
+                cn(
+                  'pointer-events-none relative min-w-0 flex-1 break-words font-medium leading-tight',
+                  INK,
+                )
+              "
             >
               {{ row.name }}
-              <span
-                v-if="row.isMe"
-                class="text-xs font-normal text-text-tertiary-light dark:text-text-tertiary-dark"
+              <small
+                v-if="row.participant"
+                :class="cn('block truncate text-body-sm font-normal', MUTED)"
               >
-                (вы)
-              </span>
+                {{ rowCaption(row.participant) }}
+              </small>
             </span>
             <span
-              v-if="rowMeta(row)"
-              class="block truncate text-caption text-text-tertiary-light dark:text-text-tertiary-dark"
+              v-if="row.participant && confirmingRemoveId === row.participant.id"
+              class="pointer-events-none relative rounded-lg bg-danger px-2.5 py-1 text-body-sm font-semibold text-white"
             >
-              {{ rowMeta(row) }}
+              Убрать?
             </span>
-          </span>
-
-          <!-- Состояние справа: подтверждение → галочка → приглашение добавить -->
-          <span
-            v-if="row.participant && confirmingRemoveId === row.participant.id"
-            class="shrink-0 rounded-lg bg-danger px-2.5 py-1 text-xs font-semibold text-white"
-          >
-            Убрать?
-          </span>
-          <span
-            v-else-if="row.participant"
-            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary"
-            aria-hidden="true"
-          >
-            <UIcon name="check" size="xs" class="text-white" />
-          </span>
-          <span
-            v-else
-            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border-light dark:border-border-dark text-text-tertiary-light dark:text-text-tertiary-dark"
-            aria-hidden="true"
-          >
-            <UIcon name="add" size="xs" />
-          </span>
-        </button>
-
-        <!-- Настройки выбранного: кто за него платит и сохранение в контакты -->
-        <div
-          v-if="row.participant && (participants.length > 1 || !row.inContacts)"
-          class="flex flex-wrap items-center gap-1.5 px-3 pb-2.5"
-        >
-          <button
-            v-if="participants.length > 1"
-            type="button"
-            data-testid="payer-toggle"
-            :aria-expanded="expandedPayerId === row.participant.id"
-            :aria-label="`Кто платит за ${row.name}`"
-            :class="
-              cn(
-                'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
-                row.participant.paidById
-                  ? 'border-primary/30 bg-primary/10 font-medium text-primary'
-                  : 'border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark',
-              )
-            "
-            @click="togglePayerSelector(row.participant.id)"
-          >
-            <UIcon name="payments" size="xs" />
-            {{ row.participant.paidById ? `Платит ${payerName(row.participant)}` : 'Платит сам' }}
-            <UIcon
-              :name="expandedPayerId === row.participant.id ? 'expand_less' : 'expand_more'"
-              size="xs"
+            <button
+              v-else-if="row.participant && participants.length > 1"
+              type="button"
+              data-testid="payer-toggle"
+              :aria-expanded="expandedPayerId === row.participant.id"
+              :aria-label="`Кто платит за: ${row.name}`"
+              :class="
+                cn(
+                  'relative flex min-h-11 max-w-32 items-center gap-0.5 rounded-md text-body-sm',
+                  FOCUS_RING,
+                  row.participant.paidById ? ['font-medium', ACCENT] : MUTED,
+                )
+              "
+              @click="togglePayerOptions(row.participant.id)"
+            >
+              <span class="truncate">{{ payerCaption(row.participant) }}</span>
+              <UIcon
+                name="expand_more"
+                size="xs"
+                :class="
+                  cn(
+                    'shrink-0 transition-transform',
+                    expandedPayerId === row.participant.id && 'rotate-180',
+                  )
+                "
+              />
+            </button>
+            <TickMark
+              v-if="row.participant"
+              class="pointer-events-none relative"
+              on
+              :color="row.color"
             />
-          </button>
+            <UIcon
+              v-else
+              name="add"
+              size="sm"
+              :class="cn('pointer-events-none relative shrink-0', MUTED)"
+            />
+          </div>
 
           <button
             v-if="!row.inContacts"
             type="button"
             data-testid="save-to-contacts"
-            :aria-label="`Сохранить ${row.name} в контакты`"
+            :aria-label="`Сохранить в контакты: ${row.name}`"
             :disabled="savingKeys.has(row.key)"
-            class="inline-flex items-center gap-1 rounded-full border border-border-light dark:border-border-dark px-2.5 py-1 text-xs text-text-secondary-light dark:text-text-secondary-dark transition-colors disabled:opacity-50"
+            :class="cn(LINK, '-mt-1.5 ml-10.5 flex items-center gap-1 text-sm disabled:opacity-50')"
             @click="saveToContacts(row)"
           >
-            <UIcon name="person_add" size="xs" />
-            В контакты
+            <UIcon name="add" size="xs" />
+            Сохранить в контакты
           </button>
-        </div>
 
-        <!-- Раскрывающийся выбор плательщика -->
-        <Transition name="section-slide">
           <div
             v-if="row.participant && expandedPayerId === row.participant.id"
-            class="flex flex-wrap gap-1.5 border-t border-border-light/50 dark:border-border-dark/50 px-3 pt-2 pb-2.5"
+            role="group"
+            :aria-label="`Кто платит за: ${row.name}`"
+            class="payer-options no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto pb-2 pl-15.5 pr-5"
           >
             <button
+              v-for="option in payerOptions(row.participant)"
+              :key="option.id ?? 'self'"
               type="button"
               data-testid="payer-option"
-              :aria-pressed="row.participant.paidById === null"
-              class="rounded-full px-3 py-1.5 text-xs font-medium transition-all active:scale-95"
-              :class="
-                row.participant.paidById === null
-                  ? 'bg-primary text-white'
-                  : 'bg-surface-light dark:bg-surface-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark'
-              "
-              @click="choosePayer(row.participant.id, null)"
+              :aria-pressed="row.participant.paidById === option.id"
+              :class="cn(CHIP, row.participant.paidById === option.id ? CHIP_ON : CHIP_OFF)"
+              @click="choosePayer(row.participant.id, option.id)"
             >
-              Сам
-            </button>
-            <button
-              v-for="payer in payerOptions(row.participant)"
-              :key="payer.id"
-              type="button"
-              data-testid="payer-option"
-              :aria-pressed="row.participant.paidById === payer.id"
-              :aria-label="`За ${row.name} платит ${payer.name}`"
-              class="rounded-full px-3 py-1.5 text-xs font-medium transition-all active:scale-95"
-              :class="
-                row.participant.paidById === payer.id
-                  ? 'text-white'
-                  : 'bg-surface-light dark:bg-surface-dark text-text-secondary-light dark:text-text-secondary-dark border border-border-light dark:border-border-dark'
-              "
-              :style="row.participant.paidById === payer.id ? { backgroundColor: payer.color } : {}"
-              @click="choosePayer(row.participant.id, payer.id)"
-            >
-              {{ payer.name }}
+              {{ option.name }}
             </button>
           </div>
-        </Transition>
-      </div>
+        </li>
+      </ul>
+    </section>
 
-      <p
-        v-if="filteredRows.length === 0 && !canCreate"
-        class="py-8 text-center text-sm text-text-tertiary-light dark:text-text-tertiary-dark"
-      >
-        {{ isLoading ? 'Загружаем контакты…' : 'Никого не нашлось' }}
-      </p>
-    </div>
+    <p v-if="sections.length === 0 && !canCreate" :class="cn('py-8 text-center text-sm', MUTED)">
+      {{ isLoading ? 'Загружаем контакты…' : 'Никого не нашлось' }}
+    </p>
   </UOverlay>
 </template>
 
-<style>
-@import './transitions.css';
+<style scoped>
+.payer-options {
+  animation: payer-options-in 200ms var(--ease-out-quint, ease-out);
+}
+@keyframes payer-options-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payer-options {
+    animation: none;
+  }
+}
 </style>

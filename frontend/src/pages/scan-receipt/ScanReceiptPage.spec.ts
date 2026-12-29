@@ -85,7 +85,7 @@ async function press(label: string) {
   await flushPromises();
 }
 
-async function openDraft(tab?: 'Позиции' | 'Кто' | 'Оплата', query = '') {
+async function openDraft(tab?: 'Позиции' | 'Кто' | 'Итог', query = '') {
   const page = await renderPage(query);
   await press('Продолжить');
   if (tab) await press(tab);
@@ -113,12 +113,19 @@ async function scanPhoto() {
   wrapper!.findComponent(CaptureStage).vm.$emit('addFile', photo);
   await flushPromises();
   await press('Распознать');
-  await vi.waitFor(() => expect(testId('beam-developing')).not.toBeNull());
+  await vi.waitFor(() => expect(testId('develop-skip')).not.toBeNull());
 }
 
 const openDialog = () => document.body.querySelector('[role="dialog"], [data-drawer-root]');
 const activeTab = () => document.body.querySelector('[aria-current="step"]')?.textContent?.trim();
 const rows = () => [...document.body.querySelectorAll<HTMLElement>('[data-row-id]')];
+const splits = () => [
+  ...document.body.querySelectorAll<HTMLElement>('[data-testid="split-person"]'),
+];
+const plainText = (el: HTMLElement | null) => el?.textContent?.replace(/\s+/g, ' ') ?? '';
+const splitPeople = () => splits().map(plainText);
+const expandedStates = () =>
+  splits().map((el) => el.querySelector('button')!.getAttribute('aria-expanded'));
 const testId = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
 /** Считает запросы на запись и по желанию роняет отдельные из них. */
@@ -162,12 +169,19 @@ describe('ScanReceiptPage — черновик прежней версии', () 
   it.each([
     [2, 'Позиции'],
     [3, 'Кто'],
-    [4, 'Оплата'],
   ])('шаг %i открывается в режиме «%s» с позициями и людьми', async (step, tab) => {
     saveOldDraft({ step });
     await openDraft();
     expect(activeTab()).toBe(tab);
     expect(rows().map((row) => row.dataset.rowId)).toEqual(['plov', 'tea']);
+    expect(testId('dock-total')?.textContent).toMatch(/50\s000/);
+  });
+
+  it('шаг 4 открывается в режиме «Итог» с разбивкой по людям', async () => {
+    saveOldDraft({ step: 4 });
+    await openDraft();
+    expect(activeTab()).toBe('Итог');
+    expect(splitPeople()).toHaveLength(2);
     expect(testId('dock-total')?.textContent).toMatch(/50\s000/);
   });
 
@@ -180,26 +194,37 @@ describe('ScanReceiptPage — черновик прежней версии', () 
   });
 });
 
-describe('ScanReceiptPage — один лист на все режимы', () => {
-  it('строки остаются теми же узлами при смене режима', async () => {
-    saveOldDraft();
-    await openDraft();
-    const before = rows();
-    await press('Кто');
-    await press('Оплата');
-    const after = rows();
-    expect(after).toHaveLength(2);
-    after.forEach((row, index) => expect(row).toBe(before[index]));
-  });
-
+describe('ScanReceiptPage — шаги чека', () => {
   it('позиция без цены не пускает дальше и открывает редактор', async () => {
     saveOldDraft({ items: [item('plov', 'Плов', 40000), item('tea', 'Чай', 0)] });
-    await openDraft('Оплата');
+    await openDraft('Итог');
     expect(activeTab()).toBe('Позиции');
-    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
-      'Цена позиции должна быть больше нуля',
-    );
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain('Укажите цену');
     expect(openDialog()).not.toBeNull();
+  });
+
+  it('добавленная и не заполненная позиция исчезает вместе с окном', async () => {
+    saveOldDraft();
+    await openDraft();
+    await press('Добавить позицию');
+    expect(openDialog()).not.toBeNull();
+    expect(rows()).toHaveLength(3);
+
+    await press('Назад');
+    expect(rows().map((row) => row.dataset.rowId)).toEqual(['plov', 'tea']);
+    expect(testId('removed-row')).toBeNull();
+    expect(testId('board-announcement')?.textContent).toBe('');
+  });
+
+  it('ручной ввод начинается с окна первой позиции', async () => {
+    await renderPage();
+    await press('Вручную');
+    expect(activeTab()).toBe('Позиции');
+    expect(openDialog()).not.toBeNull();
+
+    await press('Назад');
+    expect(rows()).toHaveLength(0);
+    expect(bodyText()).toContain('Позиций пока нет');
   });
 
   it('без участников «Кто» сразу открывает их выбор', async () => {
@@ -211,9 +236,10 @@ describe('ScanReceiptPage — один лист на все режимы', () =>
   it('нажатие на строку отмечает её для выбранного человека, суммы видны сразу', async () => {
     saveOldDraft();
     await openDraft('Кто');
-    await press('Чай: отметить для Я');
+    await press('Чай: Анна');
     const action = rows()[1].querySelector('[data-testid="sheet-row-action"]');
     expect(action?.getAttribute('aria-pressed')).toBe('true');
+    expect(action?.getAttribute('aria-label')).toBe('Чай: Вы, Анна');
     expect(testId('person-chip')?.textContent).toMatch(/45\s000/);
   });
 });
@@ -223,7 +249,7 @@ describe('ScanReceiptPage — подсказки листа', () => {
     setIsDesktopForTests(true);
     saveOldDraft({ items: [item('plov', 'Плов', 40000, ['me'])] });
     await openDraft();
-    await press('Удалить позицию 1');
+    await press('Удалить: Плов');
     expect(bodyText()).toContain('Позиции не найдены');
     expect(testId('board-announcement')?.textContent).toContain('Удалено: Плов');
 
@@ -231,15 +257,96 @@ describe('ScanReceiptPage — подсказки листа', () => {
     expect(bodyText()).not.toContain('Позиции не найдены');
     expect(rows()).toHaveLength(1);
   });
+});
 
-  it('в «Оплате» можно раскрыть нескольких людей сразу', async () => {
-    saveOldDraft({ step: 4 });
+describe('ScanReceiptPage — разбивка в «Итоге»', () => {
+  const DIMA = { id: 'dima', name: 'Дима', color: '#f43f5e', isMe: false, paidById: 'anna' };
+
+  it('сразу показывает, кто сколько должен и за какую долю', async () => {
+    saveOldDraft({
+      step: 4,
+      items: [item('plov', 'Плов', 40000, ['me']), item('tea', 'Чай', 10000, ['me', 'anna'])],
+    });
     await openDraft();
-    const chips = [...document.body.querySelectorAll<HTMLElement>('[data-testid="person-chip"]')];
-    chips.forEach((chip) => chip.click());
+    const [me, anna] = splitPeople();
+    expect(me).toMatch(/Вы.*45 000.*2 позиции.*Плов.*40 000.*Чай.*1\/2.*5 000/);
+    expect(anna).toMatch(/Анна.*5 000.*1 позиция.*Чай/);
+  });
+
+  it('нажатие на человека показывает, от какой суммы его доля', async () => {
+    saveOldDraft({
+      step: 4,
+      items: [item('plov', 'Плов', 40000, ['me']), item('tea', 'Чай', 10000, ['me', 'anna'])],
+    });
+    await openDraft();
+    expect(splitPeople()[0]).not.toContain('от 10 000');
+    document.body.querySelector<HTMLElement>('[data-testid="split-person"] button')!.click();
     await flushPromises();
-    expect(chips.map((chip) => chip.getAttribute('aria-expanded'))).toEqual(['true', 'true']);
-    expect(bodyText()).toContain('1 позиция');
+    expect(expandedStates()).toEqual(['true', 'false']);
+    expect(splitPeople()[0]).toMatch(/1\/2 от 10 000/);
+  });
+
+  it('общий стол сворачивает в строку «Общее»', async () => {
+    const everyone = ['me', 'anna', 'dima'];
+    saveOldDraft({
+      step: 4,
+      participants: [ME, ANNA, { ...DIMA, paidById: null }],
+      items: [
+        item('plov', 'Плов', 40000, ['me']),
+        item('bread', 'Лепёшка', 6000, everyone),
+        item('salad', 'Салат', 30000, everyone),
+      ],
+    });
+    await openDraft();
+    expect(splitPeople()[0]).toMatch(/Плов.*40 000.*Общее 1\/3.*12 000/);
+    expect(plainText(testId('split-common'))).toMatch(
+      /Общее на 3.*36 000.*по 12 000.*Лепёшка.*6 000.*Салат.*30 000/,
+    );
+  });
+
+  it('ставит того, за кого платят, под плательщиком', async () => {
+    saveOldDraft({
+      step: 4,
+      participants: [DIMA, ME, ANNA],
+      items: [item('plov', 'Плов', 40000, ['me']), item('tea', 'Чай', 10000, ['dima'])],
+    });
+    await openDraft();
+    const people = splitPeople();
+    expect(people).toHaveLength(3);
+    expect(people[1]).toMatch(/Анна.*10 000.*Платит за: Дима.*10 000/);
+    expect(people[2]).toMatch(/Дима.*10 000.*платит Анна/);
+  });
+
+  it('показывает позиции без участника вместе с долей сборов', async () => {
+    saveOldDraft({
+      step: 4,
+      items: [item('plov', 'Плов', 40000, ['me']), item('tea', 'Чай', 10000)],
+      charges: [{ id: 'c1', label: 'Обслуживание', type: 'percent', percent: 10, enabled: true }],
+    });
+    await openDraft();
+    expect(plainText(testId('split-unassigned'))).toMatch(/Без участника.*11 000.*Чай/);
+    expect(splitPeople()[0]).toMatch(/Вы.*44 000/);
+  });
+
+  it('без счёта кнопка ведёт к выбору счёта и ничего не пишет', async () => {
+    const writes = trackWrites();
+    saveOldDraft({
+      step: 4,
+      formData: {
+        accountId: null,
+        categoryId: '',
+        description: '',
+        date: Date.now(),
+        createDebts: true,
+        currency: 'UZS',
+      },
+    });
+    await openDraft();
+    await press('Выберите счёт');
+    const account = document.body.querySelector('[data-field="account"]');
+    expect(account?.getAttribute('aria-expanded')).toBe('true');
+    expect(writes.transactions).toHaveLength(0);
+    expect(buttons().some((b) => b.getAttribute('aria-label') === 'Записать чек')).toBe(false);
   });
 });
 
@@ -260,7 +367,7 @@ describe('ScanReceiptPage — «назад»', () => {
     const { router } = await openDraft();
     await press('Записать чек');
     await vi.waitFor(() => expect(bodyText()).toContain('На главную'), { timeout: 3000 });
-    await press('Поделиться ссылкой');
+    await press('Ссылкой');
     expect(openDialog()).not.toBeNull();
 
     await press('Назад');
@@ -275,7 +382,7 @@ describe('ScanReceiptPage — «назад»', () => {
     saveOldDraft();
     const { router } = await openDraft('Кто');
     await press('Позиции');
-    await press('Изменить позицию 1: Плов');
+    await press('Изменить: Плов');
     expect(openDialog()).not.toBeNull();
 
     await press('Назад');
@@ -295,7 +402,7 @@ describe('ScanReceiptPage — запись', () => {
   it('печать сменяется экраном успеха, двойное нажатие пишет один раз', async () => {
     const writes = trackWrites();
     saveOldDraft();
-    const { router } = await openDraft('Оплата');
+    const { router } = await openDraft('Итог');
 
     const record = buttons().find((b) => b.getAttribute('aria-label') === 'Записать чек')!;
     record.click();
@@ -309,13 +416,13 @@ describe('ScanReceiptPage — запись', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('dashboard'));
   });
 
-  it('двойное нажатие «Дальше» открывает «Оплату», но ничего не пишет', async () => {
+  it('двойное нажатие «Дальше» открывает «Итог», но ничего не пишет', async () => {
     const writes = trackWrites();
     saveOldDraft({ step: 3 });
     await openDraft();
-    await press('Дальше: оплата');
+    await press('Дальше: итог');
     await press('Записать чек');
-    expect(activeTab()).toBe('Оплата');
+    expect(activeTab()).toBe('Итог');
     expect(writes.transactions).toHaveLength(0);
 
     // Осознанное нажатие после паузы записывает
@@ -327,7 +434,7 @@ describe('ScanReceiptPage — запись', () => {
   it('после ошибки повтор дописывает только недостающее', async () => {
     const writes = trackWrites((attempt) => attempt === 1);
     saveOldDraft();
-    await openDraft('Оплата');
+    await openDraft('Итог');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(bodyText()).toContain('Попробуйте ещё раз'));
@@ -335,12 +442,24 @@ describe('ScanReceiptPage — запись', () => {
 
     await press('Кто');
     expect(bodyText()).not.toContain('Попробуйте ещё раз');
-    await press('Оплата');
+    await press('Итог');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
     expect(writes.transactions).toHaveLength(1);
     expect(writes.debts).toHaveLength(1);
+  });
+
+  it('без сети говорит об этом по-русски', async () => {
+    server.use(http.post('*/api/transactions', () => HttpResponse.error()));
+    saveOldDraft({ step: 4 });
+    await openDraft();
+    await press('Записать чек');
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+        'Чек не записан: нет связи. Попробуйте ещё раз.',
+      ),
+    );
   });
 
   it('обещает столько долгов, сколько запишет, когда один платит за другого', async () => {
@@ -352,7 +471,7 @@ describe('ScanReceiptPage — запись', () => {
       items: [item('plov', 'Плов', 40000, ['me']), item('tea', 'Чай', 10000, ['dima'])],
     });
     await openDraft();
-    expect(testId('record-outcome')?.textContent).toContain('1 транзакцию и 1 долг');
+    expect(plainText(testId('record-outcome'))).toContain('Запишем трату и 1 долг на 10 000');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
@@ -363,7 +482,7 @@ describe('ScanReceiptPage — запись', () => {
     const writes = trackWrites();
     saveOldDraft({ payerId: 'anna', step: 4 });
     await openDraft();
-    expect(testId('taken-debt')?.textContent).toContain('Анна');
+    expect(testId('record-outcome')?.textContent).toContain('Запишем только ваш долг: Анна');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());

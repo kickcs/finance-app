@@ -9,11 +9,21 @@ import {
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
-import {
-  buildSecondPartPayload,
-  validateSecondPart,
-} from '@/features/payment-group/model/paymentParts';
-import type { ReceiptItem, Participant, ParticipantSummary, ScanReceiptFormData } from './types';
+import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
+import { findMissingPayment } from './missingPayment';
+import type {
+  ReceiptItem,
+  Participant,
+  ParticipantSummary,
+  ParticipantSummaryItem,
+  ScanReceiptFormData,
+} from './types';
+
+/** До сервера не дошли — `fetch` бросает TypeError с английским текстом браузера. */
+function failureReason(error: unknown): string {
+  if (error instanceof TypeError) return 'нет связи';
+  return error instanceof Error ? error.message : 'неизвестная ошибка';
+}
 
 export function useSubmitStep(
   userId: () => string | null,
@@ -69,6 +79,7 @@ export function useSubmitStep(
           return {
             id: item.id,
             name: item.name,
+            qty: item.qty,
             lineTotal,
             share,
             sharedWith,
@@ -101,6 +112,17 @@ export function useSubmitStep(
 
     return summaries;
   });
+
+  /** Позиции, которые никому не отметили: в суммы людей они не входят. */
+  const unassignedItems = computed<ParticipantSummaryItem[]>(() =>
+    items.value
+      .filter((item) => item.assignedParticipantIds.length === 0)
+      .map((item) => {
+        const lineTotal = getItemWithChargesTotal(item);
+        const { id, name, qty } = item;
+        return { id, name, qty, lineTotal, share: lineTotal, sharedWith: 1 };
+      }),
+  );
 
   /** Плательщик-«не я»: существует и не isMe, иначе null (платил я) */
   const payer = computed<Participant | null>(() => {
@@ -154,7 +176,7 @@ export function useSubmitStep(
         trigger('success');
       } catch (error: unknown) {
         console.error('Receipt submit failed:', error);
-        submitError.value = error instanceof Error ? error.message : 'Произошла ошибка';
+        submitError.value = failureReason(error);
         trigger('error');
       } finally {
         isSubmitting.value = false;
@@ -235,28 +257,23 @@ export function useSubmitStep(
       trigger('success');
     } catch (error: unknown) {
       console.error('Receipt submit failed:', error);
-      submitError.value = error instanceof Error ? error.message : 'Произошла ошибка';
+      submitError.value = failureReason(error);
       trigger('error');
     } finally {
       isSubmitting.value = false;
     }
   }
 
-  const isFormValid = computed(() => {
-    if (!formData.value.accountId) return false;
-    // «Платил не я»: категория не нужна, но моя доля должна быть больше нуля
-    if (payer.value) return myShareTotal.value > 0;
-    if (!formData.value.categoryId || !(totalAmount.value > 0)) return false;
-    const secondPart = formData.value.secondPart;
-    return (
-      !secondPart ||
-      !validateSecondPart({
-        total: totalAmount.value,
-        primaryAccountId: formData.value.accountId,
-        secondPart,
-      })
-    );
-  });
+  /** Чего не хватает, чтобы записать чек; `null` — можно записывать. */
+  const missingPayment = computed(() =>
+    findMissingPayment({
+      formData: formData.value,
+      payer: payer.value,
+      myShareTotal: myShareTotal.value,
+      totalAmount: totalAmount.value,
+    }),
+  );
+  const isFormValid = computed(() => missingPayment.value === null);
 
   return {
     formData,
@@ -264,10 +281,12 @@ export function useSubmitStep(
     payer,
     myShareTotal,
     participantSummaries,
+    unassignedItems,
     debtors,
     isSubmitting,
     submitError,
     isSuccess,
+    missingPayment,
     isFormValid,
     handleSubmit,
   };
