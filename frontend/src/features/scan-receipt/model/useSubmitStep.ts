@@ -5,15 +5,28 @@ import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
+import { roundAmount } from '@/shared/lib/format/currency';
 import {
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
-import {
-  buildSecondPartPayload,
-  validateSecondPart,
-} from '@/features/payment-group/model/paymentParts';
-import type { ReceiptItem, Participant, ParticipantSummary, ScanReceiptFormData } from './types';
+import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
+import { splitEvenly } from './calcLineTotal';
+import { findMissingPayment } from './missingPayment';
+import { otherPayers } from './personName';
+import type {
+  ReceiptItem,
+  Participant,
+  ParticipantSummary,
+  ParticipantSummaryItem,
+  ScanReceiptFormData,
+} from './types';
+
+/** До сервера не дошли — `fetch` бросает TypeError с английским текстом браузера. */
+function failureReason(error: unknown): string {
+  if (error instanceof TypeError) return 'нет связи';
+  return error instanceof Error ? error.message : 'неизвестная ошибка';
+}
 
 export function useSubmitStep(
   userId: () => string | null,
@@ -62,13 +75,12 @@ export function useSubmitStep(
         .map((item) => {
           const sharedWith = item.assignedParticipantIds.length;
           const lineTotal = getItemWithChargesTotal(item);
-          const isLast =
-            item.assignedParticipantIds[item.assignedParticipantIds.length - 1] === p.id;
-          const baseShare = Math.floor(lineTotal / sharedWith);
-          const share = isLast ? lineTotal - baseShare * (sharedWith - 1) : baseShare;
+          const shares = splitEvenly(lineTotal, sharedWith, formData.value.currency);
+          const share = shares[item.assignedParticipantIds.indexOf(p.id)];
           return {
             id: item.id,
             name: item.name,
+            qty: item.qty,
             lineTotal,
             share,
             sharedWith,
@@ -81,7 +93,10 @@ export function useSubmitStep(
         isMe: p.isMe,
         color: p.color,
         itemCount: assignedItems.length,
-        total: assignedItems.reduce((sum, i) => sum + i.share, 0),
+        total: roundAmount(
+          assignedItems.reduce((sum, i) => sum + i.share, 0),
+          formData.value.currency,
+        ),
         items: assignedItems,
       } as ParticipantSummary;
     });
@@ -92,7 +107,7 @@ export function useSubmitStep(
       if (participant?.paidById) {
         const payer = summaries.find((s) => s.id === participant.paidById);
         if (payer) {
-          payer.total += summary.total;
+          payer.total = roundAmount(payer.total + summary.total, formData.value.currency);
           summary.paidById = participant.paidById;
           summary.paidByName = payer.name;
         }
@@ -102,12 +117,34 @@ export function useSubmitStep(
     return summaries;
   });
 
-  /** Плательщик-«не я»: существует и не isMe, иначе null (платил я) */
-  const payer = computed<Participant | null>(() => {
-    if (!payerId.value) return null;
-    const found = participants.value.find((p) => p.id === payerId.value);
-    return found && !found.isMe ? found : null;
-  });
+  /** Позиции, которые никому не отметили: в суммы людей они не входят. */
+  const unassignedItems = computed<ParticipantSummaryItem[]>(() =>
+    items.value
+      .filter((item) => item.assignedParticipantIds.length === 0)
+      .map((item) => {
+        const lineTotal = getItemWithChargesTotal(item);
+        const { id, name, qty } = item;
+        return { id, name, qty, lineTotal, share: lineTotal, sharedWith: 1 };
+      }),
+  );
+
+  /** Плательщик-«не я»; `null` — платил я */
+  const payer = computed<Participant | null>(
+    () => otherPayers(participants.value).find((p) => p.id === payerId.value) ?? null,
+  );
+
+  function setPayer(id: string | null) {
+    payerId.value = id;
+    // Чужую оплату мы не записываем, делить её между своими счетами незачем
+    if (id) formData.value.secondPart = null;
+  }
+
+  function setAccount(id: string) {
+    const { secondPart } = formData.value;
+    formData.value.accountId = id;
+    // Один счёт не может быть и первым, и вторым
+    if (secondPart?.accountId === id) secondPart.accountId = null;
+  }
 
   /** Кто должен мне: за кого платит другой, тот сам ничего не должен. */
   const debtors = computed(() =>
@@ -154,7 +191,7 @@ export function useSubmitStep(
         trigger('success');
       } catch (error: unknown) {
         console.error('Receipt submit failed:', error);
-        submitError.value = error instanceof Error ? error.message : 'Произошла ошибка';
+        submitError.value = failureReason(error);
         trigger('error');
       } finally {
         isSubmitting.value = false;
@@ -235,39 +272,38 @@ export function useSubmitStep(
       trigger('success');
     } catch (error: unknown) {
       console.error('Receipt submit failed:', error);
-      submitError.value = error instanceof Error ? error.message : 'Произошла ошибка';
+      submitError.value = failureReason(error);
       trigger('error');
     } finally {
       isSubmitting.value = false;
     }
   }
 
-  const isFormValid = computed(() => {
-    if (!formData.value.accountId) return false;
-    // «Платил не я»: категория не нужна, но моя доля должна быть больше нуля
-    if (payer.value) return myShareTotal.value > 0;
-    if (!formData.value.categoryId || !(totalAmount.value > 0)) return false;
-    const secondPart = formData.value.secondPart;
-    return (
-      !secondPart ||
-      !validateSecondPart({
-        total: totalAmount.value,
-        primaryAccountId: formData.value.accountId,
-        secondPart,
-      })
-    );
-  });
+  /** Чего не хватает, чтобы записать чек; `null` — можно записывать. */
+  const missingPayment = computed(() =>
+    findMissingPayment({
+      formData: formData.value,
+      payer: payer.value,
+      myShareTotal: myShareTotal.value,
+      totalAmount: totalAmount.value,
+    }),
+  );
+  const isFormValid = computed(() => missingPayment.value === null);
 
   return {
     formData,
     payerId,
     payer,
+    setPayer,
+    setAccount,
     myShareTotal,
     participantSummaries,
+    unassignedItems,
     debtors,
     isSubmitting,
     submitError,
     isSuccess,
+    missingPayment,
     isFormValid,
     handleSubmit,
   };

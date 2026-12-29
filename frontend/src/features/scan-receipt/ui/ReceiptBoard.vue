@@ -1,34 +1,43 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { useElementSize, usePreferredReducedMotion } from '@vueuse/core';
+import { useTimeoutFn } from '@vueuse/core';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
 import { useHaptics } from '@/shared/lib/haptics';
-import { pluralize } from '@/shared/lib/format/pluralize';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
-import { ALL_PARTICIPANTS_ID } from '../model/constants';
-import { modeOfStep, STEP, type ReceiptStep } from '../model/sheetModes';
+import type { MissingPayment, PaymentField } from '../model/missingPayment';
+import { countItems, itemProblem } from '../model/receiptText';
+import { modeOfStep, SHEET_MODE_ORDER, STEP, type ReceiptStep } from '../model/sheetModes';
+import { useAssignBrush } from '../model/useAssignBrush';
 import { useBoardDialogs } from '../model/useBoardDialogs';
-import { canSplitItem } from '../model/useItemsStep';
+import { canSplitItem, isBlankItem } from '../model/useItemsStep';
 import type { ReceiptWizard } from '../model/useReceiptWizard';
-import { SHEET_LEAVE_MS, useRecordSequence } from '../model/useRecordSequence';
-import { useSheetFocus } from '../model/useSheetFocus';
+import { useRecordSequence } from '../model/useRecordSequence';
 import type { ReceiptItem } from '../model/types';
 import AddChargeSheet from './AddChargeSheet.vue';
+import ChargeTotals from './ChargeTotals.vue';
 import ItemEditorSheet from './ItemEditorSheet.vue';
 import ParticipantsDrawer from './ParticipantsDrawer.vue';
+import ReceiptHeader from './ReceiptHeader.vue';
 import ReceiptSuccess from './ReceiptSuccess.vue';
-import SplitItemModal from './SplitItemModal.vue';
-import ItemsPanel from './dock/ItemsPanel.vue';
-import PaymentPanel from './dock/PaymentPanel.vue';
-import PeoplePanel from './dock/PeoplePanel.vue';
-import PeopleStrip from './dock/PeopleStrip.vue';
+import SmoothHeight from './SmoothHeight.vue';
+import SplitItemSheet from './SplitItemSheet.vue';
 import ReceiptDock from './dock/ReceiptDock.vue';
-import ReceiptSheet from './sheet/ReceiptSheet.vue';
+import ItemsList from './items/ItemsList.vue';
+import MismatchNotice from './items/MismatchNotice.vue';
+import { useMotion } from './motion';
+import OperationMismatch from './payment/OperationMismatch.vue';
+import PaymentFields from './payment/PaymentFields.vue';
+import RecordOutcome from './payment/RecordOutcome.vue';
+import AssignList from './people/AssignList.vue';
+import PeopleColumn from './people/PeopleColumn.vue';
+import PeopleEmpty from './people/PeopleEmpty.vue';
+import UnassignedBar from './people/UnassignedBar.vue';
+import SplitList from './split/SplitList.vue';
 
-/** Лист чека и панель под ним: шаги 2–4 мастера на одном экране. */
+/** Шаги 2–4 мастера: шапка и панель стоят на месте, между ними меняется список. */
 const props = defineProps<{
   wizard: ReceiptWizard;
   accounts: AccountWithBalances[];
@@ -40,6 +49,8 @@ const props = defineProps<{
   doneLabel: string;
 }>();
 
+const emit = defineEmits<{ back: [] }>();
+
 // Состав мастера за время жизни экрана не меняется, меняются только значения внутри
 const {
   currentStep,
@@ -49,50 +60,55 @@ const {
   unassignedCount,
   firstInvalidItem,
   lastParty,
-  formData,
-  payerId,
+  charges,
+  subtotal,
+  totalAmount,
+  ocrTotalAmount,
+  totalMismatch,
+  currency,
   isSubmitting,
   isSuccess,
-  isFormValid,
   submitError,
   goToStep,
-  toggleItemParticipant,
 } = props.wizard;
 
 const { trigger } = useHaptics();
 const { toast } = useToast();
 const isDesktop = useIsDesktop();
-const reducedMotion = usePreferredReducedMotion();
+const { isCalm } = useMotion();
 
 const mode = computed(() => modeOfStep(currentStep.value));
 
-/** Во время проявки лист лежит с наклоном, а панели ещё нет. */
+/** Пока фото гаснет, чек под ним виден, но ещё не отвечает на нажатия. */
 const isSettled = computed(() => currentStep.value !== STEP.capture);
+const isLocked = computed(() => isSubmitting.value || isSuccess.value || !isSettled.value);
 
-const phase = useRecordSequence(isSuccess, () => reducedMotion.value === 'reduce');
-const isLeaving = computed(() => phase.value === 'leaving' || phase.value === 'done');
+// Строки только что распознанного чека приходят по очереди, дальше список обычный
+const CASCADE_MS = 1500;
+const isFresh = ref(props.wizard.isDeveloping.value);
+useTimeoutFn(() => (isFresh.value = false), CASCADE_MS);
 
-const dock = useTemplateRef('dock');
-const scroller = useTemplateRef<HTMLElement>('scroller');
-const { height: dockHeight } = useElementSize(
-  computed(() => dock.value?.$el as HTMLElement | undefined),
-  undefined,
-  { box: 'border-box' },
-);
-/** Отступ под панель: на компьютере она сбоку, а после записи уезжает, но лист не должен прыгнуть. */
-const lastDockHeight = ref(0);
-watch(dockHeight, (height) => {
-  if (height > 0) lastDockHeight.value = height;
-});
-const bottomInset = computed(() => (isDesktop.value ? 28 : lastDockHeight.value + 28));
+const phase = useRecordSequence(isSuccess);
+
+const board = useTemplateRef<HTMLElement>('board');
 
 const { openDialog, dialogItemId, dialogItem, openForItem, syncDialog, dismissDialog } =
   useBoardDialogs(items);
 
-const { brushId, expandedIds, unassignedOnly, activeIds, focusId, selectPerson } = useSheetFocus({
+const { brushId, unassignedOnly, selectPerson } = useAssignBrush({
   mode,
   participants,
   unassignedCount,
+});
+
+/** Раскрытое поле оплаты на телефоне. */
+const openField = ref<PaymentField | null>(null);
+
+/** Вперёд список уезжает влево, назад — вправо. */
+const direction = ref(1);
+watch(mode, (next, previous) => {
+  direction.value = SHEET_MODE_ORDER.indexOf(next) > SHEET_MODE_ORDER.indexOf(previous) ? 1 : -1;
+  openField.value = null;
 });
 
 /** Что слышит диктор: проявку, удаление строки и запись глазами не видно. */
@@ -101,8 +117,7 @@ watch(
   isSettled,
   (settled) => {
     if (!settled || props.wizard.manualMode.value) return;
-    const count = items.value.length;
-    announcement.value = `Чек на листе: ${count} ${pluralize(count, 'позиция', 'позиции', 'позиций')}`;
+    announcement.value = `Чек на листе: ${countItems(items.value.length)}`;
   },
   { flush: 'post' },
 );
@@ -113,6 +128,12 @@ watch(phase, (next) => {
 function openEditor(id: string) {
   openForItem('edit', id);
   trigger('selection');
+}
+
+function addItem() {
+  props.wizard.addItem();
+  const added = items.value.at(-1);
+  if (added) openForItem('edit', added.id);
 }
 
 function openSplit(id: string) {
@@ -130,10 +151,31 @@ function openSplit(id: string) {
 }
 
 function deleteItem(id: string) {
-  const name = items.value.find((i) => i.id === id)?.name.trim() || 'позиция';
+  const item = items.value.find((i) => i.id === id);
+  if (!item) return;
   props.wizard.deleteItem(id);
-  announcement.value = `Удалено: ${name}. Рядом кнопка «Вернуть»`;
+  if (isBlankItem(item)) return;
+  announcement.value = `Удалено: ${item.name.trim() || 'позиция'}. Рядом кнопка «Вернуть»`;
 }
+
+function restoreItem(id: string) {
+  props.wizard.restoreItem(id);
+  const item = items.value.find((i) => i.id === id);
+  announcement.value = `Возвращено: ${item?.name.trim() || 'позиция'}`;
+}
+
+// Ручной ввод начинается с одной пустой позиции: её сразу и заполняют
+const [firstItem] = items.value;
+if (props.wizard.manualMode.value && firstItem && isBlankItem(firstItem)) {
+  openForItem('edit', firstItem.id);
+}
+
+// Позицию добавили и ничего не вписали: пустая строка в чеке не нужна
+watch(openDialog, (_, previous) => {
+  if (previous === 'edit' && dialogItem.value && isBlankItem(dialogItem.value)) {
+    deleteItem(dialogItem.value.id);
+  }
+});
 
 // Позиция, из-за которой не пустило дальше; отметка гаснет, когда её исправили
 const blockedItemId = ref<string | null>(null);
@@ -142,13 +184,9 @@ const invalidItem = computed(() =>
 );
 
 const dockError = computed(() => {
-  if (invalidItem.value) {
-    return invalidItem.value.name.trim()
-      ? 'Цена позиции должна быть больше нуля'
-      : 'Заполните название позиции';
-  }
+  if (invalidItem.value) return itemProblem(invalidItem.value)?.text ?? null;
   if (!submitError.value || mode.value !== 'payment') return null;
-  return `Не получилось записать: ${submitError.value.replace(/[\s:.]+$/, '')}. Попробуйте ещё раз.`;
+  return `Чек не записан: ${submitError.value.replace(/[\s:.]+$/, '')}. Попробуйте ещё раз.`;
 });
 
 function saveItem(updates: Partial<ReceiptItem>) {
@@ -169,7 +207,7 @@ async function goTo(step: ReceiptStep) {
     blockedItemId.value = invalidId;
     openEditor(invalidId);
     await nextTick();
-    scroller.value
+    board.value
       ?.querySelector(`[data-row-id="${invalidId}"]`)
       ?.scrollIntoView?.({ block: 'center' });
   }
@@ -190,208 +228,250 @@ const assignedCounts = computed<Record<string, number>>(() =>
   Object.fromEntries(participantSummaries.value.map((p) => [p.id, p.itemCount])),
 );
 
-function markItem(id: string) {
-  if (brushId.value) toggleItemParticipant(id, brushId.value);
-  else openDialog.value = 'people';
-}
-
 function pickPerson(id: string) {
   trigger('selection');
   selectPerson(id);
 }
 
-const canContinue = computed(
-  () =>
-    ({
-      items: items.value.length > 0,
-      people: participants.value.length > 0,
-      payment: isFormValid.value,
-    })[mode.value],
-);
+function showMyItems() {
+  const me = participants.value.find((person) => person.isMe);
+  if (me) selectPerson(me.id);
+  else openDialog.value = 'people';
+  goTo(STEP.people);
+}
 
-const hint = computed(() => {
-  if (mode.value !== 'payment') return null;
-  if (!formData.value.accountId) return 'Выберите счёт';
-  const paidByMe = !props.wizard.payer.value;
-  return paidByMe && !formData.value.categoryId ? 'Выберите категорию' : null;
-});
+function showMissing(target: MissingPayment['target']) {
+  trigger('selection');
+  if (target === 'my-items') showMyItems();
+  else if (target === 'items') goTo(STEP.items);
+  else if (!isDesktop.value) openField.value = target;
+  else flashField(target);
+}
+
+/** Поле может быть уже на экране — тогда прокрутки нет, и ответ на нажатие даёт только мигание. */
+function flashField(field: PaymentField) {
+  const section = board.value?.querySelector(`[data-field="${field}"]`);
+  section?.scrollIntoView?.({ block: 'nearest', behavior: isCalm.value ? 'auto' : 'smooth' });
+  if (!isCalm.value) section?.animate?.({ opacity: [1, 0.3, 1] }, { duration: 450, iterations: 2 });
+}
 
 function submit() {
   trigger('selection');
+  openField.value = null;
   props.wizard.handleSubmit();
 }
+
+const SCROLLER =
+  'no-scrollbar absolute inset-0 overflow-y-auto overscroll-contain bg-background-light dark:bg-background-dark';
+/** На компьютере колонка не шире 35rem и стоит по центру. */
+const COLUMN = 'px-[max(1.75rem,calc(50%-17.5rem))]';
+const pageClass = computed(() =>
+  cn(SCROLLER, isDesktop.value ? [COLUMN, 'pb-6 pt-4.5'] : 'px-4 pb-4'),
+);
 
 defineExpose({ dismissDialog });
 </script>
 
 <template>
   <!-- clip, а не hidden: hidden прокручивается фокусом в поле, и экран остаётся сдвинутым -->
-  <div class="absolute inset-0 overflow-clip" data-testid="receipt-board">
+  <div
+    ref="board"
+    :class="
+      cn(
+        'absolute inset-0 overflow-clip',
+        isDesktop
+          ? 'grid grid-cols-[minmax(0,1fr)_23.75rem] grid-rows-[auto_minmax(0,1fr)]'
+          : 'flex flex-col',
+      )
+    "
+    data-testid="receipt-board"
+  >
     <p class="sr-only" aria-live="polite" data-testid="board-announcement">{{ announcement }}</p>
 
-    <!-- На компьютере место под панель занято всегда: лист не прыгает, когда она приходит и уходит -->
-    <div
-      :class="cn('lane absolute inset-0', isDesktop && 'right-[25rem]')"
-      :data-leaving="isLeaving || undefined"
-      :style="{ '--leave-ms': `${SHEET_LEAVE_MS}ms` }"
-      :inert="isSubmitting || isSuccess || !isSettled"
+    <ReceiptHeader
+      :mode="mode"
+      :locked="isLocked"
+      :inert="!isSettled || phase === 'done'"
+      :aria-hidden="!isSettled || undefined"
+      @back="emit('back')"
+      @go="goTo"
+    />
+
+    <main
+      class="relative min-h-0 flex-1 overflow-clip"
+      :style="{ '--step-direction': direction }"
+      :inert="isLocked"
     >
-      <div
-        ref="scroller"
-        data-testid="sheet-scroller"
-        class="no-scrollbar absolute inset-0 overflow-y-auto overscroll-contain pt-[calc(4.25rem+var(--safe-area-inset-top))]"
-        :style="{
-          paddingBottom: `${bottomInset}px`,
-          scrollPaddingBottom: `${bottomInset}px`,
-        }"
-      >
-        <div
-          :class="
-            cn('sheet mx-auto w-full px-4', isDesktop ? 'sheet-desktop max-w-xl' : 'max-w-md')
-          "
-          :data-tilted="!isSettled || undefined"
-        >
-          <ReceiptSheet
-            :mode="mode"
-            :rows="wizard.sheetRows.value"
-            :unassigned-only="unassignedOnly"
-            :participants="participants"
-            :charges="wizard.charges.value"
-            :auto-charge-id="wizard.autoChargeId.value"
-            :subtotal="wizard.subtotal.value"
-            :charges-amount="wizard.chargesAmount.value"
-            :total-amount="wizard.totalAmount.value"
-            :currency="wizard.currency.value"
-            :store-name="wizard.storeName.value"
-            :date="formData.date"
-            :manual-mode="wizard.manualMode.value"
+      <Transition :name="isDesktop ? 'step-fade' : 'step'">
+        <div v-if="mode === 'items'" key="items" :class="pageClass" data-testid="sheet-scroller">
+          <ItemsList
+            :wizard="wizard"
             :invalid-item-id="invalidItem?.id ?? null"
-            :focus-id="focusId"
-            @edit-item="openEditor"
-            @delete-item="deleteItem"
-            @restore-item="wizard.restoreItem"
-            @split-item="openSplit"
-            @toggle-item="markItem"
-            @toggle-item-for-all="toggleItemParticipant($event, ALL_PARTICIPANTS_ID)"
-            @add-item="wizard.addItem"
-            @retake="wizard.retakePhoto"
-            @open-add-charge="openDialog = 'charge'"
-            @toggle-charge="wizard.toggleCharge"
-            @update-charge-percent="wizard.updateChargePercent"
-            @update-charge-amount="wizard.updateChargeAmount"
-            @remove-charge="wizard.removeCharge"
+            :cascade="isFresh"
+            @edit="openEditor"
+            @split="openSplit"
+            @delete="deleteItem"
+            @restore="restoreItem"
+            @add="addItem"
+            @add-charge="openDialog = 'charge'"
           />
         </div>
-      </div>
 
-      <div
-        v-if="phase !== 'idle'"
-        class="absolute inset-0 flex items-center justify-center"
-        aria-hidden="true"
-        data-testid="record-stamp"
-      >
-        <span
-          class="stamp rounded-xl border-4 border-success bg-card-light/85 px-6 py-2 text-3xl font-bold text-success dark:bg-card-dark/85"
+        <div
+          v-else-if="mode === 'people' && participants.length === 0"
+          key="empty"
+          :class="pageClass"
         >
-          Записано
-        </span>
-      </div>
-    </div>
+          <PeopleEmpty
+            :last-party="lastParty"
+            @manage="openDialog = 'people'"
+            @restore="wizard.restoreLastParty"
+          />
+        </div>
 
-    <Transition name="dock">
-      <ReceiptDock
-        v-if="isSettled && phase === 'idle'"
-        ref="dock"
-        :mode="mode"
-        :total-amount="wizard.totalAmount.value"
-        :charges-amount="wizard.chargesAmount.value"
-        :currency="wizard.currency.value"
-        :hint="hint"
-        :error="dockError"
-        :can-continue="canContinue"
-        :is-submitting="isSubmitting"
-        :is-recorded="isSuccess"
-        @go="goTo"
-        @submit="submit"
-      >
-        <template v-if="mode !== 'items' && participants.length > 0" #people>
-          <PeopleStrip
+        <div
+          v-else-if="mode === 'people'"
+          key="people"
+          :class="
+            cn(
+              'absolute inset-0 grid bg-background-light dark:bg-background-dark',
+              !isDesktop && 'grid-cols-[7rem_minmax(0,1fr)] gap-x-2.5 pl-1.5',
+            )
+          "
+        >
+          <PeopleColumn
+            v-if="!isDesktop"
+            class="no-scrollbar overflow-y-auto overscroll-contain bg-background-light dark:bg-background-dark"
             :summaries="participantSummaries"
-            :currency="wizard.currency.value"
-            :mode="mode"
-            :active-ids="activeIds"
+            :brush-id="brushId"
+            :currency="currency"
             @select="pickPerson"
             @manage="openDialog = 'people'"
           />
-        </template>
+          <AssignList
+            :class="
+              cn(
+                'no-scrollbar overflow-y-auto overscroll-contain pb-3',
+                isDesktop ? [COLUMN, 'pt-1.5'] : 'pr-4',
+              )
+            "
+            data-testid="sheet-scroller"
+            :wizard="wizard"
+            :brush-id="brushId"
+            :unassigned-only="unassignedOnly"
+          />
+        </div>
 
-        <ItemsPanel
-          v-if="mode === 'items'"
-          :ocr-total-amount="wizard.ocrTotalAmount.value"
-          :total-mismatch="wizard.totalMismatch.value"
-          :currency="wizard.currency.value"
-          @add-diff-as-item="wizard.addDiffAsItem"
-          @dismiss-mismatch="wizard.dismissMismatch"
+        <div v-else key="payment" :class="pageClass" data-testid="sheet-scroller">
+          <SplitList :wizard="wizard" />
+        </div>
+      </Transition>
+    </main>
+
+    <ReceiptDock
+      :wizard="wizard"
+      :mode="mode"
+      :error="dockError"
+      :fresh="isFresh"
+      :inert="!isSettled"
+      @go="goTo"
+      @submit="submit"
+      @fix="showMissing"
+    >
+      <template v-if="mode === 'items'">
+        <SmoothHeight :class="cn(isDesktop ? 'px-5' : 'px-4')">
+          <MismatchNotice
+            v-if="totalMismatch && ocrTotalAmount"
+            :mismatch="totalMismatch"
+            :ocr-total-amount="ocrTotalAmount"
+            :currency="currency"
+            @add-diff="wizard.addDiffAsItem"
+            @dismiss="wizard.dismissMismatch"
+          />
+        </SmoothHeight>
+        <ChargeTotals
+          v-if="isDesktop"
+          class="mt-3 border-t-0 px-5"
+          :charges="charges"
+          :subtotal="subtotal"
+          :currency="currency"
         />
-        <PeoplePanel
-          v-else-if="mode === 'people'"
-          v-model:unassigned-only="unassignedOnly"
-          :participant-count="participants.length"
-          :item-count="items.length"
-          :unassigned-count="unassignedCount"
-          :has-me="wizard.hasMe.value"
-          :last-party="lastParty"
-          @manage="openDialog = 'people'"
-          @restore-last-party="wizard.restoreLastParty"
-          @assign-all="wizard.assignAllToEveryone"
-          @assign-rest-to-me="wizard.assignRestToMe"
-        />
-        <PaymentPanel
-          v-else
-          v-model:form-data="formData"
-          v-model:payer-id="payerId"
+      </template>
+
+      <template v-else-if="mode === 'people' && participants.length > 0">
+        <PeopleColumn
+          v-if="isDesktop"
+          class="no-scrollbar min-h-0 flex-1 overflow-y-auto bg-card-light px-3.5 pt-3 dark:bg-card-dark"
           :summaries="participantSummaries"
-          :participants="participants"
-          :expanded-ids="expandedIds"
-          :payer-locked="payerLocked"
-          :debt-count="wizard.debtors.value.length"
-          :my-share-total="wizard.myShareTotal.value"
-          :unassigned-count="unassignedCount"
-          :currency="wizard.currency.value"
+          :brush-id="brushId"
+          :currency="currency"
+          @select="pickPerson"
+          @manage="openDialog = 'people'"
+        />
+        <UnassignedBar v-model:unassigned-only="unassignedOnly" :wizard="wizard" />
+      </template>
+
+      <div
+        v-else-if="mode === 'payment'"
+        :class="
+          cn('flex min-h-0 flex-col', isDesktop ? 'overflow-y-auto px-5 pt-3.5' : 'px-4 pt-2.5')
+        "
+      >
+        <OperationMismatch
+          :total-amount="totalAmount"
+          :expected-amount="expectedAmount"
+          :currency="currency"
+        />
+        <PaymentFields
+          v-model:open-field="openField"
+          :wizard="wizard"
           :accounts="accounts"
           :categories="categories"
-          :total-amount="wizard.totalAmount.value"
-          :expected-amount="expectedAmount"
+          :payer-locked="payerLocked"
         />
-      </ReceiptDock>
-    </Transition>
+      </div>
+
+      <template v-if="mode === 'payment'" #outcome>
+        <RecordOutcome class="-mt-2" :wizard="wizard" />
+      </template>
+    </ReceiptDock>
+
+    <div
+      v-if="phase !== 'idle'"
+      class="absolute inset-0 z-20 flex items-center justify-center bg-background-light/80 dark:bg-background-dark/80"
+      aria-hidden="true"
+      data-testid="record-stamp"
+    >
+      <span
+        class="stamp rounded-xl border-[3px] border-success px-5 pb-2.5 pt-2 text-3xl font-bold tracking-tight text-success"
+      >
+        Записано
+      </span>
+    </div>
 
     <ItemEditorSheet
       :open="openDialog === 'edit'"
       :item="dialogItem"
-      :currency="wizard.currency.value"
+      :currency="currency"
+      :show-problem="!!invalidItem && invalidItem.id === dialogItemId"
       @update:open="syncDialog('edit', $event)"
       @save="saveItem"
       @split="dialogItemId && openSplit(dialogItemId)"
       @delete="dialogItemId && deleteItem(dialogItemId)"
     />
-    <SplitItemModal
+    <SplitItemSheet
       :open="openDialog === 'split'"
       :item="dialogItem"
-      :currency="wizard.currency.value"
+      :currency="currency"
       @update:open="syncDialog('split', $event)"
       @explode="dialogItemId && wizard.explodeItem(dialogItemId)"
-      @confirm="
-        (firstQty) => {
-          if (dialogItemId) wizard.splitItem(dialogItemId, firstQty);
-          openDialog = null;
-        }
-      "
+      @confirm="dialogItemId && wizard.splitItem(dialogItemId, $event)"
     />
     <AddChargeSheet
       :open="openDialog === 'charge'"
-      :charges="wizard.charges.value"
-      :currency="wizard.currency.value"
+      :charges="charges"
+      :subtotal="subtotal"
+      :currency="currency"
       @update:open="syncDialog('charge', $event)"
       @add="wizard.addCharge"
     />
@@ -399,15 +479,18 @@ defineExpose({ dismissDialog });
       :open="openDialog === 'people'"
       :participants="participants"
       :assigned-counts="assignedCounts"
+      :last-party="lastParty"
       @update:open="syncDialog('people', $event)"
       @add="wizard.addParticipant"
       @remove="wizard.removeParticipant"
       @set-paid-by="wizard.setPaidBy"
+      @restore-last-party="wizard.restoreLastParty"
     />
 
     <ReceiptSuccess
       :link-open="openDialog === 'link'"
       :wizard="wizard"
+      :accounts="accounts"
       :visible="phase === 'done'"
       :done-route="doneRoute"
       :done-label="doneLabel"
@@ -418,53 +501,48 @@ defineExpose({ dismissDialog });
 </template>
 
 <style scoped>
-.lane {
-  transition: transform var(--leave-ms) cubic-bezier(0.55, 0, 0.85, 0.35);
+/* Прежний список гаснет раньше, чем новый проявился: два текста друг на друга не ложатся */
+.step-enter-active,
+.step-fade-enter-active {
+  transition:
+    opacity 260ms 80ms ease-out,
+    transform 260ms 80ms var(--ease-out-quint, ease-out);
 }
-.lane[data-leaving] {
-  transform: translateY(-115%);
+.step-leave-active,
+.step-fade-leave-active {
+  transition:
+    opacity 90ms ease-in,
+    transform 90ms ease-in;
 }
-
-/* Лист ложится ровно, когда проявка закончилась */
-.sheet {
-  transform-origin: 50% 30%;
-  transition: transform 700ms var(--ease-out-quint, ease-out);
+.step-enter-from,
+.step-leave-to,
+.step-fade-enter-from,
+.step-fade-leave-to {
+  opacity: 0;
 }
-.sheet[data-tilted] {
-  transform: rotate(-2.6deg) scale(0.93);
+.step-enter-from {
+  transform: translateX(calc(var(--step-direction) * 28px));
 }
-/* Фото стоит по центру экрана, а лист — левее панели: сдвиг на половину её ширины */
-.sheet-desktop[data-tilted] {
-  transform: translateX(12.5rem) rotate(-2.6deg) scale(0.93);
+.step-leave-to {
+  transform: translateX(calc(var(--step-direction) * -18px));
 }
 
 .stamp {
-  transform: rotate(-11deg);
-  animation: stamp-in 260ms cubic-bezier(0.3, 0, 0.2, 1);
+  transform: rotate(-7deg);
+  animation: stamp-in 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 @keyframes stamp-in {
   from {
     opacity: 0;
-    transform: rotate(-11deg) scale(2.1);
+    transform: rotate(-7deg) scale(1.7);
   }
 }
 
-.dock-enter-active {
-  transition: transform 420ms var(--ease-out-quint, ease-out);
-}
-.dock-leave-active {
-  transition: transform 260ms ease-in;
-}
-.dock-enter-from,
-.dock-leave-to {
-  transform: translateY(100%);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .lane,
-  .sheet,
-  .dock-enter-active,
-  .dock-leave-active {
+  .step-enter-active,
+  .step-leave-active,
+  .step-fade-enter-active,
+  .step-fade-leave-active {
     transition: none;
   }
   .stamp {

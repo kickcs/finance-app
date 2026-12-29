@@ -52,16 +52,21 @@ export function useParticipantsStep(items: Ref<ReceiptItem[]>) {
     trigger('success');
   }
 
-  /** Неназначенные позиции — участнику «Я» */
-  function assignRestToMe() {
-    const me = participants.value.find((p) => p.isMe);
-    if (!me) return;
+  /** Неназначенные позиции — этим участникам */
+  function assignRestTo(ids: string[]) {
+    if (ids.length === 0) return;
     items.value.forEach((item) => {
-      if (item.assignedParticipantIds.length === 0) {
-        item.assignedParticipantIds.push(me.id);
-      }
+      if (item.assignedParticipantIds.length === 0) item.assignedParticipantIds = [...ids];
     });
     trigger('success');
+  }
+
+  function assignRestToMe() {
+    assignRestTo(participants.value.filter((p) => p.isMe).map((p) => p.id));
+  }
+
+  function assignRestToEveryone() {
+    assignRestTo(participants.value.map((p) => p.id));
   }
 
   /** Восстановление состава «как в прошлый раз»: имена → участники, платежи по позиции */
@@ -138,6 +143,7 @@ export function useParticipantsStep(items: Ref<ReceiptItem[]>) {
     toggleItemParticipant,
     assignAllToEveryone,
     assignRestToMe,
+    assignRestToEveryone,
     restoreParty,
   };
 }

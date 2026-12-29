@@ -42,6 +42,7 @@
 | `success` | `#059669` | `success-light` | Доходы, позитивные состояния |
 | `danger` | `#E11D48` | `danger-light` | Ошибки, расходы, удаление |
 | `warning` | `#D97706` | `warning-light` | Предупреждения, скоро наступит |
+| `warning-text` / `warning-text-dark` | `#A14A06` / `#FBBF24` | — | Текст предупреждений мельче 18px (light/dark) |
 | `info` | `#4F46E5` | `info-light` | Информационные подсказки |
 | `neutral` | `#6B7280` | `neutral-light` | Неактивные состояния |
 

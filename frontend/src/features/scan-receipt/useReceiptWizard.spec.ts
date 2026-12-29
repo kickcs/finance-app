@@ -22,7 +22,13 @@ import { useItemsStep, GAP_CHARGE_ID } from './model/useItemsStep';
 import { useParticipantsStep } from './model/useParticipantsStep';
 import { useLastParty } from './model/useLastParty';
 import { useReceiptWizard } from './model/useReceiptWizard';
-import { calcLineTotal, calcLineTotalWithCharges, calcSplitAmounts } from './model/calcLineTotal';
+import {
+  calcLineTotal,
+  calcSplitAmounts,
+  calcTotalsWithCharges,
+  getTotalChargesAmount,
+  splitEvenly,
+} from './model/calcLineTotal';
 import type { ReceiptItem, ReceiptCharge } from './model/types';
 import type { ScanReceiptResponse } from './api/receiptApi';
 
@@ -114,73 +120,101 @@ describe('calcLineTotal', () => {
   });
 });
 
-describe('calcLineTotalWithCharges', () => {
-  it('returns base total when no charges', () => {
-    const item = makeReceiptItem({ qty: 1, unitPrice: 10000, ocrTotalPrice: null });
-    expect(calcLineTotalWithCharges(item, [], 10000)).toBe(10000);
+describe('getTotalChargesAmount', () => {
+  const vat: ReceiptCharge = {
+    id: 'c1',
+    label: 'НДС',
+    type: 'percent',
+    percent: 10,
+    enabled: true,
+  };
+
+  it('складывает включённые сборы, выключенные пропускает', () => {
+    const service: ReceiptCharge = { ...vat, id: 'c2', percent: 5 };
+    const off: ReceiptCharge = { ...vat, id: 'c3', enabled: false };
+    expect(getTotalChargesAmount(10000, [vat, service, off], 'UZS')).toBe(1500);
   });
 
-  it('distributes percent charge proportionally to line share', () => {
-    const item = makeReceiptItem({ qty: 1, unitPrice: 10000, ocrTotalPrice: null });
-    const charges: ReceiptCharge[] = [
-      { id: 'c1', label: 'НДС', type: 'percent', percent: 10, enabled: true },
-    ];
-    // Whole subtotal IS this line → full charge applies: 10000 + round(1000 * 10000/10000) = 11000
-    expect(calcLineTotalWithCharges(item, charges, 10000)).toBe(11000);
+  it('процент от суммы в долларах сохраняет центы, в сумах целый', () => {
+    expect(getTotalChargesAmount(25.5, [vat], 'USD')).toBe(2.55);
+    expect(getTotalChargesAmount(33333, [vat], 'UZS')).toBe(3333);
+  });
+});
+
+describe('calcTotalsWithCharges', () => {
+  const lines = (...prices: number[]) =>
+    prices.map((unitPrice, i) => makeReceiptItem({ id: `i${i}`, unitPrice }));
+  const totals = (prices: number[], charges: number, currency = 'UZS') => [
+    ...calcTotalsWithCharges(lines(...prices), charges, currency).values(),
+  ];
+
+  it('без сборов строки стоят столько же', () => {
+    expect(totals([10000, 5000], 0)).toEqual([10000, 5000]);
   });
 
-  it('ignores disabled charges', () => {
-    const item = makeReceiptItem({ qty: 1, unitPrice: 10000, ocrTotalPrice: null });
-    const charges: ReceiptCharge[] = [
-      { id: 'c1', label: 'НДС', type: 'percent', percent: 10, enabled: false },
-    ];
-    expect(calcLineTotalWithCharges(item, charges, 10000)).toBe(10000);
+  it('делит сбор пропорционально сумме строки', () => {
+    // 7 990 на подытог 379 000: строке в 5 000 достаётся 105
+    expect(totals([5000, 374000], 7990)).toEqual([5105, 381885]);
   });
 
-  it('stacks multiple enabled percent charges proportionally', () => {
-    const item = makeReceiptItem({ qty: 1, unitPrice: 10000, ocrTotalPrice: null });
-    const charges: ReceiptCharge[] = [
-      { id: 'c1', label: 'НДС', type: 'percent', percent: 10, enabled: true },
-      { id: 'c2', label: 'Обслуживание', type: 'percent', percent: 5, enabled: true },
-    ];
-    // chargesAmount = 1000 + 500 = 1500; line=subtotal so all 1500 apply
-    expect(calcLineTotalWithCharges(item, charges, 10000)).toBe(11500);
+  it('строки сходятся с итогом, даже если сбор не делится нацело', () => {
+    const result = totals([33333, 33333, 33333], 10000);
+    expect(result.reduce((sum, total) => sum + total, 0)).toBe(109999);
   });
 
-  it('distributes flat-amount charge proportionally to line share', () => {
-    // Burger embassy line: 5000 of 379000 subtotal with 7990 fee
-    const item = makeReceiptItem({ qty: 1, unitPrice: 5000, ocrTotalPrice: null });
-    const charges: ReceiptCharge[] = [
-      { id: 'c1', label: 'Обслуживание', type: 'amount', amount: 7990, enabled: true },
-    ];
-    // 5000 + round(7990 * 5000 / 379000) = 5000 + round(105.408) = 5105
-    expect(calcLineTotalWithCharges(item, charges, 379000)).toBe(5105);
+  it('остаток не достаётся позиции с нулевой ценой', () => {
+    expect(totals([33333, 33333, 33333, 0], 10000).at(-1)).toBe(0);
+    expect(totals([0, 0], 5000)).toEqual([0, 0]);
+  });
+
+  it('в долларах делит до центов', () => {
+    expect(totals([10, 10, 10], 1, 'USD')).toEqual([10.33, 10.34, 10.33]);
+  });
+});
+
+describe('splitEvenly', () => {
+  it('остаток достаётся последнему', () => {
+    expect(splitEvenly(10000, 3, 'UZS')).toEqual([3333, 3333, 3334]);
+  });
+
+  it('в долларах не теряет центы', () => {
+    expect(splitEvenly(8.7, 2, 'USD')).toEqual([4.35, 4.35]);
+    expect(splitEvenly(10, 3, 'USD')).toEqual([3.33, 3.33, 3.34]);
+  });
+
+  it('никому — нечего делить', () => {
+    expect(splitEvenly(10000, 0, 'UZS')).toEqual([]);
   });
 });
 
 describe('calcSplitAmounts', () => {
   it('splits by quantity correctly', () => {
     const item = makeReceiptItem({ qty: 4, unitPrice: 2500, ocrTotalPrice: null });
-    const [first, second] = calcSplitAmounts(item, 1);
+    const [first, second] = calcSplitAmounts(item, 1, 'UZS');
     expect(first).toBe(2500); // 1 × 2500
     expect(second).toBe(7500); // 3 × 2500
   });
 
   it('uses ocrTotalPrice for proportional split', () => {
     const item = makeReceiptItem({ qty: 4, unitPrice: 0, ocrTotalPrice: 10000 });
-    const [first, second] = calcSplitAmounts(item, 1);
+    const [first, second] = calcSplitAmounts(item, 1, 'UZS');
     expect(first).toBe(2500);
     expect(second).toBe(7500);
   });
 
+  it('в долларах предпросмотр показывает центы', () => {
+    const item = makeReceiptItem({ qty: 2, unitPrice: 0, ocrTotalPrice: 10.5 });
+    expect(calcSplitAmounts(item, 1, 'USD')).toEqual([5.25, 5.25]);
+  });
+
   it('returns [0,0] when firstQty is 0', () => {
     const item = makeReceiptItem({ qty: 4, unitPrice: 2500, ocrTotalPrice: null });
-    expect(calcSplitAmounts(item, 0)).toEqual([0, 0]);
+    expect(calcSplitAmounts(item, 0, 'UZS')).toEqual([0, 0]);
   });
 
   it('returns [0,0] when secondQty would be 0', () => {
     const item = makeReceiptItem({ qty: 4, unitPrice: 2500, ocrTotalPrice: null });
-    expect(calcSplitAmounts(item, 4)).toEqual([0, 0]);
+    expect(calcSplitAmounts(item, 4, 'UZS')).toEqual([0, 0]);
   });
 });
 
@@ -1081,6 +1115,26 @@ describe('useReceiptWizard — ручной режим и мульти-фото'
     expect(wizard.ocrTotalAmount.value).toBeNull();
   });
 
+  it('startManualMode начинает другой чек: от распознанного ничего не остаётся', async () => {
+    server.use(
+      http.post('*/api/receipts/scan', () =>
+        HttpResponse.json(makeOcrResponse({ serviceChargePercent: 10 })),
+      ),
+    );
+    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    wizard.addFile(makeJpeg('1.jpg'));
+    wizard.scanReceipt();
+    await flushPromises();
+    wizard.resetPhoto();
+
+    wizard.startManualMode('UZS');
+
+    expect(wizard.items.value).toMatchObject([{ name: '', unitPrice: 0 }]);
+    expect(wizard.charges.value).toEqual([]);
+    expect(wizard.storeName.value).toBeNull();
+    expect(wizard.formData.value.description).toBe('');
+  });
+
   it('новый снимок возвращает авто-сбор после ручного отказа', async () => {
     const ocrFor = (name: string, amount: number) =>
       makeOcrResponse({
@@ -1215,6 +1269,43 @@ describe('useSubmitStep via useReceiptWizard — «Платил не я»', () =
 
     expect(wizard.payerId.value).toBeNull();
   });
+
+  it('за плательщика чека теперь платит другой: выбор сбрасывается', async () => {
+    const { wizard } = await setupWizardWithPayer();
+    const [me, anya] = wizard.participants.value;
+    wizard.setPayer(anya.id);
+
+    wizard.setPaidBy(anya.id, me.id);
+    expect(wizard.payerId.value).toBeNull();
+
+    wizard.setPaidBy(anya.id, null);
+    expect(wizard.payer.value).toBeNull();
+  });
+
+  it('чужая оплата убирает второй счёт, а первый не бывает вторым', async () => {
+    const { wizard } = await setupWizardWithPayer();
+    wizard.formData.value.secondPart = { accountId: 'acc-2', amount: 100 };
+
+    wizard.setAccount('acc-2');
+    expect(wizard.formData.value.secondPart).toEqual({ accountId: null, amount: 100 });
+
+    wizard.setPayer(wizard.participants.value[1].id);
+    expect(wizard.formData.value.secondPart).toBeNull();
+  });
+});
+
+describe('useSubmitStep — доли в валюте с центами', () => {
+  it('доли сходятся с итогом чека до цента', () => {
+    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    wizard.startManualMode('USD');
+    wizard.updateItem(wizard.items.value[0].id, { name: 'Pizza', unitPrice: 25 });
+    wizard.addCharge({ label: 'Tip', type: 'percent', percent: 10.2 });
+    ['Я', 'Аня', 'Роберт'].forEach((name, i) => wizard.addParticipant(name, i === 0));
+    wizard.assignAllToEveryone();
+
+    expect(wizard.totalAmount.value).toBe(27.55);
+    expect(wizard.participantSummaries.value.map((p) => p.total)).toEqual([9.18, 9.18, 9.19]);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1231,6 +1322,15 @@ describe('useItemsStep — сверка суммы с чеком', () => {
 
     step.dismissMismatch();
     expect(step.totalMismatch.value).toBeNull();
+  });
+
+  it('разница в долларах без хвостов двоичной дроби', () => {
+    const step = mountComposable(() => useItemsStep());
+    step.currency.value = 'USD';
+    step.items.value = [makeReceiptItem({ qty: 1, unitPrice: 50.07 })];
+    step.setOcrTotalAmount(75.4);
+
+    expect(step.totalMismatch.value?.diff).toBe(25.33);
   });
 
   it('нет mismatch без ocrTotalAmount и при расхождении в пределах 1%', () => {
@@ -1603,7 +1703,7 @@ describe('useReceiptWizard — свободный переход между ре
     expect(wizard.currentStep.value).toBe(2);
   });
 
-  it('в «Оплату» без участников приводит к выбору людей', () => {
+  it('в «Итог» без участников приводит к выбору людей', () => {
     const wizard = onItems();
     expect(wizard.goToStep(4)).toBe('no-participants');
     expect(wizard.currentStep.value).toBe(3);

@@ -2,10 +2,12 @@ import { computed, ref, watch } from 'vue';
 import { usePreferredReducedMotion, watchDebounced } from '@vueuse/core';
 import { useHaptics } from '@/shared/lib/haptics';
 import { DEVELOP_MS, usePhotoStep, type OcrResult } from './usePhotoStep';
-import { useItemsStep, type ExpectedOperation } from './useItemsStep';
+import { isBlankItem, useItemsStep, type ExpectedOperation } from './useItemsStep';
 import { useRemovedItems } from './useRemovedItems';
 import { uid } from './uid';
 import { useParticipantsStep } from './useParticipantsStep';
+import { otherPayers } from './personName';
+import { itemProblem } from './receiptText';
 import { useLastParty } from './useLastParty';
 import { useReceiptDraft } from './useReceiptDraft';
 import { useSubmitStep } from './useSubmitStep';
@@ -46,7 +48,7 @@ export function useReceiptWizard(
 
   /** Первая позиция без названия или без цены — с ней дальше нельзя. */
   const firstInvalidItem = computed(
-    () => items.value.find((item) => !item.name.trim() || item.unitPrice <= 0) ?? null,
+    () => items.value.find((item) => itemProblem(item) !== null) ?? null,
   );
 
   // Step 3: Participants (delegated to useParticipantsStep)
@@ -112,7 +114,8 @@ export function useReceiptWizard(
     userCharges.value = draft.charges;
     gapDismissed.value = draft.gapDismissed ?? false;
     participants.value = draft.participants;
-    submitStep.payerId.value = draft.payerId;
+    // По операции из импорта платил владелец счёта, что бы ни лежало в черновике
+    submitStep.payerId.value = importedId() ? null : draft.payerId;
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
     manualMode.value = draft.manualMode;
@@ -163,9 +166,10 @@ export function useReceiptWizard(
     return blocked ? 'no-participants' : null;
   }
 
-  // Полосы удалённых строк живут до ухода из режима «Позиции»
   watch(currentStep, (step) => {
+    // Полосы удалённых строк живут до ухода из режима «Позиции»
     if (step !== STEP.items) removedItems.clear();
+    submitStep.submitError.value = null;
   });
 
   // Step 1: Photo (delegated to usePhotoStep)
@@ -238,19 +242,38 @@ export function useReceiptWizard(
     manualMode.value = true;
     currency.value = defaultCurrency;
     formData.value.currency = defaultCurrency;
+    // Это другой чек: от прежнего ничего не остаётся
     setOcrTotalAmount(null);
-    if (items.value.length === 0) {
-      itemsStep.addItem();
-    }
+    items.value = [];
+    userCharges.value = [];
+    storeName.value = null;
+    formData.value.description = '';
+    formData.value.date = Date.now();
+    itemsStep.addItem();
     goNext();
   }
 
-  // Удаление участника сбрасывает его и как выбранного плательщика чека
-  function removeParticipantAndSyncPayer(id: string) {
+  /** Пустую строку возвращать незачем: она уходит без полосы «Вернуть». */
+  function deleteItem(id: string) {
+    const item = items.value.find((i) => i.id === id);
+    if (item && isBlankItem(item)) items.value = items.value.filter((i) => i.id !== id);
+    else removedItems.remove(id);
+  }
+
+  /** Чек оплатил тот, кого удалили или за кого теперь платит другой: выбор сбрасывается. */
+  function dropLostPayer() {
+    const isKept = otherPayers(participants.value).some((p) => p.id === submitStep.payerId.value);
+    if (!isKept) submitStep.setPayer(null);
+  }
+
+  function removeParticipant(id: string) {
     participantsStep.removeParticipant(id);
-    if (submitStep.payerId.value === id) {
-      submitStep.payerId.value = null;
-    }
+    dropLostPayer();
+  }
+
+  function setPaidBy(id: string, paidById: string | null) {
+    participantsStep.setPaidBy(id, paidById);
+    dropLostPayer();
   }
 
   return {
@@ -281,12 +304,13 @@ export function useReceiptWizard(
     discardDraft,
     // Строки листа вместе с полосами «удалено — Вернуть»
     sheetRows: removedItems.rows,
-    deleteItem: removedItems.remove,
+    deleteItem,
     restoreItem: removedItems.restore,
     splitItem: (id: string, firstQty: number) =>
       removedItems.replaceRow(id, () => itemsStep.splitItem(id, firstQty)),
     explodeItem: (id: string) => removedItems.replaceRow(id, () => itemsStep.explodeItem(id)),
     // Overrides
-    removeParticipant: removeParticipantAndSyncPayer,
+    removeParticipant,
+    setPaidBy,
   };
 }

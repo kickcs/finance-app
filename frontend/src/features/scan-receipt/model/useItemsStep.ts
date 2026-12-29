@@ -1,6 +1,13 @@
 import { ref, computed } from 'vue';
 import { useHaptics } from '@/shared/lib/haptics';
-import { calcLineTotal, calcLineTotalWithCharges, getTotalChargesAmount } from './calcLineTotal';
+import { roundAmount } from '@/shared/lib/format/currency';
+import {
+  calcLineTotal,
+  calcSplitAmounts,
+  calcTotalsWithCharges,
+  getTotalChargesAmount,
+  splitEvenly,
+} from './calcLineTotal';
 import { uid } from './uid';
 import type { ReceiptItem, ReceiptCharge, AmountReceiptCharge } from './types';
 
@@ -38,7 +45,7 @@ const MAX_EXPLODE_LINES = 10;
 /**
  * Можно ли разложить позицию по 1 шт на строку: целое qty в диапазоне
  * [2, MAX_EXPLODE_LINES]. Единый источник правды — используется и моделью
- * (explodeItem), и UI (кнопка в SplitItemModal), чтобы правило не разъезжалось.
+ * (explodeItem), и UI (кнопка в SplitItemSheet), чтобы правило не разъезжалось.
  */
 export function canExplodeItem(item: Pick<ReceiptItem, 'qty'>): boolean {
   return Number.isInteger(item.qty) && item.qty >= 2 && item.qty <= MAX_EXPLODE_LINES;
@@ -47,6 +54,11 @@ export function canExplodeItem(item: Pick<ReceiptItem, 'qty'>): boolean {
 /** Можно ли разделить на две строки: в каждой должно остаться хотя бы 0.01. */
 export function canSplitItem(item: Pick<ReceiptItem, 'qty'>): boolean {
   return item.qty >= 0.02;
+}
+
+/** Строка, в которую ещё ничего не вписали. */
+export function isBlankItem(item: ReceiptItem): boolean {
+  return !item.name.trim() && item.unitPrice === 0 && !item.ocrTotalPrice;
 }
 
 export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => null) {
@@ -67,10 +79,15 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
   const mismatchDismissed = ref(false);
 
   // Computed
-  const subtotal = computed(() => items.value.reduce((sum, item) => sum + calcLineTotal(item), 0));
+  const subtotal = computed(() =>
+    roundAmount(
+      items.value.reduce((sum, item) => sum + calcLineTotal(item), 0),
+      currency.value,
+    ),
+  );
 
   const userChargesAmount = computed(() =>
-    getTotalChargesAmount(subtotal.value, userCharges.value),
+    getTotalChargesAmount(subtotal.value, userCharges.value, currency.value),
   );
 
   /**
@@ -85,7 +102,7 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     if (!op || op.amount <= 0 || op.currency !== currency.value) return null;
     // Без позиций сбор был бы равен всей сумме операции
     if (subtotal.value <= 0) return null;
-    const gap = op.amount - subtotal.value - userChargesAmount.value;
+    const gap = roundAmount(op.amount - subtotal.value - userChargesAmount.value, currency.value);
     if (gap <= 0) return null;
     return {
       id: GAP_CHARGE_ID,
@@ -107,9 +124,13 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
    */
   const autoChargeId = computed(() => gapCharge.value?.id ?? null);
 
-  const chargesAmount = computed(() => getTotalChargesAmount(subtotal.value, charges.value));
+  const chargesAmount = computed(() =>
+    getTotalChargesAmount(subtotal.value, charges.value, currency.value),
+  );
 
-  const totalAmount = computed(() => subtotal.value + chargesAmount.value);
+  const totalAmount = computed(() =>
+    roundAmount(subtotal.value + chargesAmount.value, currency.value),
+  );
 
   // Расхождение суммы позиций+сборов с итогом чека (>1% — предупреждаем).
   // Считается без сбора по операции: он закрыл бы собой и нераспознанную позицию.
@@ -121,7 +142,7 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     const itemsTotal = subtotal.value + userChargesAmount.value;
     if (matches(itemsTotal)) return null;
     return {
-      diff: ocr - itemsTotal,
+      diff: roundAmount(ocr - itemsTotal, currency.value),
       itemsTotal,
       coveredByGap: gapCharge.value !== null && matches(totalAmount.value),
     };
@@ -165,9 +186,13 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     trigger('selection');
   }
 
+  const totalsWithCharges = computed(() =>
+    calcTotalsWithCharges(items.value, chargesAmount.value, currency.value),
+  );
+
   // Per-item charge-inclusive price (proportionally distributed) — used by submit/split
   function getItemWithChargesTotal(item: ReceiptItem): number {
-    return calcLineTotalWithCharges(item, charges.value, subtotal.value);
+    return totalsWithCharges.value.get(item.id) ?? calcLineTotal(item);
   }
 
   // Item editing
@@ -218,14 +243,14 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     const secondQty = original.qty - firstQty;
     if (firstQty <= 0 || secondQty <= 0) return;
 
-    const ratio1 = firstQty / original.qty;
+    const [firstTotal, secondTotal] = calcSplitAmounts(original, firstQty, currency.value);
 
     const item1: ReceiptItem = {
       id: uid(),
       name: `${original.name} (1/2)`,
       qty: firstQty,
       unitPrice: original.unitPrice,
-      ocrTotalPrice: original.ocrTotalPrice ? Math.round(original.ocrTotalPrice * ratio1) : null,
+      ocrTotalPrice: original.ocrTotalPrice ? firstTotal : null,
       assignedParticipantIds: [],
     };
 
@@ -234,9 +259,7 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
       name: `${original.name} (2/2)`,
       qty: secondQty,
       unitPrice: original.unitPrice,
-      ocrTotalPrice: original.ocrTotalPrice
-        ? original.ocrTotalPrice - Math.round(original.ocrTotalPrice * ratio1)
-        : null,
+      ocrTotalPrice: original.ocrTotalPrice ? secondTotal : null,
       assignedParticipantIds: [],
     };
 
@@ -252,19 +275,16 @@ export function useItemsStep(expectedOp: () => ExpectedOperation | null = () => 
     const qty = original.qty;
     if (!canExplodeItem(original)) return;
 
-    const perLineOcr =
-      original.ocrTotalPrice !== null ? Math.floor(original.ocrTotalPrice / qty) : null;
+    const ocrShares =
+      original.ocrTotalPrice === null
+        ? null
+        : splitEvenly(original.ocrTotalPrice, qty, currency.value);
     const lines: ReceiptItem[] = Array.from({ length: qty }, (_, i) => ({
       id: uid(),
       name: `${original.name} (${i + 1}/${qty})`,
       qty: 1,
       unitPrice: original.unitPrice,
-      ocrTotalPrice:
-        original.ocrTotalPrice === null || perLineOcr === null
-          ? null
-          : i === qty - 1
-            ? original.ocrTotalPrice - perLineOcr * (qty - 1)
-            : perLineOcr,
+      ocrTotalPrice: ocrShares?.[i] ?? null,
       assignedParticipantIds: [],
     }));
     items.value.splice(idx, 1, ...lines);

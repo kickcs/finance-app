@@ -1,4 +1,12 @@
-import { computed, ref, watch, onUnmounted, type ComputedRef } from 'vue';
+import {
+  computed,
+  ref,
+  toValue,
+  watch,
+  onUnmounted,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+} from 'vue';
 import { usePreferredReducedMotion } from '@vueuse/core';
 
 const DEFAULT_DURATION = 400;
@@ -20,9 +28,8 @@ function easeOutCubic(t: number): number {
  */
 export function useCountUp<K extends string>(
   getters: Record<K, () => number>,
-  options: { duration?: number } = {},
+  options: { duration?: MaybeRefOrGetter<number> } = {},
 ): Record<K, ComputedRef<number>> {
-  const duration = options.duration ?? DEFAULT_DURATION;
   const reducedMotion = usePreferredReducedMotion();
 
   const keys = Object.keys(getters) as K[];
@@ -32,6 +39,7 @@ export function useCountUp<K extends string>(
   let from: Record<K, number> | null = null;
   let to: Record<K, number> | null = null;
   let startTime = 0;
+  let duration = DEFAULT_DURATION;
 
   function tick(now: number) {
     if (!from || !to) return;
@@ -73,6 +81,7 @@ export function useCountUp<K extends string>(
       from = { ...current.value };
       to = nextTo;
       startTime = performance.now();
+      duration = toValue(options.duration) ?? DEFAULT_DURATION;
       rafId = requestAnimationFrame(tick);
     },
   );

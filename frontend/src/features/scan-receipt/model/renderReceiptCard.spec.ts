@@ -8,7 +8,7 @@ import {
 } from './renderReceiptCard';
 
 function item(over: Partial<ParticipantSummaryItem> = {}): ParticipantSummaryItem {
-  return { id: 'i', name: 'Плов', lineTotal: 100, share: 100, sharedWith: 1, ...over };
+  return { id: 'i', name: 'Плов', qty: 1, lineTotal: 100, share: 100, sharedWith: 1, ...over };
 }
 
 function participant(over: Partial<ParticipantSummary> = {}): ParticipantSummary {

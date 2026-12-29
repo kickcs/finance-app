@@ -21,6 +21,7 @@ export interface Participant {
 export interface ParticipantSummaryItem {
   id: string;
   name: string;
+  qty: number;
   lineTotal: number;
   share: number;
   sharedWith: number;

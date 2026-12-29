@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
-import { UButton, UIcon, UModal, UToggle, useToast } from '@/shared/ui';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { computed, ref, watch } from 'vue';
+import { UButton, UIcon, UToggle, useToast } from '@/shared/ui';
+import { UOverlay } from '@/shared/ui/overlay';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { cn } from '@/shared/lib/utils';
 import { useHaptics } from '@/shared/lib/haptics';
@@ -10,18 +10,14 @@ import { useProfile } from '@/shared/api';
 import { usePaymentMethods } from '@/entities/payment-method';
 import { receiptApi, type SharedReceiptPayload } from '../api/receiptApi';
 import { formatChargeDisplay } from '../model/formatCharge';
-import type { ParticipantSummary, ReceiptCharge } from '../model/types';
+import { plainAmount } from '../model/receiptText';
+import type { ReceiptShareData } from '../model/renderReceiptCard';
+import ChoiceChip from './ChoiceChip.vue';
+import FormField from './fields/FormField.vue';
+import SmoothHeight from './SmoothHeight.vue';
+import { ACCENT, FIELD, FOCUS_RING, INK, LINK, MUTED, SURFACE } from './styles';
 
-const props = defineProps<{
-  open: boolean;
-  participantSummaries: ParticipantSummary[];
-  charges: ReceiptCharge[];
-  storeName: string | null;
-  totalAmount: number;
-  subtotal: number;
-  date: number;
-  currency: string;
-}>();
+const props = defineProps<{ open: boolean; receipt: ReceiptShareData }>();
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
@@ -51,7 +47,22 @@ const createError = ref<string | null>(null);
 
 const canShareNative = typeof navigator !== 'undefined' && !!navigator.share;
 
-const participantsCount = computed(() => props.participantSummaries.length);
+/** Реквизиты, которые уйдут в ссылку: отмеченные сохранённые и разовые. */
+const pickedMethods = computed(() => [
+  ...paymentMethods.value
+    .filter((m) => selectedMethodIds.value.has(m.id))
+    .map((m) => ({ label: m.label, value: m.value })),
+  ...customMethods.value,
+]);
+
+const summary = computed(() => {
+  const { storeName, totalAmount, currency, participants } = props.receipt;
+  const count = participants.length;
+  const people = pluralize(count, 'участника', 'участников', 'участников');
+  const total = plainAmount(totalAmount, currency);
+  const contents = `Доли ${count} ${people}${pickedMethods.value.length > 0 ? ' и реквизиты' : ''}`;
+  return `${storeName || 'Чек'}, ${total}. ${contents}.`;
+});
 
 watch(
   () => props.open,
@@ -106,20 +117,18 @@ function removeCustomMethod(index: number) {
 }
 
 function buildPayload(): SharedReceiptPayload {
-  const selected = paymentMethods.value
-    .filter((m) => selectedMethodIds.value.has(m.id))
-    .map((m) => ({ label: m.label, value: m.value }));
+  const { storeName, date, currency, totalAmount, subtotal, charges, participants } = props.receipt;
 
   return {
-    storeName: props.storeName,
-    date: props.date,
-    currency: props.currency,
-    totalAmount: props.totalAmount,
-    subtotal: props.subtotal,
-    charges: props.charges
+    storeName,
+    date,
+    currency,
+    totalAmount,
+    subtotal,
+    charges: charges
       .filter((c) => c.enabled)
-      .map((c) => ({ label: c.label, display: formatChargeDisplay(c, props.currency) })),
-    participants: props.participantSummaries.map((p) => ({
+      .map((c) => ({ label: c.label, display: formatChargeDisplay(c, currency) })),
+    participants: participants.map((p) => ({
       name: p.name,
       color: p.color,
       isMe: p.isMe,
@@ -132,7 +141,7 @@ function buildPayload(): SharedReceiptPayload {
         lineTotal: item.lineTotal,
       })),
     })),
-    paymentMethods: [...selected, ...customMethods.value],
+    paymentMethods: pickedMethods.value,
     ownerName: profile.value?.name ?? null,
   };
 }
@@ -166,212 +175,139 @@ async function copyLink() {
 
 async function shareLink() {
   if (!createdUrl.value) return;
-  if (canShareNative) {
-    try {
-      await navigator.share({
-        title: props.storeName ? `Чек из ${props.storeName}` : 'Чек',
-        url: createdUrl.value,
-      });
-      return;
-    } catch {
-      // отменил шаринг — ничего не делаем
-      return;
-    }
+  if (!canShareNative) {
+    await copyLink();
+    return;
   }
-  await copyLink();
+  const { storeName } = props.receipt;
+  const title = storeName ? `Чек из ${storeName}` : 'Чек';
+  await navigator.share({ title, url: createdUrl.value }).catch(() => {
+    // Окно отправки закрыли — это не ошибка
+  });
 }
 </script>
 
 <template>
-  <UModal
+  <UOverlay
     :model-value="open"
     title="Ссылка на чек"
+    desktop="dialog"
     @update:model-value="emit('update:open', $event)"
   >
-    <div class="space-y-4">
-      <!-- Сводка -->
-      <div
-        class="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-light dark:bg-surface-dark"
-      >
-        <div class="min-w-0 mr-3">
-          <p
-            class="text-sm font-medium text-text-primary-light dark:text-text-primary-dark truncate"
-          >
-            {{ storeName || 'Чек' }}
-          </p>
-          <p class="text-xs text-text-tertiary-light dark:text-text-tertiary-dark">
-            {{ participantsCount }}
-            {{ pluralize(participantsCount, 'участник', 'участника', 'участников') }} · доли и
-            реквизиты по ссылке
-          </p>
-        </div>
-        <span class="text-sm font-bold text-primary tabular-nums shrink-0">
-          {{ formatCurrency(totalAmount, currency) }}
-        </span>
-      </div>
+    <p :class="cn('mb-3 break-words', MUTED)">{{ summary }}</p>
 
-      <!-- Ссылка уже создана -->
-      <template v-if="createdUrl">
-        <div
-          class="flex items-center gap-2 px-3 py-3 rounded-xl bg-primary/5 border border-primary/20"
+    <template v-if="createdUrl">
+      <div :class="cn('flex h-12 items-center gap-2.5 rounded-xl pl-3.5 pr-0.5', SURFACE, INK)">
+        <UIcon name="link" size="sm" :class="cn('shrink-0', MUTED)" />
+        <span class="min-w-0 flex-1 select-all truncate font-medium">{{ createdUrl }}</span>
+        <button
+          type="button"
+          aria-label="Копировать ссылку"
+          :class="
+            cn('flex size-11 shrink-0 items-center justify-center rounded-lg', ACCENT, FOCUS_RING)
+          "
+          @click="copyLink"
         >
-          <UIcon name="link" size="sm" class="text-primary shrink-0" />
-          <p class="flex-1 min-w-0 text-sm font-medium text-primary truncate select-all">
-            {{ createdUrl }}
-          </p>
+          <UIcon name="content_copy" size="sm" />
+        </button>
+      </div>
+      <p :class="cn('mt-2 text-body-sm', MUTED)">
+        Чек откроется у любого, кому переслали ссылку. Приложение ставить не нужно.
+      </p>
+    </template>
+
+    <SmoothHeight v-else>
+      <FormField group label="Куда переводить">
+        <div class="flex flex-wrap items-center gap-2">
+          <ChoiceChip
+            v-for="method in paymentMethods"
+            :key="method.id"
+            :selected="selectedMethodIds.has(method.id)"
+            @click="toggleMethod(method.id)"
+          >
+            {{ method.label }}
+          </ChoiceChip>
+          <ChoiceChip
+            v-for="(method, index) in customMethods"
+            :key="`custom-${index}`"
+            selected
+            :aria-label="`Убрать: ${method.label}`"
+            @click="removeCustomMethod(index)"
+          >
+            {{ method.label }}
+            <UIcon name="close" size="xs" />
+          </ChoiceChip>
           <button
+            v-if="!addFormOpen"
             type="button"
-            aria-label="Копировать ссылку"
-            class="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center text-primary active:scale-90 transition-transform shrink-0"
-            @click="copyLink"
-          >
-            <UIcon name="content_copy" size="sm" />
-          </button>
-        </div>
-        <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
-          Открыть чек может любой, у кого есть ссылка, — приложение не требуется
-        </p>
-      </template>
-
-      <!-- Настройка реквизитов (до создания) -->
-      <template v-else>
-        <div>
-          <p
-            class="text-xs font-semibold text-text-tertiary-light dark:text-text-tertiary-dark uppercase tracking-wide mb-2"
-          >
-            Куда переводить
-          </p>
-
-          <div
-            v-if="paymentMethods.length > 0 || customMethods.length > 0"
-            class="flex flex-wrap gap-1.5 mb-2"
-          >
-            <button
-              v-for="method in paymentMethods"
-              :key="method.id"
-              type="button"
-              :aria-pressed="selectedMethodIds.has(method.id)"
-              :class="
-                cn(
-                  'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium transition-all active:scale-95 border',
-                  selectedMethodIds.has(method.id)
-                    ? 'bg-primary/10 border-primary/30 text-primary'
-                    : 'bg-surface-light dark:bg-surface-dark border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark',
-                )
-              "
-              @click="toggleMethod(method.id)"
-            >
-              <UIcon :name="selectedMethodIds.has(method.id) ? 'check' : 'credit_card'" size="xs" />
-              {{ method.label }}
-            </button>
-
-            <span
-              v-for="(method, index) in customMethods"
-              :key="`custom-${index}`"
-              class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-primary/10 border border-primary/30 text-primary"
-            >
-              {{ method.label }}
-              <button
-                type="button"
-                :aria-label="`Убрать ${method.label}`"
-                class="text-primary/60 hover:text-danger transition-colors"
-                @click="removeCustomMethod(index)"
-              >
-                <UIcon name="close" size="xs" />
-              </button>
-            </span>
-          </div>
-
-          <!-- Форма добавления реквизитов -->
-          <div v-if="addFormOpen" class="space-y-2">
-            <input
-              v-model="newLabel"
-              type="text"
-              placeholder="Название — например, Карта Humo"
-              aria-label="Название реквизитов"
-              maxlength="50"
-              class="w-full px-3 py-2.5 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark placeholder:text-text-tertiary-light dark:placeholder:text-text-tertiary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-            />
-            <input
-              v-model="newValue"
-              type="text"
-              placeholder="Номер карты или телефона"
-              aria-label="Номер карты или телефона"
-              maxlength="100"
-              class="w-full px-3 py-2.5 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-sm font-medium text-text-primary-light dark:text-text-primary-dark placeholder:text-text-tertiary-light dark:placeholder:text-text-tertiary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 tabular-nums"
-              @keydown.enter.prevent="addMethod"
-            />
-            <div class="flex items-center justify-between gap-3 px-0.5">
-              <div class="min-w-0">
-                <p class="text-sm font-medium text-text-primary-light dark:text-text-primary-dark">
-                  Сохранить для будущих чеков
-                </p>
-                <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark">
-                  Реквизиты увидят все, у кого есть ссылка
-                </p>
-              </div>
-              <UToggle v-model="saveForFuture" aria-label="Сохранить для будущих чеков" />
-            </div>
-            <div class="flex gap-2">
-              <UButton
-                variant="secondary"
-                size="md"
-                class="flex-1"
-                :disabled="!newMethodValid"
-                @click="addMethod"
-              >
-                Добавить
-              </UButton>
-              <UButton variant="ghost" size="md" @click="addFormOpen = false">Отмена</UButton>
-            </div>
-          </div>
-
-          <button
-            v-else
-            type="button"
-            class="flex items-center justify-center gap-2 w-full px-4 py-2.5 rounded-xl border border-dashed border-border-light dark:border-border-dark text-text-secondary-light dark:text-text-secondary-dark hover:border-primary/40 hover:text-primary active:scale-[0.98] transition-all"
+            :class="cn(LINK, 'flex items-center gap-1.5 px-1 text-sm')"
             @click="addFormOpen = true"
           >
             <UIcon name="add" size="xs" />
-            <span class="text-body-sm font-medium">Добавить реквизиты</span>
+            Реквизиты
           </button>
-
-          <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark mt-2">
-            Можно и без реквизитов — тогда по ссылке будут только доли
-          </p>
         </div>
+      </FormField>
 
-        <Transition name="section-slide">
-          <p v-if="createError" class="text-sm text-danger flex items-center gap-2">
-            <UIcon name="error" size="sm" class="flex-shrink-0" />
-            {{ createError }}
-          </p>
-        </Transition>
-      </template>
-    </div>
-
-    <template #actions>
-      <div v-if="createdUrl" class="flex flex-col gap-2 w-full">
-        <UButton variant="primary" size="lg" full-width @click="shareLink">
-          <UIcon name="share" size="sm" class="mr-2" />
-          Поделиться
+      <div v-if="addFormOpen" class="mt-3 space-y-3">
+        <FormField label="Название">
+          <input
+            v-model="newLabel"
+            type="text"
+            placeholder="Например, карта Humo"
+            autocomplete="off"
+            maxlength="50"
+            :class="FIELD"
+          />
+        </FormField>
+        <FormField label="Номер карты или телефона">
+          <input
+            v-model="newValue"
+            type="text"
+            inputmode="tel"
+            placeholder="8600 0000 0000 0000"
+            autocomplete="off"
+            maxlength="100"
+            :class="cn(FIELD, 'tabular-nums')"
+            @keydown.enter.prevent="addMethod"
+          />
+        </FormField>
+        <div :class="cn('flex min-h-11 items-center justify-between gap-3 text-sm', INK)">
+          Сохранить для будущих чеков
+          <UToggle
+            v-model="saveForFuture"
+            aria-label="Сохранить для будущих чеков"
+            class="h-11 items-center"
+          />
+        </div>
+        <p :class="cn('text-body-sm', MUTED)">Номер увидят все, у кого есть ссылка.</p>
+        <UButton
+          variant="secondary"
+          size="xl"
+          full-width
+          :disabled="!newMethodValid"
+          @click="addMethod"
+        >
+          Добавить реквизиты
         </UButton>
       </div>
-      <UButton
-        v-else
-        variant="primary"
-        size="lg"
-        full-width
-        :loading="isCreating"
-        @click="createLink"
+
+      <p :class="cn('mt-3 text-body-sm', MUTED)">Без реквизитов по ссылке видны только доли.</p>
+      <p
+        v-if="createError"
+        role="alert"
+        class="mt-3 flex items-start gap-2 text-sm font-medium text-danger"
       >
-        <UIcon name="link" size="sm" class="mr-2" />
+        <UIcon name="error" size="sm" class="mt-px shrink-0" />
+        {{ createError }}
+      </p>
+    </SmoothHeight>
+
+    <template #footer>
+      <UButton v-if="createdUrl" size="xl" full-width @click="shareLink">Поделиться</UButton>
+      <UButton v-else size="xl" full-width :loading="isCreating" @click="createLink">
         Создать ссылку
       </UButton>
     </template>
-  </UModal>
+  </UOverlay>
 </template>
-
-<style>
-@import './transitions.css';
-</style>

@@ -19,11 +19,11 @@ export const SHEET_MODES: Record<SheetMode, SheetModeInfo> = {
   },
   people: {
     label: 'Кто',
-    action: { label: 'Дальше', description: 'Дальше: оплата' },
+    action: { label: 'Дальше', description: 'Дальше: итог' },
     next: STEP.payment,
   },
   payment: {
-    label: 'Оплата',
+    label: 'Итог',
     action: { label: 'Записать', description: 'Записать чек' },
     next: null,
   },

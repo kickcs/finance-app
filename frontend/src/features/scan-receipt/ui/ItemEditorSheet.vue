@@ -1,16 +1,24 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, useTemplateRef } from 'vue';
-import { UButton, UIcon, UModal } from '@/shared/ui';
-import { getCurrencySymbol } from '@/shared/lib/format/currency';
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue';
+import { UButton } from '@/shared/ui';
+import { UOverlay } from '@/shared/ui/overlay';
 import { useHaptics } from '@/shared/lib/haptics';
+import { cn } from '@/shared/lib/utils';
 import { calcLineTotal } from '../model/calcLineTotal';
-import { canSplitItem } from '../model/useItemsStep';
+import { itemProblem, plainAmount, type ItemProblem } from '../model/receiptText';
 import type { ReceiptItem } from '../model/types';
+import { canSplitItem, isBlankItem } from '../model/useItemsStep';
+import FormField from './fields/FormField.vue';
+import NumberField from './fields/NumberField.vue';
+import QuantityStepper from './fields/QuantityStepper.vue';
+import { CHIP, CHIP_OFF, FIELD, MUTED } from './styles';
 
 const props = defineProps<{
   open: boolean;
   item: ReceiptItem | null;
   currency: string;
+  /** Позиция не пустила дальше: сразу сказать, чего в ней не хватает. */
+  showProblem: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -22,228 +30,156 @@ const emit = defineEmits<{
 
 const { trigger } = useHaptics();
 
-const name = ref('');
-const qty = ref(1);
-const unitPrice = ref(0);
-const lineTotal = ref(0);
-// true, когда пользователь правил qty/цену/итог — тогда ocrTotalPrice сбросится
+const nameInput = useTemplateRef<HTMLInputElement>('nameInput');
+const priceField = useTemplateRef('priceField');
+
+// Черновик: крестик закрывает шторку без сохранения
+const draft = reactive({ name: '', qty: 1, unitPrice: 0, lineTotal: 0 });
+/** Итог из чека живёт, пока пользователь не поправил количество или цену. */
 const amountsTouched = ref(false);
+/** Только что добавлена: вписанное сохраняем сразу, свайп и «Назад» его не потеряют. */
+const isNew = ref(false);
 
-const nameInputRef = useTemplateRef<HTMLInputElement>('nameInput');
-const priceInputRef = useTemplateRef<HTMLInputElement>('priceInput');
-
-const currencySymbol = computed(() => getCurrencySymbol(props.currency));
-const canSplit = computed(() => !!props.item && canSplitItem(props.item));
+const problem = computed(() => (props.showProblem ? itemProblem(draft) : null));
+const errorFor = (field: ItemProblem['field']) =>
+  problem.value?.field === field ? problem.value.text : undefined;
+const canSave = computed(() => draft.qty > 0);
+const canSplit = computed(() => canSplitItem(draft) && draft.unitPrice > 0);
 
 watch(
   () => props.open,
-  (open) => {
+  async (open) => {
     if (!open || !props.item) return;
-    name.value = props.item.name;
-    qty.value = props.item.qty;
-    unitPrice.value = props.item.unitPrice;
-    lineTotal.value = calcLineTotal(props.item);
+    const { name, qty, unitPrice } = props.item;
+    Object.assign(draft, { name, qty, unitPrice, lineTotal: calcLineTotal(props.item) });
     amountsTouched.value = false;
-    if (!props.item.name.trim()) {
-      nextTick(() => nameInputRef.value?.focus());
-    }
+    isNew.value = isBlankItem(props.item);
+    if (name.trim()) return;
+    await nextTick();
+    nameInput.value?.focus();
   },
+  { immediate: true },
 );
 
-function syncTotalFromParts() {
+const roundCents = (value: number) => Math.round(value * 100) / 100;
+
+function setParts(parts: Partial<Pick<ReceiptItem, 'qty' | 'unitPrice'>>) {
+  Object.assign(draft, parts);
+  draft.lineTotal = roundCents(draft.qty * draft.unitPrice);
   amountsTouched.value = true;
-  lineTotal.value = Math.round(qty.value * unitPrice.value * 100) / 100;
 }
 
-function handleQtyInput(event: Event) {
-  qty.value = parseFloat((event.target as HTMLInputElement).value) || 1;
-  syncTotalFromParts();
-}
-
-function handlePriceInput(event: Event) {
-  unitPrice.value = parseFloat((event.target as HTMLInputElement).value) || 0;
-  syncTotalFromParts();
-}
-
-function handleTotalInput(event: Event) {
-  const total = parseFloat((event.target as HTMLInputElement).value) || 0;
+function setTotal(total: number) {
+  draft.lineTotal = total;
+  if (draft.qty > 0) draft.unitPrice = roundCents(total / draft.qty);
   amountsTouched.value = true;
-  lineTotal.value = total;
-  if (qty.value > 0) {
-    unitPrice.value = Math.round((total / qty.value) * 100) / 100;
-  }
 }
 
-function decrementQty() {
-  trigger('selection');
-  qty.value = Math.max(0.01, Math.round((qty.value - 1) * 100) / 100);
-  syncTotalFromParts();
+function saveDraft() {
+  const { name, qty, unitPrice } = draft;
+  emit('save', { name: name.trim(), ...(amountsTouched.value && { qty, unitPrice }) });
 }
 
-function incrementQty() {
-  trigger('selection');
-  qty.value = Math.round((qty.value + 1) * 100) / 100;
-  syncTotalFromParts();
-}
+watch(draft, () => {
+  if (isNew.value && canSave.value) saveDraft();
+});
 
-function handleSave() {
+function handleDone() {
+  if (!canSave.value) return;
   trigger('selection');
-  const updates: Partial<ReceiptItem> = { name: name.value.trim() };
-  if (amountsTouched.value) {
-    updates.qty = qty.value;
-    updates.unitPrice = unitPrice.value;
-  }
-  emit('save', updates);
+  saveDraft();
   emit('update:open', false);
 }
 
 function handleSplit() {
-  emit('update:open', false);
+  saveDraft();
   emit('split');
 }
 
 function handleDelete() {
-  emit('update:open', false);
   emit('delete');
+  emit('update:open', false);
 }
 </script>
 
 <template>
-  <UModal :model-value="open" title="Позиция" @update:model-value="emit('update:open', $event)">
-    <div v-if="item" class="space-y-4">
-      <!-- Название -->
-      <div>
-        <label
-          for="item-editor-name"
-          class="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1.5 block"
-        >
-          Название
-        </label>
+  <UOverlay
+    :model-value="open"
+    title="Позиция"
+    desktop="dialog"
+    @update:model-value="emit('update:open', $event)"
+  >
+    <div class="space-y-3">
+      <FormField label="Название" :error="errorFor('name')">
         <input
-          id="item-editor-name"
           ref="nameInput"
-          v-model="name"
+          v-model="draft.name"
           type="text"
           placeholder="Что купили?"
-          class="w-full px-3 py-3 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-body font-medium text-text-primary-light dark:text-text-primary-dark placeholder:text-text-tertiary-light dark:placeholder:text-text-tertiary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20"
-          @keydown.enter.prevent="priceInputRef?.focus()"
+          autocomplete="off"
+          enterkeyhint="next"
+          :aria-invalid="!!errorFor('name') || undefined"
+          :class="FIELD"
+          @keydown.enter.prevent="priceField?.focus()"
         />
-      </div>
-
-      <!-- Количество + цена -->
-      <div class="flex gap-3">
-        <div class="shrink-0">
-          <span
-            class="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1.5 block"
-          >
-            Количество
-          </span>
-          <div
-            class="flex items-center bg-surface-light dark:bg-surface-dark rounded-xl border border-border-light dark:border-border-dark"
-          >
-            <button
-              type="button"
-              aria-label="Уменьшить количество"
-              class="w-11 h-11 rounded-l-xl flex items-center justify-center text-text-secondary-light dark:text-text-secondary-dark hover:text-primary active:scale-90 transition-all"
-              @click="decrementQty"
-            >
-              <UIcon name="remove" size="sm" />
-            </button>
-            <input
-              :value="qty"
-              type="number"
-              inputmode="decimal"
-              min="0.01"
-              step="0.01"
-              aria-label="Количество"
-              class="w-14 h-11 text-center bg-transparent border-none outline-none text-body font-semibold text-text-primary-light dark:text-text-primary-dark tabular-nums"
-              @input="handleQtyInput"
-            />
-            <button
-              type="button"
-              aria-label="Увеличить количество"
-              class="w-11 h-11 rounded-r-xl flex items-center justify-center text-text-secondary-light dark:text-text-secondary-dark hover:text-primary active:scale-90 transition-all"
-              @click="incrementQty"
-            >
-              <UIcon name="add" size="sm" />
-            </button>
-          </div>
-        </div>
-
-        <div class="flex-1 min-w-0">
-          <label
-            for="item-editor-price"
-            class="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1.5 block"
-          >
-            Цена за единицу
-          </label>
-          <div class="relative">
-            <input
-              id="item-editor-price"
-              ref="priceInput"
-              :value="unitPrice"
-              type="number"
-              inputmode="decimal"
-              min="0"
-              step="0.01"
-              placeholder="0"
-              class="w-full h-11 pl-3 pr-12 rounded-xl bg-surface-light dark:bg-surface-dark border border-border-light dark:border-border-dark text-body font-semibold text-text-primary-light dark:text-text-primary-dark outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 tabular-nums"
-              @input="handlePriceInput"
-              @keydown.enter.prevent="handleSave"
-            />
-            <span
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-body-sm text-text-tertiary-light dark:text-text-tertiary-dark"
-            >
-              {{ currencySymbol }}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Итог строки -->
-      <div>
-        <label
-          for="item-editor-total"
-          class="text-xs font-medium text-text-secondary-light dark:text-text-secondary-dark mb-1.5 block"
-        >
-          Итог строки
-        </label>
-        <div class="relative">
-          <input
-            id="item-editor-total"
-            :value="lineTotal"
-            type="number"
-            inputmode="decimal"
-            min="0"
-            step="0.01"
-            class="w-full h-11 pl-3 pr-12 rounded-xl bg-primary/5 border border-primary/20 text-body font-bold text-primary outline-none focus:border-primary focus:ring-1 focus:ring-primary/20 tabular-nums"
-            @input="handleTotalInput"
-            @keydown.enter.prevent="handleSave"
+      </FormField>
+      <div class="flex gap-2.5">
+        <FormField group label="Количество" class="w-36 shrink-0">
+          <QuantityStepper
+            :model-value="draft.qty"
+            label="Количество"
+            less-label="Меньше"
+            more-label="Больше"
+            @update:model-value="setParts({ qty: $event })"
           />
-          <span class="absolute right-3 top-1/2 -translate-y-1/2 text-body-sm text-primary/60">
-            {{ currencySymbol }}
-          </span>
-        </div>
-        <p class="text-caption text-text-tertiary-light dark:text-text-tertiary-dark mt-1">
-          Правка итога пересчитает цену за единицу
-        </p>
+        </FormField>
+        <FormField label="Цена за единицу" class="flex-1" :error="errorFor('price')">
+          <NumberField
+            ref="priceField"
+            :model-value="draft.unitPrice"
+            enterkeyhint="done"
+            :aria-invalid="!!errorFor('price') || undefined"
+            :class="FIELD"
+            @update:model-value="setParts({ unitPrice: $event })"
+            @keydown.enter.prevent="handleDone"
+          />
+        </FormField>
       </div>
-
-      <!-- Второстепенные действия -->
-      <div class="flex gap-2">
-        <UButton v-if="canSplit" variant="ghost" size="md" class="flex-1" @click="handleSplit">
-          <UIcon name="call_split" size="sm" class="mr-1.5" />
+      <FormField label="Итог строки">
+        <NumberField
+          :model-value="draft.lineTotal"
+          enterkeyhint="done"
+          :class="FIELD"
+          @update:model-value="setTotal"
+          @keydown.enter.prevent="handleDone"
+        />
+      </FormField>
+      <p v-if="draft.qty !== 1" :class="cn('text-body-sm', MUTED)">
+        Если поправить итог, цена за единицу пересчитается.
+      </p>
+      <div class="flex gap-2 pt-0.5">
+        <button
+          v-if="canSplit"
+          type="button"
+          :class="cn(CHIP, CHIP_OFF, 'flex-1')"
+          @click="handleSplit"
+        >
           Разделить
-        </UButton>
-        <UButton variant="ghost" size="md" class="flex-1 text-danger" @click="handleDelete">
-          <UIcon name="delete" size="sm" class="mr-1.5" />
+        </button>
+        <button
+          type="button"
+          :class="cn(CHIP, CHIP_OFF, 'flex-1 text-danger dark:text-danger')"
+          @click="handleDelete"
+        >
           Удалить
-        </UButton>
+        </button>
       </div>
     </div>
 
-    <template #actions>
-      <UButton variant="primary" size="lg" full-width @click="handleSave">Готово</UButton>
+    <template #footer>
+      <UButton size="xl" full-width :disabled="!canSave" @click="handleDone">
+        Готово, {{ plainAmount(draft.lineTotal, currency) }}
+      </UButton>
     </template>
-  </UModal>
+  </UOverlay>
 </template>

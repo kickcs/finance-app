@@ -5,8 +5,6 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useTelegramBackButton } from '@/shared/lib/telegram/useTelegramBackButton';
-import { cn } from '@/shared/lib/utils';
-import { UIcon } from '@/shared/ui';
 import { CaptureStage, ReceiptBoard, STEP, useReceiptWizard } from '@/features/scan-receipt';
 import { useAccounts } from '@/entities/account';
 import { useCategories } from '@/entities/category';
@@ -58,7 +56,7 @@ const doneRoute = computed(() =>
 
 const board = useTemplateRef('board');
 const isCapturing = computed(() => currentStep.value === STEP.capture);
-// Лист лежит под фото уже во время проявки: луч открывает его, а не пустой фон
+// Чек лежит под съёмкой уже во время проявки: она гаснет над ним, а не над пустым фоном
 const hasSheet = computed(() => !isCapturing.value || isDeveloping.value);
 
 // Баннер «Продолжить прошлый чек?» на съёмке
@@ -75,7 +73,7 @@ const draftBanner = computed(() => {
 function handleBack() {
   if (isSubmitting.value || board.value?.dismissDialog()) return;
   if (isSuccess.value) router.replace({ name: doneRoute.value });
-  // Лист уже проступил: «назад» только обрывает проявку, иначе распознанное пропадёт
+  // Чек уже проступил: «назад» только обрывает проявку, иначе распознанное пропадёт
   else if (isDeveloping.value) wizard.finishDeveloping();
   else if (isCapturing.value) router.back();
   else wizard.goBack();
@@ -88,27 +86,6 @@ useTelegramBackButton(handleBack);
   <div
     class="relative h-full min-h-0 w-full flex-1 overflow-hidden bg-background-light dark:bg-background-dark"
   >
-    <header
-      :class="
-        cn(
-          'pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1 px-2 pb-1.5 pt-[calc(0.5rem+var(--safe-area-inset-top))] transition-colors duration-200',
-          hasSheet
-            ? 'bg-background-light/80 text-text-primary-light backdrop-blur-xl dark:bg-background-dark/80 dark:text-text-primary-dark'
-            : 'text-white',
-        )
-      "
-    >
-      <button
-        type="button"
-        aria-label="Назад"
-        class="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        @click="handleBack"
-      >
-        <UIcon name="arrow_back" size="sm" />
-      </button>
-      <h1 class="text-lg font-semibold">Новый чек</h1>
-    </header>
-
     <ReceiptBoard
       v-if="hasSheet"
       ref="board"
@@ -119,6 +96,7 @@ useTelegramBackButton(handleBack);
       :payer-locked="!!importedId"
       :done-route="doneRoute"
       :done-label="importedId ? 'К инбоксу' : 'На главную'"
+      @back="handleBack"
     />
 
     <Transition name="capture">
@@ -131,6 +109,7 @@ useTelegramBackButton(handleBack);
         :is-developing="isDeveloping"
         :ocr-error="wizard.ocrError.value"
         :draft="draftBanner"
+        @back="handleBack"
         @add-file="wizard.addFile"
         @remove-file="wizard.removeFile"
         @reset-photo="wizard.resetPhoto"

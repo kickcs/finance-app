@@ -1,14 +1,10 @@
 <script setup lang="ts">
 import { UIcon } from '@/shared/ui';
 import { cn } from '@/shared/lib/utils';
+import { FOCUS_RING_ON_DARK } from '../styles';
 
-defineProps<{
-  previewUrls: string[];
-  activeIndex: number;
-  /** Идёт распознавание: кадры можно листать, но не менять. */
-  locked: boolean;
-  canAddMore: boolean;
-}>();
+/** Снятые кадры. Удалить можно только выбранный: промах по соседнему его не сотрёт. */
+defineProps<{ previewUrls: string[]; activeIndex: number; canAddMore: boolean }>();
 
 const emit = defineEmits<{
   select: [index: number];
@@ -17,37 +13,38 @@ const emit = defineEmits<{
   openGallery: [];
 }>();
 
-const ADD_BUTTON =
-  'flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-text-tertiary-dark text-text-secondary-dark transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
+const TILE = `h-16.5 w-13.5 rounded-xl bg-surface-dark ${FOCUS_RING_ON_DARK}`;
+const ADD_BUTTON = `flex items-center justify-center text-text-secondary-dark transition-transform active:scale-[0.97] motion-reduce:transition-none ${TILE}`;
 </script>
 
 <template>
-  <!-- Удаление — только у выбранного кадра: промах по соседнему его не сотрёт -->
-  <div class="no-scrollbar mb-3 flex items-end gap-1 overflow-x-auto">
-    <div v-for="(url, index) in previewUrls" :key="url" class="relative shrink-0 pr-3 pt-3">
+  <div class="mb-3 flex gap-2.5">
+    <div v-for="(url, index) in previewUrls" :key="url" class="relative">
       <button
         type="button"
+        data-frame
         :aria-label="`Кадр ${index + 1}`"
         :aria-pressed="index === activeIndex"
         :class="
           cn(
-            'block h-16 w-16 overflow-hidden rounded-xl border-2 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white',
-            index === activeIndex ? 'border-primary-hover' : 'border-transparent opacity-60',
+            'relative block overflow-hidden',
+            TILE,
+            index === activeIndex && 'ring-2 ring-primary-hover',
           )
         "
         @click="emit('select', index)"
       >
-        <img :src="url" alt="" class="h-full w-full object-cover" />
+        <img :src="url" alt="" class="size-full object-cover" />
       </button>
       <button
-        v-if="!locked && index === activeIndex"
+        v-if="index === activeIndex"
         type="button"
         :aria-label="`Удалить кадр ${index + 1}`"
-        class="group absolute right-0 top-0 flex h-11 w-11 items-start justify-end focus-visible:outline-none"
+        class="group absolute -right-4 -top-3.5 z-10 flex size-11 items-center justify-center focus-visible:outline-none"
         @click="emit('remove', index)"
       >
         <span
-          class="flex h-6 w-6 items-center justify-center rounded-full bg-surface-dark text-white ring-2 ring-background-dark group-focus-visible:ring-white"
+          class="flex size-6 items-center justify-center rounded-full bg-white text-background-dark group-focus-visible:ring-2 group-focus-visible:ring-primary-hover"
         >
           <UIcon name="close" size="xs" />
         </span>
@@ -66,7 +63,7 @@ const ADD_BUTTON =
       <button
         type="button"
         aria-label="Добавить кадр из галереи"
-        :class="cn(ADD_BUTTON, 'ml-1')"
+        :class="ADD_BUTTON"
         @click="emit('openGallery')"
       >
         <UIcon name="photo_library" size="sm" />

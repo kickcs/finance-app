@@ -10,3 +10,5 @@ export const CHARGE_PRESETS = [
 
 /** Пресеты сборов фиксированной суммой: подставляют имя, сумму вводит пользователь */
 export const AMOUNT_CHARGE_PRESETS = ['Чаевые', 'Доставка'] as const;
+
+export const MAX_CHARGE_PERCENT = 100;
