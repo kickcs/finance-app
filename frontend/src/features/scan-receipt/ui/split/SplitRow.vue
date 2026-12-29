@@ -66,7 +66,10 @@ const canExpand = computed(() => props.expanded !== undefined);
           name="expand_more"
           size="xs"
           :class="
-            cn('ml-0.5 inline-block align-[-3px] transition-transform', expanded && 'rotate-180')
+            cn(
+              'ml-0.5 inline-block align-[-3px] transition-transform motion-reduce:transition-none',
+              expanded && 'rotate-180',
+            )
           "
         />
       </small>

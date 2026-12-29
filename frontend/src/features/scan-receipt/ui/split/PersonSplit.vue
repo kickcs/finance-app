@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { personName, paidByCaption } from '../../model/personName';
-import { countItems, decimalText, plainAmount } from '../../model/receiptText';
+import { countItems, decimalText, itemName, plainAmount } from '../../model/receiptText';
 import { dependentsOf, sumShares } from '../../model/splitView';
 import type { ParticipantSummary, ParticipantSummaryItem } from '../../model/types';
 import SmoothHeight from '../SmoothHeight.vue';
@@ -34,7 +34,7 @@ const isEmpty = computed(() => props.person.items.length === 0 && dependents.val
 
 /** Свёрнутая строка говорит только долю, развёрнутая — количество и от какой суммы доля. */
 function describe(item: ParticipantSummaryItem) {
-  const title = item.name.trim() || 'Без названия';
+  const title = itemName(item);
   const fraction = item.sharedWith > 1 ? `1/${item.sharedWith}` : undefined;
   if (!isExpanded.value) return { title, fraction };
   return {

@@ -39,21 +39,36 @@ export function resolveParts({
   return { total, primaryAmount: roundAmount(total - secondAmount, currency), secondAmount };
 }
 
-/** Сообщение об ошибке для пользователя или `null`, если вторая часть корректна. */
-export function validateSecondPart({
-  total,
-  primaryAccountId,
-  secondPart,
-}: {
+export type SecondPartProblem = 'no-account' | 'same-account' | 'no-amount' | 'too-much';
+
+interface SecondPartCheck {
   total: number;
   primaryAccountId: string | null;
   secondPart: SecondPart;
-}): string | null {
-  if (!secondPart.accountId) return 'Выберите второй счёт';
-  if (secondPart.accountId === primaryAccountId) return 'Второй счёт должен отличаться от первого';
-  if (!(secondPart.amount > 0)) return 'Введите сумму второй части';
-  if (secondPart.amount >= total) return 'Вторая часть должна быть меньше суммы операции';
-  return null;
+}
+
+export function findSecondPartProblem({
+  total,
+  primaryAccountId,
+  secondPart,
+}: SecondPartCheck): SecondPartProblem | null {
+  if (!secondPart.accountId) return 'no-account';
+  if (secondPart.accountId === primaryAccountId) return 'same-account';
+  if (!(secondPart.amount > 0)) return 'no-amount';
+  return secondPart.amount >= total ? 'too-much' : null;
+}
+
+const PROBLEM_MESSAGES: Record<SecondPartProblem, string> = {
+  'no-account': 'Выберите второй счёт',
+  'same-account': 'Второй счёт должен отличаться от первого',
+  'no-amount': 'Введите сумму второй части',
+  'too-much': 'Вторая часть должна быть меньше суммы операции',
+};
+
+/** Сообщение об ошибке для пользователя или `null`, если вторая часть корректна. */
+export function validateSecondPart(check: SecondPartCheck): string | null {
+  const problem = findSecondPartProblem(check);
+  return problem && PROBLEM_MESSAGES[problem];
 }
 
 /** Поля тела `create`: первая часть уходит в `amount`, вторая — в `second_part`. */

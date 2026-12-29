@@ -402,7 +402,7 @@ async function saveToContacts(row: PersonRow) {
                 size="xs"
                 :class="
                   cn(
-                    'shrink-0 transition-transform',
+                    'shrink-0 transition-transform motion-reduce:transition-none',
                     expandedPayerId === row.participant.id && 'rotate-180',
                   )
                 "

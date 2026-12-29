@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue';
 import { useResizeObserver } from '@vueuse/core';
-import { animateHeight } from './motion';
+import { useMotion } from './motion';
 
 /** Блок, который меняет высоту вслед за содержимым: кнопка под ним стоит на месте. */
 const outer = useTemplateRef<HTMLElement>('outer');
 const inner = useTemplateRef<HTMLElement>('inner');
+
+const { animateHeight } = useMotion();
 
 let settled: number | null = null;
 let animation: Animation | undefined;

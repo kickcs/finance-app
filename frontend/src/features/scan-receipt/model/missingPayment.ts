@@ -1,3 +1,7 @@
+import {
+  findSecondPartProblem,
+  type SecondPartProblem,
+} from '@/features/payment-group/model/paymentParts';
 import type { Participant, ScanReceiptFormData } from './types';
 
 export type PaymentField = 'payer' | 'account' | 'category' | 'extra';
@@ -32,10 +36,17 @@ export function findMissingPayment(state: PaymentState): MissingPayment | null {
   return hint ? { hint, action: 'Показать', target: 'account' } : null;
 }
 
+/** Подпись стоит в одной строке с кнопкой, поэтому короче общей. */
+const SECOND_PART_HINTS: Record<SecondPartProblem, string> = {
+  'no-account': 'Выберите второй счёт',
+  'same-account': 'Выберите второй счёт',
+  'no-amount': 'Введите сумму',
+  'too-much': 'Сумма больше итога',
+};
+
 export function secondPartProblem(formData: ScanReceiptFormData, total: number): string | null {
   const { secondPart, accountId } = formData;
   if (!secondPart) return null;
-  if (!secondPart.accountId || secondPart.accountId === accountId) return 'Выберите второй счёт';
-  if (!(secondPart.amount > 0)) return 'Введите сумму';
-  return secondPart.amount >= total ? 'Сумма больше итога' : null;
+  const problem = findSecondPartProblem({ total, primaryAccountId: accountId, secondPart });
+  return problem && SECOND_PART_HINTS[problem];
 }

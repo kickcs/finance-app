@@ -126,7 +126,7 @@ const shareActions = [
               />
             </svg>
           </span>
-          <h2 :class="cn('mt-3 text-[2.125rem] font-bold leading-tight tabular-nums', INK)">
+          <h2 :class="cn('mt-3 text-h1 font-bold leading-tight tabular-nums', INK)">
             {{ formatCurrency(amount, currency) }}
           </h2>
           <p :class="cn('mt-1 break-words text-body', MUTED)">{{ caption }}</p>
@@ -182,16 +182,7 @@ const shareActions = [
     </section>
   </Transition>
 
-  <ShareLinkSheet
-    v-model:open="linkOpen"
-    :participant-summaries="participantSummaries"
-    :charges="charges"
-    :store-name="storeName"
-    :total-amount="totalAmount"
-    :subtotal="subtotal"
-    :date="formData.date"
-    :currency="currency"
-  />
+  <ShareLinkSheet v-model:open="linkOpen" :receipt="shareData" />
 </template>
 
 <style scoped>

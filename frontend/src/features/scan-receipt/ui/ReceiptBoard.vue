@@ -10,11 +10,11 @@ import { cn } from '@/shared/lib/utils';
 import type { MissingPayment, PaymentField } from '../model/missingPayment';
 import { countItems, itemProblem } from '../model/receiptText';
 import { modeOfStep, SHEET_MODE_ORDER, STEP, type ReceiptStep } from '../model/sheetModes';
+import { useAssignBrush } from '../model/useAssignBrush';
 import { useBoardDialogs } from '../model/useBoardDialogs';
 import { canSplitItem, isBlankItem } from '../model/useItemsStep';
 import type { ReceiptWizard } from '../model/useReceiptWizard';
 import { useRecordSequence } from '../model/useRecordSequence';
-import { useSheetFocus } from '../model/useSheetFocus';
 import type { ReceiptItem } from '../model/types';
 import AddChargeSheet from './AddChargeSheet.vue';
 import ChargeTotals from './ChargeTotals.vue';
@@ -27,7 +27,7 @@ import SplitItemSheet from './SplitItemSheet.vue';
 import ReceiptDock from './dock/ReceiptDock.vue';
 import ItemsList from './items/ItemsList.vue';
 import MismatchNotice from './items/MismatchNotice.vue';
-import { prefersReducedMotion } from './motion';
+import { useMotion } from './motion';
 import OperationMismatch from './payment/OperationMismatch.vue';
 import PaymentFields from './payment/PaymentFields.vue';
 import RecordOutcome from './payment/RecordOutcome.vue';
@@ -75,6 +75,7 @@ const {
 const { trigger } = useHaptics();
 const { toast } = useToast();
 const isDesktop = useIsDesktop();
+const { isCalm } = useMotion();
 
 const mode = computed(() => modeOfStep(currentStep.value));
 
@@ -94,7 +95,7 @@ const board = useTemplateRef<HTMLElement>('board');
 const { openDialog, dialogItemId, dialogItem, openForItem, syncDialog, dismissDialog } =
   useBoardDialogs(items);
 
-const { brushId, unassignedOnly, selectPerson } = useSheetFocus({
+const { brushId, unassignedOnly, selectPerson } = useAssignBrush({
   mode,
   participants,
   unassignedCount,
@@ -157,6 +158,12 @@ function deleteItem(id: string) {
   announcement.value = `Удалено: ${item.name.trim() || 'позиция'}. Рядом кнопка «Вернуть»`;
 }
 
+function restoreItem(id: string) {
+  props.wizard.restoreItem(id);
+  const item = items.value.find((i) => i.id === id);
+  announcement.value = `Возвращено: ${item?.name.trim() || 'позиция'}`;
+}
+
 // Ручной ввод начинается с одной пустой позиции: её сразу и заполняют
 const [firstItem] = items.value;
 if (props.wizard.manualMode.value && firstItem && isBlankItem(firstItem)) {
@@ -177,7 +184,7 @@ const invalidItem = computed(() =>
 );
 
 const dockError = computed(() => {
-  if (invalidItem.value) return itemProblem(invalidItem.value);
+  if (invalidItem.value) return itemProblem(invalidItem.value)?.text ?? null;
   if (!submitError.value || mode.value !== 'payment') return null;
   return `Чек не записан: ${submitError.value.replace(/[\s:.]+$/, '')}. Попробуйте ещё раз.`;
 });
@@ -244,9 +251,8 @@ function showMissing(target: MissingPayment['target']) {
 /** Поле может быть уже на экране — тогда прокрутки нет, и ответ на нажатие даёт только мигание. */
 function flashField(field: PaymentField) {
   const section = board.value?.querySelector(`[data-field="${field}"]`);
-  const isCalm = prefersReducedMotion();
-  section?.scrollIntoView?.({ block: 'nearest', behavior: isCalm ? 'auto' : 'smooth' });
-  if (!isCalm) section?.animate?.({ opacity: [1, 0.3, 1] }, { duration: 450, iterations: 2 });
+  section?.scrollIntoView?.({ block: 'nearest', behavior: isCalm.value ? 'auto' : 'smooth' });
+  if (!isCalm.value) section?.animate?.({ opacity: [1, 0.3, 1] }, { duration: 450, iterations: 2 });
 }
 
 function submit() {
@@ -285,7 +291,7 @@ defineExpose({ dismissDialog });
     <ReceiptHeader
       :mode="mode"
       :locked="isLocked"
-      :inert="!isSettled"
+      :inert="!isSettled || phase === 'done'"
       :aria-hidden="!isSettled || undefined"
       @back="emit('back')"
       @go="goTo"
@@ -305,6 +311,7 @@ defineExpose({ dismissDialog });
             @edit="openEditor"
             @split="openSplit"
             @delete="deleteItem"
+            @restore="restoreItem"
             @add="addItem"
             @add-charge="openDialog = 'charge'"
           />
@@ -372,7 +379,7 @@ defineExpose({ dismissDialog });
       @fix="showMissing"
     >
       <template v-if="mode === 'items'">
-        <SmoothHeight :class="isDesktop ? 'px-5' : 'px-4'">
+        <SmoothHeight :class="cn(isDesktop ? 'px-5' : 'px-4')">
           <MismatchNotice
             v-if="totalMismatch && ocrTotalAmount"
             :mismatch="totalMismatch"

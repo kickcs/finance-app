@@ -7,7 +7,8 @@ import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
 import { DEVELOP_MS, MAX_RECEIPT_PHOTOS, type OcrError } from '../../model/usePhotoStep';
 import { useReceiptFiles } from '../../model/useReceiptFiles';
-import { EASE_OUT, prefersReducedMotion } from '../motion';
+import { EASE_OUT, useMotion } from '../motion';
+import { FOCUS_RING_ON_DARK } from '../styles';
 import DraftBanner, { type DraftPreview } from './DraftBanner.vue';
 import FrameStrip from './FrameStrip.vue';
 
@@ -38,6 +39,7 @@ const emit = defineEmits<{
 }>();
 
 const isDesktop = useIsDesktop();
+const { isCalm } = useMotion();
 
 const cameraInputRef = useTemplateRef<HTMLInputElement>('cameraInput');
 const galleryInputRef = useTemplateRef<HTMLInputElement>('galleryInput');
@@ -85,7 +87,7 @@ watch(photosCount, (count, before) => {
 /** Вспышка, и новый кадр уменьшается из видоискателя в ленту. */
 function playShot() {
   const frame = [...(stage.value?.querySelectorAll<HTMLElement>('[data-frame]') ?? [])].at(-1);
-  if (!lens.value || !frame?.animate || prefersReducedMotion()) return;
+  if (!lens.value || !frame?.animate || isCalm.value) return;
   const from = lens.value.getBoundingClientRect();
   const to = frame.getBoundingClientRect();
   const x = from.left + from.width / 2 - to.left - to.width / 2;
@@ -119,10 +121,9 @@ function openGallery() {
   galleryInputRef.value?.click();
 }
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
-const SHUTTER_BUTTON = `group flex min-w-18 flex-col items-center gap-1 rounded-xl text-body-sm font-medium text-text-secondary-dark ${FOCUS}`;
+const SHUTTER_BUTTON = `group flex min-w-18 flex-col items-center gap-1 rounded-xl text-body-sm font-medium text-text-secondary-dark ${FOCUS_RING_ON_DARK}`;
 const ROUND_ICON =
-  'flex size-11.5 items-center justify-center rounded-full bg-surface-dark text-white transition-transform duration-150 group-active:scale-[0.97]';
+  'flex size-11.5 items-center justify-center rounded-full bg-surface-dark text-white transition-transform duration-150 group-active:scale-[0.97] motion-reduce:transition-none';
 // Вёрстка одна, на компьютере колонка просто не шире 35rem
 const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35rem]' : undefined));
 </script>
@@ -169,7 +170,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
         <button
           type="button"
           aria-label="Назад"
-          :class="cn('flex h-13 w-11 items-center justify-center rounded-xl', FOCUS)"
+          :class="cn('flex h-13 w-11 items-center justify-center rounded-xl', FOCUS_RING_ON_DARK)"
           @click="emit('back')"
         >
           <UIcon name="arrow_back" size="sm" />
@@ -178,7 +179,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
         <button
           v-if="photosCount > 0 && !isBusy"
           type="button"
-          :class="cn('min-h-11 rounded-md text-sm font-medium', FOCUS)"
+          :class="cn('min-h-11 rounded-md text-sm font-medium', FOCUS_RING_ON_DARK)"
           @click="emit('resetPhoto')"
         >
           Начать заново
@@ -220,7 +221,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
               alt="Фото чека"
               :class="
                 cn(
-                  'photo-in absolute inset-0 size-full object-contain transition-[filter] duration-200',
+                  'photo-in absolute inset-0 size-full object-contain',
                   ocrError && !isBusy && 'blur-[2px] brightness-[0.55]',
                 )
               "
@@ -259,7 +260,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
             <button
               type="button"
               aria-label="Сфотографировать"
-              class="flex size-18 items-center justify-center rounded-full bg-white text-background-dark ring-2 ring-white ring-offset-3 ring-offset-background-dark transition-transform duration-150 active:scale-[0.93] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-hover"
+              class="flex size-18 items-center justify-center rounded-full bg-white text-background-dark ring-2 ring-white ring-offset-3 ring-offset-background-dark transition-transform duration-150 active:scale-[0.93] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-hover"
               @click="openCamera"
             >
               <UIcon name="photo_camera" size="lg" />
@@ -303,7 +304,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
                   :class="
                     cn(
                       'flex h-11 w-fit cursor-pointer list-none items-center gap-1 rounded-lg text-body-sm text-text-secondary-dark',
-                      FOCUS,
+                      FOCUS_RING_ON_DARK,
                     )
                   "
                 >
@@ -311,7 +312,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
                   <UIcon
                     name="expand_more"
                     size="xs"
-                    class="transition-transform group-open:rotate-180"
+                    class="transition-transform group-open:rotate-180 motion-reduce:transition-none"
                   />
                 </summary>
                 <p
@@ -325,8 +326,8 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
                   type="button"
                   :class="
                     cn(
-                      'h-12 w-30 shrink-0 rounded-lg bg-surface-dark text-body font-semibold transition-transform duration-150 active:scale-[0.97]',
-                      FOCUS,
+                      'h-12 w-30 shrink-0 rounded-lg bg-surface-dark text-body font-semibold transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none',
+                      FOCUS_RING_ON_DARK,
                     )
                   "
                   @click="emit('resetPhoto')"

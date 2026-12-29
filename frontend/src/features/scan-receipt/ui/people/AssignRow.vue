@@ -2,7 +2,8 @@
 import { computed } from 'vue';
 import { cn } from '@/shared/lib/utils';
 import { personName } from '../../model/personName';
-import { decimalText, plainAmount } from '../../model/receiptText';
+import { splitEvenly } from '../../model/calcLineTotal';
+import { decimalText, itemName, plainAmount } from '../../model/receiptText';
 import type { Participant, ReceiptItem } from '../../model/types';
 import { INK, MUTED, ROW_COVER, SURFACE, WARNING } from '../styles';
 import TickMark from '../TickMark.vue';
@@ -24,11 +25,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ mark: []; toggleAll: [] }>();
 
-const name = computed(() => props.item.name.trim() || 'Без названия');
+const name = computed(() => itemName(props.item));
 const names = computed(() => props.people.map(personName).join(', ') || 'Никто');
 const totalText = computed(() => plainAmount(props.total, props.currency));
 const perPerson = computed(() =>
-  plainAmount(Math.round(props.total / props.people.length), props.currency),
+  plainAmount(
+    splitEvenly(props.total, props.people.length, props.currency)[0] ?? 0,
+    props.currency,
+  ),
 );
 </script>
 

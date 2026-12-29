@@ -76,9 +76,7 @@ function toggle(itemId: string, personId: string | null) {
       <span
         :key="unassignedCount > 0 ? 'left' : 'done'"
         data-testid="assign-progress"
-        :class="
-          cn('progress-text tabular-nums', unassignedCount === 0 && 'font-semibold text-success')
-        "
+        :class="cn('swap tabular-nums', unassignedCount === 0 && 'font-semibold text-success')"
       >
         {{ progressText }}
       </span>
@@ -135,19 +133,4 @@ function toggle(itemId: string, personId: string | null) {
 
 <style scoped src="../rowMotion.css"></style>
 
-<style scoped>
-.progress-text {
-  animation: progress-text-in 200ms ease-out;
-}
-@keyframes progress-text-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .progress-text {
-    animation: none;
-  }
-}
-</style>
+<style scoped src="../swapMotion.css"></style>

@@ -5,7 +5,6 @@ import AccountPopover from '@/entities/account/ui/AccountPopover.vue';
 import type { AccountWithBalances } from '@/entities/account/model/types';
 import { getCurrencyByCode } from '@/entities/currency';
 import PaymentSplitBar from '@/entities/transaction/ui/PaymentSplitBar.vue';
-import type { PaymentPartView } from '@/entities/transaction/model/types';
 import {
   formatCurrency,
   formatNumberWithSpaces,
@@ -13,7 +12,13 @@ import {
 } from '@/shared/lib/format/currency';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { resolveParts, validateSecondPart, type SecondPart } from '../model/paymentParts';
-import { balanceIn, secondPartCandidates, startSecondPart } from '../model/secondPartAccounts';
+import {
+  balanceAfter,
+  balanceIn,
+  partSegments,
+  secondPartCandidates,
+  startSecondPart,
+} from '../model/secondPartAccounts';
 
 /** Оплата одной операции с двух счетов: без второй части — кнопка «второй счёт», с ней — полоска и две строки частей. */
 const props = withDefaults(
@@ -148,18 +153,13 @@ onMounted(() => {
   revealed.value = true;
 });
 
-const barSegments = computed((): [PaymentPartView, PaymentPartView] => [
-  {
-    label: primaryAccount.value?.name ?? 'Первый счёт',
-    amount: revealed.value ? parts.value.primaryAmount : parts.value.total,
-    color: primaryAccount.value?.color,
-  },
-  {
-    label: secondAccount.value?.name ?? 'Второй счёт',
-    amount: revealed.value ? parts.value.secondAmount : 0,
-    color: secondAccount.value?.color,
-  },
-]);
+const barSegments = computed(() =>
+  partSegments(
+    primaryAccount.value,
+    secondAccount.value,
+    revealed.value ? parts.value : { primaryAmount: parts.value.total, secondAmount: 0 },
+  ),
+);
 
 // --- Прогноз остатка ------------------------------------------------------------
 interface Note {
@@ -171,12 +171,12 @@ function forecast(account: AccountWithBalances | undefined, amount: number): Not
   if (!props.sign || !account) return null;
   const balance = balanceIn(account, props.currency);
   if (amount <= 0) return { tone: 'muted', text: `Баланс ${withSymbol(balance)}` };
-  if (props.sign === 'minus' && balance < amount) {
-    return { tone: 'warning', text: `Не хватает ${withSymbol(amount - balance)}` };
-  }
-  return props.sign === 'minus'
-    ? { tone: 'muted', text: `Останется ${withSymbol(balance - amount)}` }
-    : { tone: 'muted', text: `Станет ${withSymbol(balance + amount)}` };
+  if (props.sign === 'plus')
+    return { tone: 'muted', text: `Станет ${withSymbol(balance + amount)}` };
+  const rest = balanceAfter(account, amount, props.currency);
+  return rest < 0
+    ? { tone: 'warning', text: `Не хватает ${withSymbol(-rest)}` }
+    : { tone: 'muted', text: `Останется ${withSymbol(rest)}` };
 }
 
 const primaryNote = computed<Note | null>(() =>

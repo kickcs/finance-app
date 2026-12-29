@@ -4,7 +4,7 @@ import { SwipeableItem, UIcon } from '@/shared/ui';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
 import { calcLineTotal } from '../../model/calcLineTotal';
-import { plainAmount, quantityText } from '../../model/receiptText';
+import { itemName, plainAmount, quantityText } from '../../model/receiptText';
 import type { ReceiptItem } from '../../model/types';
 import { FOCUS_RING, INK, MUTED, ROW_COVER } from '../styles';
 
@@ -13,7 +13,7 @@ const emit = defineEmits<{ edit: []; split: []; delete: [] }>();
 
 const isDesktop = useIsDesktop();
 
-const name = computed(() => props.item.name.trim() || 'Без названия');
+const name = computed(() => itemName(props.item));
 const quantity = computed(() => quantityText(props.item));
 
 const ICON_BUTTON = `relative flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors ${MUTED} ${FOCUS_RING}`;

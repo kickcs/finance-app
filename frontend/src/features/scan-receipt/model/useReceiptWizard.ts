@@ -6,6 +6,7 @@ import { isBlankItem, useItemsStep, type ExpectedOperation } from './useItemsSte
 import { useRemovedItems } from './useRemovedItems';
 import { uid } from './uid';
 import { useParticipantsStep } from './useParticipantsStep';
+import { otherPayers } from './personName';
 import { itemProblem } from './receiptText';
 import { useLastParty } from './useLastParty';
 import { useReceiptDraft } from './useReceiptDraft';
@@ -113,7 +114,8 @@ export function useReceiptWizard(
     userCharges.value = draft.charges;
     gapDismissed.value = draft.gapDismissed ?? false;
     participants.value = draft.participants;
-    submitStep.payerId.value = draft.payerId;
+    // По операции из импорта платил владелец счёта, что бы ни лежало в черновике
+    submitStep.payerId.value = importedId() ? null : draft.payerId;
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
     manualMode.value = draft.manualMode;
@@ -164,9 +166,10 @@ export function useReceiptWizard(
     return blocked ? 'no-participants' : null;
   }
 
-  // Полосы удалённых строк живут до ухода из режима «Позиции»
   watch(currentStep, (step) => {
+    // Полосы удалённых строк живут до ухода из режима «Позиции»
     if (step !== STEP.items) removedItems.clear();
+    submitStep.submitError.value = null;
   });
 
   // Step 1: Photo (delegated to usePhotoStep)
@@ -239,10 +242,14 @@ export function useReceiptWizard(
     manualMode.value = true;
     currency.value = defaultCurrency;
     formData.value.currency = defaultCurrency;
+    // Это другой чек: от прежнего ничего не остаётся
     setOcrTotalAmount(null);
-    if (items.value.length === 0) {
-      itemsStep.addItem();
-    }
+    items.value = [];
+    userCharges.value = [];
+    storeName.value = null;
+    formData.value.description = '';
+    formData.value.date = Date.now();
+    itemsStep.addItem();
     goNext();
   }
 
@@ -253,12 +260,20 @@ export function useReceiptWizard(
     else removedItems.remove(id);
   }
 
-  // Удаление участника сбрасывает его и как выбранного плательщика чека
-  function removeParticipantAndSyncPayer(id: string) {
+  /** Чек оплатил тот, кого удалили или за кого теперь платит другой: выбор сбрасывается. */
+  function dropLostPayer() {
+    const isKept = otherPayers(participants.value).some((p) => p.id === submitStep.payerId.value);
+    if (!isKept) submitStep.setPayer(null);
+  }
+
+  function removeParticipant(id: string) {
     participantsStep.removeParticipant(id);
-    if (submitStep.payerId.value === id) {
-      submitStep.payerId.value = null;
-    }
+    dropLostPayer();
+  }
+
+  function setPaidBy(id: string, paidById: string | null) {
+    participantsStep.setPaidBy(id, paidById);
+    dropLostPayer();
   }
 
   return {
@@ -295,6 +310,7 @@ export function useReceiptWizard(
       removedItems.replaceRow(id, () => itemsStep.splitItem(id, firstQty)),
     explodeItem: (id: string) => removedItems.replaceRow(id, () => itemsStep.explodeItem(id)),
     // Overrides
-    removeParticipant: removeParticipantAndSyncPayer,
+    removeParticipant,
+    setPaidBy,
   };
 }

@@ -24,6 +24,7 @@ const emit = defineEmits<{
   edit: [id: string];
   split: [id: string];
   delete: [id: string];
+  restore: [id: string];
   add: [];
   addCharge: [];
 }>();
@@ -37,7 +38,7 @@ const isEmpty = computed(() => items.value.length === 0);
 const chargeRows = computed(() =>
   charges.value.map((charge) => ({
     charge,
-    amount: calcChargeAmount(subtotal.value, { ...charge, enabled: true }),
+    amount: calcChargeAmount(subtotal.value, { ...charge, enabled: true }, currency.value),
   })),
 );
 </script>
@@ -65,7 +66,7 @@ const chargeRows = computed(() =>
           @split="emit('split', row.id)"
           @delete="emit('delete', row.id)"
         />
-        <RemovedRow v-else :name="row.item.name" @restore="wizard.restoreItem(row.id)" />
+        <RemovedRow v-else :name="row.item.name" @restore="emit('restore', row.id)" />
       </li>
     </TransitionGroup>
 

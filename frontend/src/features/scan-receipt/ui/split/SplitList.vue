@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { countItems, countPeople, plainAmount } from '../../model/receiptText';
+import { splitEvenly } from '../../model/calcLineTotal';
+import { countItems, countPeople, itemName, plainAmount } from '../../model/receiptText';
 import { findCommonItemIds, orderByPayer } from '../../model/splitView';
 import type { ReceiptWizard } from '../../model/useReceiptWizard';
 import ChargeTotals from '../ChargeTotals.vue';
@@ -35,12 +36,12 @@ const common = computed(() => {
   if (commonItems.length === 0) return null;
   const lines = commonItems.map((item) => ({
     id: item.id,
-    name: item.name,
+    name: itemName(item),
     total: props.wizard.getItemWithChargesTotal(item),
   }));
   const total = lines.reduce((sum, line) => sum + line.total, 0);
   const count = commonItems[0].assignedParticipantIds.length;
-  return { lines, total, count, perPerson: Math.round(total / count) };
+  return { lines, total, count, perPerson: splitEvenly(total, count, currency.value)[0] };
 });
 
 const unassignedTotal = computed(() =>
@@ -65,7 +66,7 @@ const unassignedTotal = computed(() =>
           <SplitLine
             v-for="item in unassignedItems"
             :key="item.id"
-            :title="item.name"
+            :title="itemName(item)"
             :amount="money(item.lineTotal)"
           />
         </SplitRow>

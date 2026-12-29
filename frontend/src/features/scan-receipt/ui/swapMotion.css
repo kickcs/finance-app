@@ -1,0 +1,15 @@
+/* Сменившееся значение проступает на месте прежнего */
+.swap {
+  animation: swap-in 200ms ease-out;
+}
+@keyframes swap-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swap {
+    animation: none;
+  }
+}

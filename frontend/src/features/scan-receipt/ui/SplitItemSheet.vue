@@ -5,7 +5,7 @@ import { UOverlay } from '@/shared/ui/overlay';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { cn } from '@/shared/lib/utils';
 import { calcLineTotal, calcSplitAmounts } from '../model/calcLineTotal';
-import { decimalText, plainAmount, quantityText } from '../model/receiptText';
+import { decimalText, itemName, plainAmount, quantityText } from '../model/receiptText';
 import type { ReceiptItem } from '../model/types';
 import { canExplodeItem } from '../model/useItemsStep';
 import FormField from './fields/FormField.vue';
@@ -45,7 +45,7 @@ const summary = computed(() => {
   const item = shown.value;
   if (!item) return '';
   const total = plainAmount(calcLineTotal(item), props.currency);
-  return `${item.name || 'Без названия'}, ${quantityText(item) ?? total}`;
+  return `${itemName(item)}, ${quantityText(item) ?? total}`;
 });
 
 const explodeCaption = computed(() => {
@@ -57,7 +57,7 @@ const explodeCaption = computed(() => {
 
 const confirmLabel = computed(() => {
   if (!shown.value || !isValid.value) return 'Разделить';
-  const [first, second] = calcSplitAmounts(shown.value, firstQty.value);
+  const [first, second] = calcSplitAmounts(shown.value, firstQty.value, props.currency);
   return `Разделить: ${plainAmount(first, props.currency)} и ${plainAmount(second, props.currency)}`;
 });
 

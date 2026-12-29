@@ -16,16 +16,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{ picked: [] }>();
 
-const { participants, payerId, payer, formData } = props.wizard;
+const { participants, payer, setPayer } = props.wizard;
 const { trigger } = useHaptics();
 
 const candidates = computed(() => otherPayers(participants.value));
 
 function pick(id: string | null) {
   trigger('selection');
-  payerId.value = id;
-  // Чужую оплату мы не записываем, делить её между своими счетами незачем
-  if (id) formData.value.secondPart = null;
+  setPayer(id);
   emit('picked');
 }
 </script>

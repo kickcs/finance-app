@@ -2,9 +2,13 @@
 import { computed, nextTick, onMounted, useTemplateRef } from 'vue';
 import { UIcon } from '@/shared/ui';
 import type { AccountWithBalances } from '@/entities/account';
-import type { PaymentPartView } from '@/entities/transaction';
 import PaymentSplitBar from '@/entities/transaction/ui/PaymentSplitBar.vue';
-import { balanceIn, resolveParts, type SecondPart } from '@/features/payment-group';
+import {
+  balanceAfter,
+  partSegments,
+  resolveParts,
+  type SecondPart,
+} from '@/features/payment-group';
 import { useHaptics } from '@/shared/lib/haptics';
 import { inputDecimalsFor } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
@@ -31,28 +35,18 @@ const money = (value: number) => plainAmount(value, props.currency);
 const amount = computed(() => secondPart.value?.amount ?? 0);
 const account = computed(() => props.candidates.find((a) => a.id === secondPart.value?.accountId));
 const isTooMuch = computed(() => amount.value >= props.total);
-const secondAmount = computed(() => (isTooMuch.value ? 0 : amount.value));
-const primaryAmount = computed(
-  () =>
-    resolveParts({
-      anchor: 'total',
-      total: props.total,
-      secondAmount: secondAmount.value,
-      currency: props.currency,
-    }).primaryAmount,
+const parts = computed(() =>
+  resolveParts({
+    anchor: 'total',
+    total: props.total,
+    secondAmount: isTooMuch.value ? 0 : amount.value,
+    currency: props.currency,
+  }),
 );
-
-const segments = computed((): [PaymentPartView, PaymentPartView] => [
-  { label: props.primary.name, amount: primaryAmount.value, color: props.primary.color },
-  {
-    label: account.value?.name ?? 'Второй счёт',
-    amount: secondAmount.value,
-    color: account.value?.color,
-  },
-]);
+const segments = computed(() => partSegments(props.primary, account.value, parts.value));
 
 function forecast(source: AccountWithBalances, spent: number) {
-  const rest = balanceIn(source, props.currency) - spent;
+  const rest = balanceAfter(source, spent, props.currency);
   return {
     id: source.id,
     name: source.name,
@@ -63,10 +57,9 @@ function forecast(source: AccountWithBalances, spent: number) {
 }
 
 const forecasts = computed(() => {
-  const list = [forecast(props.primary, primaryAmount.value)];
-  if (account.value && secondAmount.value > 0) {
-    list.push(forecast(account.value, secondAmount.value));
-  }
+  const { primaryAmount, secondAmount } = parts.value;
+  const list = [forecast(props.primary, primaryAmount)];
+  if (account.value && secondAmount > 0) list.push(forecast(account.value, secondAmount));
   return list;
 });
 
@@ -133,8 +126,7 @@ function setAmount(value: number) {
         <p v-for="part in forecasts" :key="part.id" :class="cn('text-body-sm tabular-nums', MUTED)">
           {{ part.name }}
           <b :class="cn('font-semibold', INK)">{{ part.spent }}</b>
-          ,
-          <span :class="part.isShort && WARNING">{{ part.rest }}</span>
+          <span :class="cn(part.isShort && WARNING)">{{ `, ${part.rest}` }}</span>
         </p>
       </template>
     </template>

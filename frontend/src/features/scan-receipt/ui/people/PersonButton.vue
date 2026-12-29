@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useCountUp } from '@/shared/lib/hooks/useCountUp';
 import { cn } from '@/shared/lib/utils';
-import { personName } from '../../model/personName';
+import { paidByCaption, personName } from '../../model/personName';
 import { countItems, plainAmount } from '../../model/receiptText';
 import { dependentsOf } from '../../model/splitView';
 import type { ParticipantSummary } from '../../model/types';
@@ -20,8 +20,9 @@ const emit = defineEmits<{ select: [] }>();
 const { total } = useCountUp({ total: () => props.person.total }, { duration: 380 });
 
 const caption = computed(() => {
-  const { id, paidByName, itemCount } = props.person;
-  if (paidByName) return `платит ${paidByName}`;
+  const { id, paidById, itemCount } = props.person;
+  const payer = props.summaries.find((person) => person.id === paidById);
+  if (payer) return paidByCaption(payer);
   const dependents = dependentsOf(id, props.summaries).length;
   if (dependents > 0) return `за себя и ещё ${dependents}`;
   return itemCount > 0 ? countItems(itemCount) : 'пока ничего';

@@ -11,22 +11,13 @@ import { usePaymentMethods } from '@/entities/payment-method';
 import { receiptApi, type SharedReceiptPayload } from '../api/receiptApi';
 import { formatChargeDisplay } from '../model/formatCharge';
 import { plainAmount } from '../model/receiptText';
-import type { ParticipantSummary, ReceiptCharge } from '../model/types';
+import type { ReceiptShareData } from '../model/renderReceiptCard';
 import ChoiceChip from './ChoiceChip.vue';
 import FormField from './fields/FormField.vue';
 import SmoothHeight from './SmoothHeight.vue';
 import { ACCENT, FIELD, FOCUS_RING, INK, LINK, MUTED, SURFACE } from './styles';
 
-const props = defineProps<{
-  open: boolean;
-  participantSummaries: ParticipantSummary[];
-  charges: ReceiptCharge[];
-  storeName: string | null;
-  totalAmount: number;
-  subtotal: number;
-  date: number;
-  currency: string;
-}>();
+const props = defineProps<{ open: boolean; receipt: ReceiptShareData }>();
 
 const emit = defineEmits<{
   'update:open': [value: boolean];
@@ -56,11 +47,21 @@ const createError = ref<string | null>(null);
 
 const canShareNative = typeof navigator !== 'undefined' && !!navigator.share;
 
+/** Реквизиты, которые уйдут в ссылку: отмеченные сохранённые и разовые. */
+const pickedMethods = computed(() => [
+  ...paymentMethods.value
+    .filter((m) => selectedMethodIds.value.has(m.id))
+    .map((m) => ({ label: m.label, value: m.value })),
+  ...customMethods.value,
+]);
+
 const summary = computed(() => {
-  const count = props.participantSummaries.length;
+  const { storeName, totalAmount, currency, participants } = props.receipt;
+  const count = participants.length;
   const people = pluralize(count, 'участника', 'участников', 'участников');
-  const total = plainAmount(props.totalAmount, props.currency);
-  return `${props.storeName || 'Чек'}, ${total}. Доли ${count} ${people} и реквизиты.`;
+  const total = plainAmount(totalAmount, currency);
+  const contents = `Доли ${count} ${people}${pickedMethods.value.length > 0 ? ' и реквизиты' : ''}`;
+  return `${storeName || 'Чек'}, ${total}. ${contents}.`;
 });
 
 watch(
@@ -116,20 +117,18 @@ function removeCustomMethod(index: number) {
 }
 
 function buildPayload(): SharedReceiptPayload {
-  const selected = paymentMethods.value
-    .filter((m) => selectedMethodIds.value.has(m.id))
-    .map((m) => ({ label: m.label, value: m.value }));
+  const { storeName, date, currency, totalAmount, subtotal, charges, participants } = props.receipt;
 
   return {
-    storeName: props.storeName,
-    date: props.date,
-    currency: props.currency,
-    totalAmount: props.totalAmount,
-    subtotal: props.subtotal,
-    charges: props.charges
+    storeName,
+    date,
+    currency,
+    totalAmount,
+    subtotal,
+    charges: charges
       .filter((c) => c.enabled)
-      .map((c) => ({ label: c.label, display: formatChargeDisplay(c, props.currency) })),
-    participants: props.participantSummaries.map((p) => ({
+      .map((c) => ({ label: c.label, display: formatChargeDisplay(c, currency) })),
+    participants: participants.map((p) => ({
       name: p.name,
       color: p.color,
       isMe: p.isMe,
@@ -142,7 +141,7 @@ function buildPayload(): SharedReceiptPayload {
         lineTotal: item.lineTotal,
       })),
     })),
-    paymentMethods: [...selected, ...customMethods.value],
+    paymentMethods: pickedMethods.value,
     ownerName: profile.value?.name ?? null,
   };
 }
@@ -180,7 +179,8 @@ async function shareLink() {
     await copyLink();
     return;
   }
-  const title = props.storeName ? `Чек из ${props.storeName}` : 'Чек';
+  const { storeName } = props.receipt;
+  const title = storeName ? `Чек из ${storeName}` : 'Чек';
   await navigator.share({ title, url: createdUrl.value }).catch(() => {
     // Окно отправки закрыли — это не ошибка
   });

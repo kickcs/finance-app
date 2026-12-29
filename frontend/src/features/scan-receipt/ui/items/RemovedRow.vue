@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { cn } from '@/shared/lib/utils';
+import { itemName } from '../../model/receiptText';
 import { LINK, MUTED } from '../styles';
 
 const props = defineProps<{ name: string }>();
 const emit = defineEmits<{ restore: [] }>();
 
-const title = computed(() => props.name.trim() || 'Без названия');
+const title = computed(() => itemName(props));
 </script>
 
 <template>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { UIcon } from '@/shared/ui';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
+import { fitSecondPart, secondPartCandidates } from '@/features/payment-group';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
@@ -27,6 +28,20 @@ const openField = defineModel<PaymentField | null>('openField', { required: true
 const { formData, payer, participants, totalAmount } = props.wizard;
 const isDesktop = useIsDesktop();
 const { trigger } = useHaptics();
+
+// Второй счёт перестал подходить: его выбрали первым или платить с двух больше не с чего
+const secondCandidates = computed(() =>
+  secondPartCandidates(props.accounts, formData.value.accountId, formData.value.currency),
+);
+watch(
+  secondCandidates,
+  (candidates) => {
+    const { secondPart } = formData.value;
+    if (!secondPart || props.accounts.length === 0) return;
+    formData.value.secondPart = fitSecondPart(secondPart, candidates);
+  },
+  { immediate: true },
+);
 
 const accountValue = computed(() => {
   const { accountId, secondPart } = formData.value;
@@ -95,11 +110,12 @@ const CELL = `flex min-h-[3.625rem] min-w-0 rounded-lg px-2.5 ${FOCUS_RING}`;
   </div>
 
   <div v-else class="flex min-h-0 flex-col">
+    <!-- Поля по бокам: прокрутка иначе срезает рамку фокуса -->
     <SmoothHeight
       id="receipt-payment-panel"
-      class="no-scrollbar overflow-y-auto overscroll-contain"
+      class="no-scrollbar -mx-1 overflow-y-auto overscroll-contain px-1"
     >
-      <div v-if="openField" :key="openField" class="picker pb-3 pt-1">
+      <div v-if="openField" :key="openField" class="swap pb-3 pt-1">
         <PaymentPicker :field="openField" v-bind="pickerProps" @picked="openField = null" />
       </div>
     </SmoothHeight>
@@ -130,7 +146,7 @@ const CELL = `flex min-h-[3.625rem] min-w-0 rounded-lg px-2.5 ${FOCUS_RING}`;
           :key="cell.value"
           :class="
             cn(
-              'cell-value max-w-full truncate font-semibold transition-colors duration-150',
+              'swap max-w-full truncate font-semibold transition-colors duration-150',
               openField === cell.key ? ACCENT : cell.value ? INK : WARNING,
             )
           "
@@ -158,21 +174,4 @@ const CELL = `flex min-h-[3.625rem] min-w-0 rounded-lg px-2.5 ${FOCUS_RING}`;
   </div>
 </template>
 
-<style scoped>
-.picker,
-.cell-value {
-  animation: swap-in 200ms ease-out;
-}
-@keyframes swap-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .picker,
-  .cell-value {
-    animation: none;
-  }
-}
-</style>
+<style scoped src="../swapMotion.css"></style>

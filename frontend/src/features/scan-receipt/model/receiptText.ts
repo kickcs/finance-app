@@ -35,7 +35,7 @@ export function countDebts(count: number): string {
 /** «2 × 120 000»; у одной штуки пояснять нечего. */
 export function quantityText(item: Pick<ReceiptItem, 'qty' | 'unitPrice'>): string | null {
   if (item.qty === 1) return null;
-  return `${decimalText(item.qty)} × ${decimalText(item.unitPrice)}`;
+  return `${decimalText(item.qty)} × ${formatNumberWithSpaces(item.unitPrice)}`;
 }
 
 /** «Обслуживание 10%» */
@@ -45,8 +45,17 @@ export function chargeTitle(charge: ReceiptCharge): string {
     : charge.label;
 }
 
+export function itemName(item: Pick<ReceiptItem, 'name'>): string {
+  return item.name.trim() || 'Без названия';
+}
+
+export interface ItemProblem {
+  field: 'name' | 'price';
+  text: string;
+}
+
 /** Что не так с позицией; `null` — всё в порядке. */
-export function itemProblem(item: Pick<ReceiptItem, 'name' | 'unitPrice'>): string | null {
-  if (!item.name.trim()) return 'Укажите название';
-  return item.unitPrice > 0 ? null : 'Укажите цену';
+export function itemProblem(item: Pick<ReceiptItem, 'name' | 'unitPrice'>): ItemProblem | null {
+  if (!item.name.trim()) return { field: 'name', text: 'Укажите название' };
+  return item.unitPrice > 0 ? null : { field: 'price', text: 'Укажите цену' };
 }

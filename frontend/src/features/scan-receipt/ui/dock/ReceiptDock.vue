@@ -9,7 +9,7 @@ import type { MissingPayment } from '../../model/missingPayment';
 import { plainAmount } from '../../model/receiptText';
 import { SHEET_MODES, type ReceiptStep, type SheetMode } from '../../model/sheetModes';
 import type { ReceiptWizard } from '../../model/useReceiptWizard';
-import { animateHeight } from '../motion';
+import { useMotion } from '../motion';
 import { INK, LINE, MUTED, WARNING } from '../styles';
 
 /** Панель под списком: содержимое шага и всегда видимые итог с основной кнопкой. */
@@ -42,6 +42,7 @@ const {
 } = props.wizard;
 
 const isDesktop = useIsDesktop();
+const { animateHeight } = useMotion();
 const content = useTemplateRef<HTMLElement>('content');
 
 const locked = computed(() => isSubmitting.value || isSuccess.value);
@@ -191,12 +192,14 @@ watch(
           :disabled="!canContinue || isSuccess"
           @click="handleAction"
         >
-          <span :key="action.label" class="swap">{{ action.label }}</span>
+          <span :key="action.label" class="swap block">{{ action.label }}</span>
         </UButton>
       </div>
     </footer>
   </section>
 </template>
+
+<style scoped src="../swapMotion.css"></style>
 
 <style scoped>
 .dock-content {
@@ -207,19 +210,8 @@ watch(
     opacity: 0;
   }
 }
-.swap {
-  display: block;
-  animation: swap-in 200ms ease-out;
-}
-@keyframes swap-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .dock-content,
-  .swap {
+  .dock-content {
     animation: none;
   }
 }

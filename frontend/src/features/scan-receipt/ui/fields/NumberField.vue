@@ -1,31 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue';
-import {
-  isPastedInput,
-  sanitizeCurrencyInput,
-  toPlainNumberString,
-} from '@/shared/lib/format/currency';
+import { computed } from 'vue';
+import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { decimalText } from '../../model/receiptText';
 
 /** Поле числа: разряды отделены пробелами, каретка остаётся у той же цифры. */
 const props = defineProps<{ modelValue: number; maxDecimals?: number; max?: number }>();
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>();
 
-const input = useTemplateRef<HTMLInputElement>('input');
+const clamp = (value: number) => Math.min(value, props.max ?? Infinity);
 
-function toRaw(value: number) {
-  return value ? toPlainNumberString(value) : '';
-}
+const { inputRef, rawValue, onInput } = useAmountInput({
+  amount: () => props.modelValue,
+  decimals: () => props.maxDecimals,
+  onChange: (value) => emit('update:modelValue', clamp(value)),
+});
 
-const raw = ref(toRaw(props.modelValue));
-watch(
-  () => props.modelValue,
-  (value) => {
-    if ((parseFloat(raw.value) || 0) !== value) raw.value = toRaw(value);
-  },
-);
-
-const text = computed(() => decimalText(raw.value));
+const text = computed(() => decimalText(rawValue.value));
 
 const isSignificant = (char: string) => char !== ' ';
 
@@ -39,35 +29,34 @@ function caretAfter(count: number) {
   return position;
 }
 
-function onInput(event: Event) {
+function handleInput(event: Event) {
   const el = event.target as HTMLInputElement;
   const caret = el.selectionStart ?? el.value.length;
   const before = [...el.value.slice(0, caret)].filter(isSignificant).length;
-  raw.value = sanitizeCurrencyInput(el.value, props.maxDecimals, { pasted: isPastedInput(event) });
-  if (props.max !== undefined && parseFloat(raw.value) > props.max) raw.value = toRaw(props.max);
-  // Отброшенный символ Vue не сотрёт: значение для него не изменилось
-  if (el.value !== text.value) {
-    el.value = text.value;
-    const position = caretAfter(before);
-    el.setSelectionRange(position, position);
-  }
-  emit('update:modelValue', parseFloat(raw.value) || 0);
+  onInput(event);
+  const typed = parseFloat(rawValue.value);
+  if (typed > clamp(typed)) rawValue.value = String(clamp(typed));
+  if (el.value === text.value) return;
+  // Хук оставил в поле число без разрядов; Vue перерисует его, но каретка уедет в конец
+  el.value = text.value;
+  const position = caretAfter(before);
+  el.setSelectionRange(position, position);
 }
 
 defineExpose({
-  focus: () => input.value?.focus(),
-  select: () => input.value?.select(),
+  focus: () => inputRef.value?.focus(),
+  select: () => inputRef.value?.select(),
 });
 </script>
 
 <template>
   <input
-    ref="input"
+    ref="inputRef"
     type="text"
     inputmode="decimal"
     autocomplete="off"
     placeholder="0"
     :value="text"
-    @input="onInput"
+    @input="handleInput"
   />
 </template>

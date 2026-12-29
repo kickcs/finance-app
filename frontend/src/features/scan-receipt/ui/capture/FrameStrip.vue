@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { UIcon } from '@/shared/ui';
 import { cn } from '@/shared/lib/utils';
+import { FOCUS_RING_ON_DARK } from '../styles';
 
 /** Снятые кадры. Удалить можно только выбранный: промах по соседнему его не сотрёт. */
 defineProps<{ previewUrls: string[]; activeIndex: number; canAddMore: boolean }>();
@@ -12,9 +13,8 @@ const emit = defineEmits<{
   openGallery: [];
 }>();
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
-const TILE = `h-16.5 w-13.5 rounded-xl bg-surface-dark ${FOCUS}`;
-const ADD_BUTTON = `flex items-center justify-center text-text-secondary-dark transition-transform active:scale-[0.97] ${TILE}`;
+const TILE = `h-16.5 w-13.5 rounded-xl bg-surface-dark ${FOCUS_RING_ON_DARK}`;
+const ADD_BUTTON = `flex items-center justify-center text-text-secondary-dark transition-transform active:scale-[0.97] motion-reduce:transition-none ${TILE}`;
 </script>
 
 <template>

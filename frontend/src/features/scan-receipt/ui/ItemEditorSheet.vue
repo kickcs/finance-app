@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue';
-import { UButton, UIcon } from '@/shared/ui';
+import { UButton } from '@/shared/ui';
 import { UOverlay } from '@/shared/ui/overlay';
 import { useHaptics } from '@/shared/lib/haptics';
 import { cn } from '@/shared/lib/utils';
 import { calcLineTotal } from '../model/calcLineTotal';
-import { itemProblem, plainAmount } from '../model/receiptText';
+import { itemProblem, plainAmount, type ItemProblem } from '../model/receiptText';
 import type { ReceiptItem } from '../model/types';
-import { canSplitItem } from '../model/useItemsStep';
+import { canSplitItem, isBlankItem } from '../model/useItemsStep';
 import FormField from './fields/FormField.vue';
 import NumberField from './fields/NumberField.vue';
 import QuantityStepper from './fields/QuantityStepper.vue';
@@ -37,8 +37,12 @@ const priceField = useTemplateRef('priceField');
 const draft = reactive({ name: '', qty: 1, unitPrice: 0, lineTotal: 0 });
 /** Итог из чека живёт, пока пользователь не поправил количество или цену. */
 const amountsTouched = ref(false);
+/** Только что добавлена: вписанное сохраняем сразу, свайп и «Назад» его не потеряют. */
+const isNew = ref(false);
 
 const problem = computed(() => (props.showProblem ? itemProblem(draft) : null));
+const errorFor = (field: ItemProblem['field']) =>
+  problem.value?.field === field ? problem.value.text : undefined;
 const canSave = computed(() => draft.qty > 0);
 const canSplit = computed(() => canSplitItem(draft) && draft.unitPrice > 0);
 
@@ -49,6 +53,7 @@ watch(
     const { name, qty, unitPrice } = props.item;
     Object.assign(draft, { name, qty, unitPrice, lineTotal: calcLineTotal(props.item) });
     amountsTouched.value = false;
+    isNew.value = isBlankItem(props.item);
     if (name.trim()) return;
     await nextTick();
     nameInput.value?.focus();
@@ -74,6 +79,10 @@ function saveDraft() {
   const { name, qty, unitPrice } = draft;
   emit('save', { name: name.trim(), ...(amountsTouched.value && { qty, unitPrice }) });
 }
+
+watch(draft, () => {
+  if (isNew.value && canSave.value) saveDraft();
+});
 
 function handleDone() {
   if (!canSave.value) return;
@@ -101,15 +110,7 @@ function handleDelete() {
     @update:model-value="emit('update:open', $event)"
   >
     <div class="space-y-3">
-      <p
-        v-if="problem"
-        role="alert"
-        class="flex items-center gap-2 text-sm font-medium text-danger"
-      >
-        <UIcon name="error" size="sm" class="shrink-0" />
-        {{ problem }}
-      </p>
-      <FormField label="Название">
+      <FormField label="Название" :error="errorFor('name')">
         <input
           ref="nameInput"
           v-model="draft.name"
@@ -117,6 +118,7 @@ function handleDelete() {
           placeholder="Что купили?"
           autocomplete="off"
           enterkeyhint="next"
+          :aria-invalid="!!errorFor('name') || undefined"
           :class="FIELD"
           @keydown.enter.prevent="priceField?.focus()"
         />
@@ -131,11 +133,12 @@ function handleDelete() {
             @update:model-value="setParts({ qty: $event })"
           />
         </FormField>
-        <FormField label="Цена за единицу" class="flex-1">
+        <FormField label="Цена за единицу" class="flex-1" :error="errorFor('price')">
           <NumberField
             ref="priceField"
             :model-value="draft.unitPrice"
             enterkeyhint="done"
+            :aria-invalid="!!errorFor('price') || undefined"
             :class="FIELD"
             @update:model-value="setParts({ unitPrice: $event })"
             @keydown.enter.prevent="handleDone"

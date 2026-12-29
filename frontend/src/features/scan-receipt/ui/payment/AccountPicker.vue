@@ -13,7 +13,7 @@ import SecondAccount from './SecondAccount.vue';
 const props = defineProps<{ wizard: ReceiptWizard; accounts: AccountWithBalances[] }>();
 const emit = defineEmits<{ picked: [] }>();
 
-const { formData, payer, totalAmount } = props.wizard;
+const { formData, payer, totalAmount, setAccount } = props.wizard;
 const { trigger } = useHaptics();
 
 const primary = computed(() => props.accounts.find((a) => a.id === formData.value.accountId));
@@ -24,14 +24,9 @@ const canSplit = computed(() => !payer.value && !!primary.value && candidates.va
 
 function pick(id: string) {
   trigger('selection');
-  const { secondPart } = formData.value;
-  formData.value.accountId = id;
-  if (!secondPart) {
-    emit('picked');
-    return;
-  }
-  // Один счёт не может быть и первым, и вторым
-  if (secondPart.accountId === id) secondPart.accountId = null;
+  setAccount(id);
+  // Со вторым счётом поле остаётся раскрытым: в нём ещё есть что поправить
+  if (!formData.value.secondPart) emit('picked');
 }
 
 function addSecond() {

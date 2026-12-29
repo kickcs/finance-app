@@ -5,12 +5,15 @@ import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
+import { roundAmount } from '@/shared/lib/format/currency';
 import {
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
+import { splitEvenly } from './calcLineTotal';
 import { findMissingPayment } from './missingPayment';
+import { otherPayers } from './personName';
 import type {
   ReceiptItem,
   Participant,
@@ -72,10 +75,8 @@ export function useSubmitStep(
         .map((item) => {
           const sharedWith = item.assignedParticipantIds.length;
           const lineTotal = getItemWithChargesTotal(item);
-          const isLast =
-            item.assignedParticipantIds[item.assignedParticipantIds.length - 1] === p.id;
-          const baseShare = Math.floor(lineTotal / sharedWith);
-          const share = isLast ? lineTotal - baseShare * (sharedWith - 1) : baseShare;
+          const shares = splitEvenly(lineTotal, sharedWith, formData.value.currency);
+          const share = shares[item.assignedParticipantIds.indexOf(p.id)];
           return {
             id: item.id,
             name: item.name,
@@ -92,7 +93,10 @@ export function useSubmitStep(
         isMe: p.isMe,
         color: p.color,
         itemCount: assignedItems.length,
-        total: assignedItems.reduce((sum, i) => sum + i.share, 0),
+        total: roundAmount(
+          assignedItems.reduce((sum, i) => sum + i.share, 0),
+          formData.value.currency,
+        ),
         items: assignedItems,
       } as ParticipantSummary;
     });
@@ -103,7 +107,7 @@ export function useSubmitStep(
       if (participant?.paidById) {
         const payer = summaries.find((s) => s.id === participant.paidById);
         if (payer) {
-          payer.total += summary.total;
+          payer.total = roundAmount(payer.total + summary.total, formData.value.currency);
           summary.paidById = participant.paidById;
           summary.paidByName = payer.name;
         }
@@ -124,12 +128,23 @@ export function useSubmitStep(
       }),
   );
 
-  /** Плательщик-«не я»: существует и не isMe, иначе null (платил я) */
-  const payer = computed<Participant | null>(() => {
-    if (!payerId.value) return null;
-    const found = participants.value.find((p) => p.id === payerId.value);
-    return found && !found.isMe ? found : null;
-  });
+  /** Плательщик-«не я»; `null` — платил я */
+  const payer = computed<Participant | null>(
+    () => otherPayers(participants.value).find((p) => p.id === payerId.value) ?? null,
+  );
+
+  function setPayer(id: string | null) {
+    payerId.value = id;
+    // Чужую оплату мы не записываем, делить её между своими счетами незачем
+    if (id) formData.value.secondPart = null;
+  }
+
+  function setAccount(id: string) {
+    const { secondPart } = formData.value;
+    formData.value.accountId = id;
+    // Один счёт не может быть и первым, и вторым
+    if (secondPart?.accountId === id) secondPart.accountId = null;
+  }
 
   /** Кто должен мне: за кого платит другой, тот сам ничего не должен. */
   const debtors = computed(() =>
@@ -279,6 +294,8 @@ export function useSubmitStep(
     formData,
     payerId,
     payer,
+    setPayer,
+    setAccount,
     myShareTotal,
     participantSummaries,
     unassignedItems,

@@ -57,7 +57,11 @@ const newCharge = computed<NewChargeInput>(() => {
 });
 
 const addLabel = computed(() => {
-  const amount = calcChargeAmount(props.subtotal, { ...newCharge.value, id: '', enabled: true });
+  const amount = calcChargeAmount(
+    props.subtotal,
+    { ...newCharge.value, id: '', enabled: true },
+    props.currency,
+  );
   return amount > 0 ? `Добавить, +${plainAmount(amount, props.currency)}` : 'Добавить';
 });
 

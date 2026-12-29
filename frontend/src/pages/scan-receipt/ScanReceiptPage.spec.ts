@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { bodyText, createTestRouter, mockUser, renderWithProviders } from '@/test/test-utils';
+import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { server } from '@/test/mocks/server';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { CaptureStage } from '@/features/scan-receipt';
@@ -82,6 +83,17 @@ async function press(label: string) {
   );
   if (!button) throw new Error(`Нет кнопки «${label}»`);
   button.click();
+  await flushPromises();
+}
+
+async function fillIn(label: string, value: string) {
+  const field = [...document.body.querySelectorAll('label')].find((el) =>
+    el.textContent?.trim().startsWith(label),
+  );
+  const input = field?.querySelector('input');
+  if (!input) throw new Error(`Нет поля «${label}»`);
+  input.value = value;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
   await flushPromises();
 }
 
@@ -216,6 +228,28 @@ describe('ScanReceiptPage — шаги чека', () => {
     expect(testId('board-announcement')?.textContent).toBe('');
   });
 
+  it('вписанное в новую позицию остаётся, даже если окно закрыли без «Готово»', async () => {
+    saveOldDraft();
+    await openDraft();
+    await press('Добавить позицию');
+    await fillIn('Название', 'Салат');
+    await fillIn('Цена за единицу', '25000');
+
+    await press('Назад');
+    expect(rows()).toHaveLength(3);
+    expect(plainText(rows()[2])).toMatch(/Салат.*25 000/);
+    expect(testId('dock-total')?.textContent).toMatch(/75\s000/);
+  });
+
+  it('правка прежней позиции без «Готово» не сохраняется', async () => {
+    saveOldDraft();
+    await openDraft();
+    await press('Изменить: Плов');
+    await fillIn('Цена за единицу', '99000');
+    await press('Назад');
+    expect(testId('dock-total')?.textContent).toMatch(/50\s000/);
+  });
+
   it('ручной ввод начинается с окна первой позиции', async () => {
     await renderPage();
     await press('Вручную');
@@ -242,6 +276,13 @@ describe('ScanReceiptPage — шаги чека', () => {
     expect(action?.getAttribute('aria-label')).toBe('Чай: Вы, Анна');
     expect(testId('person-chip')?.textContent).toMatch(/45\s000/);
   });
+
+  it('за кого платит владелец счёта, у того написано «платите вы»', async () => {
+    saveOldDraft({ participants: [ME, { ...ANNA, paidById: 'me' }] });
+    await openDraft('Кто');
+    const chips = [...document.body.querySelectorAll<HTMLElement>('[data-testid="person-chip"]')];
+    expect(plainText(chips[1])).toMatch(/Анна.*платите вы/);
+  });
 });
 
 describe('ScanReceiptPage — подсказки листа', () => {
@@ -256,6 +297,7 @@ describe('ScanReceiptPage — подсказки листа', () => {
     await press('Вернуть: Плов');
     expect(bodyText()).not.toContain('Позиции не найдены');
     expect(rows()).toHaveLength(1);
+    expect(testId('board-announcement')?.textContent).toBe('Возвращено: Плов');
   });
 });
 
@@ -441,8 +483,9 @@ describe('ScanReceiptPage — запись', () => {
     expect(testId('record-stamp')).toBeNull();
 
     await press('Кто');
-    expect(bodyText()).not.toContain('Попробуйте ещё раз');
     await press('Итог');
+    expect(bodyText()).not.toContain('Попробуйте ещё раз');
+    expect(plainText(testId('record-outcome'))).toContain('Запишем трату');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
@@ -490,6 +533,43 @@ describe('ScanReceiptPage — запись', () => {
     expect(writes.debts).toMatchObject([
       { personName: 'Анна', debtType: 'taken', totalAmount: 40000 },
     ]);
+  });
+
+  it('второй счёт из черновика, которого больше нет, не мешает записать', async () => {
+    const writes = trackWrites();
+    saveOldDraft({
+      step: 4,
+      formData: {
+        accountId: 'acc-1',
+        categoryId: 'cat-groceries',
+        description: '',
+        date: Date.now(),
+        createDebts: false,
+        currency: 'UZS',
+        secondPart: { accountId: 'closed', amount: 10000 },
+      },
+    });
+    server.use(http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])));
+    await openDraft();
+    await press('Записать чек');
+    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
+    expect(writes.transactions[0]).toMatchObject({ amount: 50000 });
+    expect(writes.transactions[0]).not.toHaveProperty('secondPart');
+  });
+
+  it('черновик с чужой оплатой, продолженный из импорта: платил владелец счёта', async () => {
+    const writes = trackWrites();
+    server.use(
+      http.post('*/api/telegram-import/inbox/:id/confirm', () =>
+        HttpResponse.json({ id: 'imp-1', status: 'confirmed' }),
+      ),
+    );
+    saveOldDraft({ step: 4, payerId: 'anna' });
+    await openDraft(undefined, '?importedId=imp-1&expectedAmount=50000');
+    expect(plainText(testId('record-outcome'))).toContain('Запишем трату');
+
+    await press('Записать чек');
+    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
   });
 
   it('чек из импорта: предупреждает о расхождении и подтверждает операцию', async () => {

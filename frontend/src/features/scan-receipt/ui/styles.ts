@@ -9,10 +9,13 @@ export const SURFACE = 'bg-surface-light dark:bg-surface-dark';
 
 export const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+/** Съёмка тёмная в обеих темах. */
+export const FOCUS_RING_ON_DARK =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white';
 
 /** Нажатие отвечает сразу: кнопка чуть вдавливается. */
 export const PRESS =
-  'transition-[transform,background-color,color] duration-150 active:scale-[0.97]';
+  'transition-[transform,background-color,color] duration-150 active:scale-[0.97] motion-reduce:transition-none';
 
 export const LINK = `min-h-11 rounded-md font-semibold ${ACCENT} ${FOCUS_RING}`;
 

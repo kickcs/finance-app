@@ -4,7 +4,7 @@ import type { SheetMode } from './sheetModes';
 import type { Participant } from './types';
 
 /** Режим «Кто»: кому отмечают позиции (кисть) и фильтр «Без участника». */
-export function useSheetFocus(options: {
+export function useAssignBrush(options: {
   mode: Ref<SheetMode>;
   participants: Ref<Participant[]>;
   unassignedCount: Ref<number>;

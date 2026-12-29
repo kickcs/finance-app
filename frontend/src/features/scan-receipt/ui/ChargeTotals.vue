@@ -15,7 +15,7 @@ const lines = computed(() =>
     .map((charge) => ({
       id: charge.id,
       title: chargeTitle(charge),
-      amount: calcChargeAmount(props.subtotal, charge),
+      amount: calcChargeAmount(props.subtotal, charge, props.currency),
     })),
 );
 </script>
