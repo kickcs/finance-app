@@ -5,7 +5,8 @@ import { UButton, UIcon } from '@/shared/ui';
 import { pluralize } from '@/shared/lib/format/pluralize';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
-import { DEVELOP_MS, MAX_RECEIPT_PHOTOS, type OcrError } from '../../model/usePhotoStep';
+import type { OcrError, OcrErrorReason } from '../../model/ocrError';
+import { DEVELOP_MS, MAX_RECEIPT_PHOTOS } from '../../model/usePhotoStep';
 import { useReceiptFiles } from '../../model/useReceiptFiles';
 import { EASE_OUT, useMotion } from '../motion';
 import { FOCUS_RING_ON_DARK } from '../styles';
@@ -112,6 +113,27 @@ const scanLabel = computed(() =>
     ? `Распознать ${photosCount.value} ${pluralize(photosCount.value, 'кадр', 'кадра', 'кадров')}`
     : 'Распознать',
 );
+
+interface ErrorAction {
+  label: string;
+  run: () => void;
+}
+/** Главная кнопка — то, что поможет именно в этом случае. */
+const ERROR_ACTIONS: Record<OcrErrorReason, { side: ErrorAction; main: ErrorAction }> = {
+  photo: {
+    side: { label: 'Другое фото', run: () => emit('resetPhoto') },
+    main: { label: 'Попробовать снова', run: () => emit('scan') },
+  },
+  service: {
+    side: { label: 'Повторить', run: () => emit('scan') },
+    main: { label: 'Вписать вручную', run: () => emit('manual') },
+  },
+  offline: {
+    side: { label: 'Вручную', run: () => emit('manual') },
+    main: { label: 'Попробовать снова', run: () => emit('scan') },
+  },
+};
+const errorActions = computed(() => props.ocrError && ERROR_ACTIONS[props.ocrError.reason]);
 
 function openCamera() {
   cameraInputRef.value?.click();
@@ -222,7 +244,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
               :class="
                 cn(
                   'photo-in absolute inset-0 size-full object-contain',
-                  ocrError && !isBusy && 'blur-[2px] brightness-[0.55]',
+                  ocrError?.reason === 'photo' && !isBusy && 'blur-[2px] brightness-[0.55]',
                 )
               "
             />
@@ -297,7 +319,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
             <div v-else-if="ocrError" role="alert">
               <p class="font-semibold">{{ ocrError.message }}</p>
               <p class="mt-0.5 text-sm text-text-secondary-dark">
-                Снимите ближе или там, где светлее.
+                {{ ocrError.advice }}
               </p>
               <details v-if="ocrError.details" class="group">
                 <summary
@@ -321,7 +343,7 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
                   {{ ocrError.details }}
                 </p>
               </details>
-              <div class="mt-2 flex gap-2">
+              <div v-if="errorActions" class="mt-2 flex gap-2">
                 <button
                   type="button"
                   :class="
@@ -330,12 +352,12 @@ const columnClass = computed(() => (isDesktop.value ? 'mx-auto w-full max-w-[35r
                       FOCUS_RING_ON_DARK,
                     )
                   "
-                  @click="emit('resetPhoto')"
+                  @click="errorActions.side.run"
                 >
-                  Другое фото
+                  {{ errorActions.side.label }}
                 </button>
-                <UButton size="xl" class="flex-1 px-2" @click="emit('scan')">
-                  Попробовать снова
+                <UButton size="xl" class="flex-1 px-2" @click="errorActions.main.run">
+                  {{ errorActions.main.label }}
                 </UButton>
               </div>
             </div>

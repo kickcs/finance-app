@@ -4,12 +4,12 @@ import {
   UseInterceptors,
   UploadedFiles,
   BadRequestException,
-  InternalServerErrorException,
   Logger,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../../../common';
 import { ReceiptOcrService } from '../../application/services/receipt-ocr.service';
+import { toScanException } from '../../application/services/scan-exception';
 import type { ScanReceiptResponseDto } from '../dto/scan-receipt-response.dto';
 
 interface MulterFile {
@@ -65,7 +65,7 @@ export class ReceiptController {
       );
     } catch (error) {
       this.logger.error(`OCR failed for user ${userId}: ${String(error)}`);
-      throw new InternalServerErrorException('Failed to process receipt image');
+      throw toScanException(error);
     }
   }
 }

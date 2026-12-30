@@ -120,12 +120,25 @@ async function scanPhoto() {
       }),
     ),
   );
+  await shoot();
+  await vi.waitFor(() => expect(testId('develop-skip')).not.toBeNull());
+}
+
+async function shoot() {
   // jsdom не декодирует картинки, поэтому кадр приходит уже готовым
   const photo = new File(['data'], 'r.jpg', { type: 'image/jpeg' });
   wrapper!.findComponent(CaptureStage).vm.$emit('addFile', photo);
   await flushPromises();
   await press('Распознать');
-  await vi.waitFor(() => expect(testId('develop-skip')).not.toBeNull());
+}
+
+/** Кадр, который сервер не распознал; возвращает текст ошибки. */
+async function failScan(response: () => Response) {
+  server.use(http.post('*/api/receipts/scan', response));
+  await renderPage();
+  await shoot();
+  await vi.waitFor(() => expect(document.body.querySelector('[role="alert"]')).not.toBeNull());
+  return plainText(document.body.querySelector<HTMLElement>('[role="alert"]'));
 }
 
 const openDialog = () => document.body.querySelector('[role="dialog"], [data-drawer-root]');
@@ -203,6 +216,32 @@ describe('ScanReceiptPage — черновик прежней версии', () 
     await press('Удалить черновик');
     expect(localStorage.getItem(DRAFT_KEY) ?? 'null').toBe('null');
     expect(buttons().some((b) => b.textContent?.trim() === 'Продолжить')).toBe(false);
+  });
+});
+
+describe('ScanReceiptPage — чек не распознан', () => {
+  it('сервис недоступен: фото не винит и ведёт к ручному вводу', async () => {
+    const text = await failScan(() => new HttpResponse(null, { status: 503 }));
+    expect(text).toContain('Распознавание временно недоступно');
+    expect(text).not.toContain('Снимите ближе');
+
+    await press('Вписать вручную');
+    expect(activeTab()).toBe('Позиции');
+    expect(openDialog()).not.toBeNull();
+  });
+
+  it('снимок не разобрать: просит переснять', async () => {
+    const text = await failScan(() => new HttpResponse(null, { status: 422 }));
+    expect(text).toContain('Снимите ближе');
+
+    await press('Другое фото');
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+    expect(bodyText()).toContain('Наведите камеру на чек');
+  });
+
+  it('без связи предлагает проверить интернет', async () => {
+    const text = await failScan(() => HttpResponse.error());
+    expect(text).toContain('Проверьте интернет');
   });
 });
 

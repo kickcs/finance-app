@@ -2,6 +2,7 @@ import { ref, onUnmounted, type Ref } from 'vue';
 import { useTimeoutFn } from '@vueuse/core';
 import { receiptApi, type ScanReceiptResponse } from '../api/receiptApi';
 import { useHaptics } from '@/shared/lib/haptics';
+import { describeOcrError, type OcrError } from './ocrError';
 
 // Hoisted to module scope — avoids re-creation on every OCR call
 const SERVICE_KEYWORDS =
@@ -12,11 +13,6 @@ export const MAX_RECEIPT_PHOTOS = 3;
 
 /** Столько съёмка гаснет, открывая чек под ней. */
 export const DEVELOP_MS = 900;
-
-export interface OcrError {
-  message: string;
-  details: string;
-}
 
 export interface OcrResult {
   items: ScanReceiptResponse['items'];
@@ -117,14 +113,7 @@ export function usePhotoStep(
       isDeveloping.value = true;
       scheduleAdvance();
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      const fileInfo = selectedFiles.value
-        .map((f) => `[${f.type || 'unknown'}, ${Math.round(f.size / 1024)}KB]`)
-        .join(' ');
-      ocrError.value = {
-        message: 'Не получилось прочитать чек',
-        details: `${msg} ${fileInfo}`.trim(),
-      };
+      ocrError.value = describeOcrError(error, selectedFiles.value);
       trigger('error');
     } finally {
       isOcrLoading.value = false;

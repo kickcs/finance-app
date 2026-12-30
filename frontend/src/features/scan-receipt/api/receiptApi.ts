@@ -1,4 +1,10 @@
-import { API_URL, getAccessToken, refreshTokensWithReason, http } from '@/shared/api/http';
+import {
+  API_URL,
+  getAccessToken,
+  http,
+  HttpError,
+  refreshTokensWithReason,
+} from '@/shared/api/http';
 
 export interface ReceiptItemResponse {
   name: string;
@@ -72,7 +78,7 @@ export const receiptApi = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
-      throw new Error(errorData?.message || `Scan failed: ${response.status}`);
+      throw new HttpError(response.status, response.statusText, errorData);
     }
 
     return response.json();
