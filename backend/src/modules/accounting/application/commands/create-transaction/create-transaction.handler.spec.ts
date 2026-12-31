@@ -37,9 +37,10 @@ describe('CreateTransactionHandler', () => {
   };
 
   const mockAccountRepository = {
+    lockForUpdate: jest.fn(),
     findById: jest.fn(),
     findByUserId: jest.fn(),
-    findByIdWithBalances: jest.fn(),
+    findByIdForUpdate: jest.fn(),
     findAllWithBalances: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
@@ -91,7 +92,7 @@ describe('CreateTransactionHandler', () => {
   describe('income transaction', () => {
     it('should create income and credit account', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -118,7 +119,7 @@ describe('CreateTransactionHandler', () => {
   describe('expense transaction', () => {
     it('should create expense and debit account', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -142,7 +143,7 @@ describe('CreateTransactionHandler', () => {
       const account = createMockAccount('acc-1', 'user-1', [
         { currency: 'UZS', balance: 2_000_000 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -178,7 +179,7 @@ describe('CreateTransactionHandler', () => {
 
     it('should reject a fee on income transactions', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'UZS', balance: 1_000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -208,7 +209,7 @@ describe('CreateTransactionHandler', () => {
       ]);
       const toAccount = createMockAccount('acc-to', 'user-1', [{ currency: 'USD', balance: 500 }]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
@@ -241,7 +242,7 @@ describe('CreateTransactionHandler', () => {
       ]);
       const toAccount = createMockAccount('acc-eur', 'user-1', [{ currency: 'EUR', balance: 500 }]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
@@ -270,7 +271,7 @@ describe('CreateTransactionHandler', () => {
 
     it('should throw if toAccountId is missing for transfer', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -287,7 +288,7 @@ describe('CreateTransactionHandler', () => {
 
     it('should throw if destination account not found', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(account)
         .mockResolvedValueOnce(null);
 
@@ -313,7 +314,7 @@ describe('CreateTransactionHandler', () => {
       ]);
       const toAccount = createMockAccount('acc-2', 'user-2', [{ currency: 'USD', balance: 500 }]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
@@ -339,7 +340,7 @@ describe('CreateTransactionHandler', () => {
       ]);
       const toAccount = createMockAccount('acc-to', 'user-1', [{ currency: 'USD', balance: 500 }]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
@@ -375,7 +376,7 @@ describe('CreateTransactionHandler', () => {
       ]);
       const toAccount = createMockAccount('acc-2', 'user-1', [{ currency: 'USD', balance: 500 }]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
@@ -402,7 +403,7 @@ describe('CreateTransactionHandler', () => {
 
   describe('validation', () => {
     it('should throw NotFoundException if source account not found', async () => {
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(null);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(null);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -419,7 +420,7 @@ describe('CreateTransactionHandler', () => {
 
     it('should throw ForbiddenException if account belongs to different user', async () => {
       const account = createMockAccount('acc-1', 'user-2', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',
@@ -441,7 +442,7 @@ describe('CreateTransactionHandler', () => {
   describe('чужая транзакция', () => {
     it('читает счёт менеджером переданной транзакции', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
       const manager = { getRepository: jest.fn() } as unknown as EntityManager;
 
       const command = new CreateTransactionCommand(
@@ -464,7 +465,7 @@ describe('CreateTransactionHandler', () => {
 
       await handler.execute(command);
 
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-1', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-1', manager);
     });
   });
 
@@ -509,7 +510,7 @@ describe('CreateTransactionHandler', () => {
       card = createMockAccount('acc-card', 'user-1', [{ currency: 'UZS', balance: 500_000 }]);
       cash = createMockAccount('acc-cash', 'user-1', [{ currency: 'UZS', balance: 100_000 }]);
       const accounts: Record<string, Account> = { 'acc-card': card, 'acc-cash': cash };
-      mockAccountRepository.findByIdWithBalances.mockImplementation((id: string) =>
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
         Promise.resolve(accounts[id] ?? null),
       );
     });
@@ -585,7 +586,7 @@ describe('CreateTransactionHandler', () => {
 
     it('второй счёт чужой — 403', async () => {
       const foreign = createMockAccount('acc-foreign', 'user-2', [{ currency: 'UZS', balance: 0 }]);
-      mockAccountRepository.findByIdWithBalances.mockImplementation((id: string) =>
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
         Promise.resolve(id === 'acc-card' ? card : foreign),
       );
 
@@ -620,7 +621,7 @@ describe('CreateTransactionHandler', () => {
         ),
       );
 
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-cash', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-cash', manager);
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
   });
@@ -651,7 +652,7 @@ describe('CreateTransactionHandler', () => {
 
     beforeEach(() => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 0 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
     });
 
     it('передаёт settlementId в созданную запись', async () => {
@@ -702,7 +703,7 @@ describe('CreateTransactionHandler', () => {
   describe('debt-related transactions', () => {
     it('should create a debt-related income transaction', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 0 }]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       const command = new CreateTransactionCommand(
         'user-1',

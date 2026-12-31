@@ -37,18 +37,35 @@ export class AccountRepository implements IAccountRepository {
     return ormEntities.map((entity) => AccountMapper.toDomain(entity));
   }
 
-  async findByIdWithBalances(id: string, manager?: EntityManager): Promise<Account | null> {
-    const repo = manager ? manager.getRepository(AccountOrmEntity) : this.ormRepository;
-    const ormEntity = await repo.findOne({
-      where: { id },
-      relations: ['balances'],
-    });
+  async findByIdWithBalances(id: string): Promise<Account | null> {
+    return this.readWithBalances(this.ormRepository, id);
+  }
 
-    if (!ormEntity) {
-      return null;
-    }
+  async findByIdForUpdate(id: string, manager: EntityManager): Promise<Account | null> {
+    // Замок отдельным запросом: остаток, прочитанный вместе с ним, был бы снят до ожидания.
+    await this.lockForUpdate([id], manager);
+    return this.readWithBalances(manager.getRepository(AccountOrmEntity), id);
+  }
 
-    return AccountMapper.toDomain(ormEntity);
+  async lockForUpdate(ids: readonly string[], manager: EntityManager): Promise<void> {
+    if (ids.length === 0) return;
+    await manager
+      .getRepository(AccountOrmEntity)
+      .createQueryBuilder('a')
+      .select('a.id')
+      .where('a.id IN (:...ids)', { ids: [...new Set(ids)] })
+      .orderBy('a.id', 'ASC')
+      // NO KEY: вставка операций и долгов со ссылкой на счёт замка не ждёт.
+      .setLock('for_no_key_update')
+      .getMany();
+  }
+
+  private async readWithBalances(
+    repo: Repository<AccountOrmEntity>,
+    id: string,
+  ): Promise<Account | null> {
+    const ormEntity = await repo.findOne({ where: { id }, relations: ['balances'] });
+    return ormEntity ? AccountMapper.toDomain(ormEntity) : null;
   }
 
   async findAllWithBalances(userId: string): Promise<Account[]> {
@@ -112,13 +129,15 @@ export class AccountRepository implements IAccountRepository {
     await repo.delete(id);
   }
 
-  async exists(id: string): Promise<boolean> {
-    const count = await this.ormRepository.count({ where: { id } });
+  async exists(id: string, manager?: EntityManager): Promise<boolean> {
+    const repo = manager ? manager.getRepository(AccountOrmEntity) : this.ormRepository;
+    const count = await repo.count({ where: { id } });
     return count > 0;
   }
 
-  async existsForUser(id: string, userId: string): Promise<boolean> {
-    const count = await this.ormRepository.count({ where: { id, userId } });
+  async existsForUser(id: string, userId: string, manager?: EntityManager): Promise<boolean> {
+    const repo = manager ? manager.getRepository(AccountOrmEntity) : this.ormRepository;
+    const count = await repo.count({ where: { id, userId } });
     return count > 0;
   }
 

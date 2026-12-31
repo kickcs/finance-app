@@ -5,12 +5,11 @@ import type { IAccountRepository } from '../../domain/repositories/account.repos
 import type { BalanceEffect } from '../../domain/services/balance-calculation.service';
 
 /**
- * Счета одной транзакции БД: один экземпляр на счёт, иначе второе сохранение затрёт первое.
- * Чтения идут через менеджер транзакции, чтобы видеть её же записи.
+ * Счета, остатки которых меняет одна транзакция БД: каждый под замком и в одном экземпляре,
+ * иначе второе сохранение затрёт первое.
  */
 export class AccountUnitOfWork {
   private readonly accounts = new Map<string, Account>();
-  private readonly changed = new Set<string>();
 
   constructor(
     private readonly accountRepository: IAccountRepository,
@@ -18,12 +17,18 @@ export class AccountUnitOfWork {
     private readonly userId: string,
   ) {}
 
-  /** Свой счёт; несуществующий — 404, чужой — 403. */
-  async get(accountId: string): Promise<Account> {
+  /** Запирает заранее все счета операции; вызывать до `getForChange`, если их больше одного. */
+  async lock(accountIds: readonly (string | null | undefined)[]): Promise<void> {
+    const ids = accountIds.filter((id): id is string => !!id);
+    await this.accountRepository.lockForUpdate(ids, this.manager);
+  }
+
+  /** Свой счёт, который сохранит `saveChanged`; несуществующий — 404, чужой — 403. */
+  async getForChange(accountId: string): Promise<Account> {
     const cached = this.accounts.get(accountId);
     if (cached) return cached;
 
-    const account = await this.accountRepository.findByIdWithBalances(accountId, this.manager);
+    const account = await this.accountRepository.findByIdForUpdate(accountId, this.manager);
     if (!account) throw new NotFoundException('Account not found');
     if (account.userId !== this.userId) {
       throw new ForbiddenException('Account does not belong to user');
@@ -32,22 +37,16 @@ export class AccountUnitOfWork {
     return account;
   }
 
-  /** Счёт, который вызывающий меняет: его сохранит `saveChanged`. */
-  async getForChange(accountId: string): Promise<Account> {
-    const account = await this.get(accountId);
-    this.changed.add(accountId);
-    return account;
-  }
-
   async apply(deltas: BalanceEffect[]): Promise<void> {
+    await this.lock(deltas.map((delta) => delta.accountId));
     for (const { accountId, currency, delta } of deltas) {
       (await this.getForChange(accountId)).applyDelta(delta, currency);
     }
   }
 
-  /** Только изменённые счета, по одному, последовательно: транзакция БД идёт по одному соединению. */
+  /** По одному, последовательно: транзакция БД идёт по одному соединению. */
   async saveChanged(): Promise<Account[]> {
-    const accounts = [...this.changed].map((id) => this.accounts.get(id)!);
+    const accounts = [...this.accounts.values()];
     for (const account of accounts) {
       await this.accountRepository.save(account, this.manager);
     }

@@ -1,6 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Inject, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { UpdateTransactionCommand } from './update-transaction.command';
 import {
   ITransactionRepository,
@@ -14,7 +14,7 @@ import { IDebtRepository, DEBT_REPOSITORY } from '../../../../debt/domain/reposi
 import { DomainEventPublisher } from '../../../../../shared';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
-import { Account } from '../../../domain/aggregates/account';
+import { lockTransactionWithSibling } from '../../helpers/lock-transaction';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import {
   ALL_DEBT_CATEGORY_IDS,
@@ -81,15 +81,43 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
   ) {}
 
   async execute(command: UpdateTransactionCommand) {
-    const transaction = await this.transactionRepository.findById(command.id);
+    const found = await this.transactionRepository.findById(command.id);
 
-    if (!transaction) {
+    if (!found) {
       throw new NotFoundException('Transaction not found');
     }
 
-    if (transaction.userId !== command.userId) {
+    if (found.userId !== command.userId) {
       throw new ForbiddenException('Transaction does not belong to user');
     }
+
+    const { transaction, keptSibling, removedSibling, changedAccounts } =
+      await this.dataSource.transaction((manager) => this.updateLocked(command, found, manager));
+
+    // Publish events AFTER the DB transaction commits
+    for (const account of changedAccounts) {
+      await this.eventPublisher.publishEvents(account);
+    }
+    await this.eventPublisher.publishEvents(transaction);
+    for (const part of [keptSibling, removedSibling]) {
+      if (part) {
+        await this.eventPublisher.publishEvents(part);
+      }
+    }
+
+    return toTransactionResponse(transaction, keptSibling);
+  }
+
+  private async updateLocked(
+    command: UpdateTransactionCommand,
+    found: Transaction,
+    manager: EntityManager,
+  ) {
+    const { transaction, sibling } = await lockTransactionWithSibling(
+      this.transactionRepository,
+      found,
+      manager,
+    );
 
     if (transaction.settlementId && changesSettlementMoney(transaction, command.data)) {
       throw new BadRequestException(SETTLEMENT_RECORD_LOCKED);
@@ -141,7 +169,6 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
       // У корректировки признак задаёт знак поправки.
       (newType === 'adjustment' && oldIsDebtRelated !== newIsDebtRelated);
 
-    const sibling = await this.transactionRepository.findPaymentSibling(transaction);
     // Вторая часть оплаты есть после правки: её задали или не тронули существующую.
     const keepsSecondPart = secondPart !== null && (secondPart !== undefined || sibling !== null);
 
@@ -195,123 +222,112 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
     this.usdValuation.stamp(transaction);
     this.usdValuation.stamp(keptSibling);
 
-    let changedAccounts: Account[] = [];
-
-    // Wrap all balance + transaction updates in a DB transaction
-    await this.dataSource.transaction(async (manager) => {
-      const accounts = new AccountUnitOfWork(this.accountRepository, manager, command.userId);
-      if (balanceChanged) {
-        if (oldType !== 'transfer' && newType !== 'transfer') {
-          await this.reverseNonTransfer(accounts, {
-            accountId: oldAccountId,
-            amount: oldAmount,
-            currency: oldCurrency,
-            type: oldType,
-            isDebtRelated: oldIsDebtRelated,
-          });
-          await this.applyNonTransfer(accounts, {
-            accountId: newAccountId,
-            amount: newAmount,
-            currency: newCurrency,
-            type: newType,
-            isDebtRelated: newIsDebtRelated,
-          });
-        } else if (oldType === 'transfer' && newType === 'transfer') {
-          await this.handleTransferBalanceUpdate(
-            accounts,
-            oldAccountId,
-            newAccountId,
-            oldAmount,
-            newAmount,
-            oldCurrency,
-            newCurrency,
-            oldToAccountId,
-            newToAccountId,
-            oldToAmount,
-            newToAmount,
-            oldToCurrency,
-            newToCurrency,
-          );
-        } else if (oldType === 'transfer' && newType !== 'transfer') {
-          await this.reverseTransfer(
-            accounts,
-            oldAccountId,
-            oldAmount,
-            oldCurrency,
-            oldToAccountId!,
-            oldToAmount!,
-            oldToCurrency!,
-          );
-          await this.applyNonTransfer(accounts, {
-            accountId: newAccountId,
-            amount: newAmount,
-            currency: newCurrency,
-            type: newType,
-            isDebtRelated: newIsDebtRelated,
-          });
-        } else {
-          await this.reverseNonTransfer(accounts, {
-            accountId: oldAccountId,
-            amount: oldAmount,
-            currency: oldCurrency,
-            type: oldType,
-            isDebtRelated: oldIsDebtRelated,
-          });
-          await this.applyTransfer(
-            accounts,
-            newAccountId,
-            newAmount,
-            newCurrency,
-            newToAccountId!,
-            newToAmount!,
-            newToCurrency!,
-          );
-        }
-      }
-
-      if (removedSibling) {
-        await this.reverseNonTransfer(accounts, toEffect(removedSibling));
-      }
-      if (keptSibling) {
-        const newEffect = toEffect(keptSibling);
-        if (!siblingOldEffect || !isSameEffect(siblingOldEffect, newEffect)) {
-          if (siblingOldEffect) {
-            await this.reverseNonTransfer(accounts, siblingOldEffect);
-          }
-          await this.applyNonTransfer(accounts, newEffect);
-        }
-      }
-
-      // Sequential writes: a transactional EntityManager runs on a single
-      // connection, parallel queries on it are not safe.
-      changedAccounts = await accounts.saveChanged();
-      await this.transactionRepository.save(transaction, manager);
-      if (keptSibling) {
-        await this.transactionRepository.save(keptSibling, manager);
-      }
-      if (removedSibling) {
-        // Разделение с людьми могло висеть на удаляемой части — операция та же, долги остаются при ней.
-        await this.debtRepository.relinkSourceTransaction(
-          removedSibling.id,
-          transaction.id,
-          manager,
+    const accounts = new AccountUnitOfWork(this.accountRepository, manager, command.userId);
+    await accounts.lock([
+      oldAccountId,
+      newAccountId,
+      oldToAccountId,
+      newToAccountId,
+      siblingOldEffect?.accountId,
+      keptSibling?.accountId,
+      removedSibling?.accountId,
+    ]);
+    if (balanceChanged) {
+      if (oldType !== 'transfer' && newType !== 'transfer') {
+        await this.reverseNonTransfer(accounts, {
+          accountId: oldAccountId,
+          amount: oldAmount,
+          currency: oldCurrency,
+          type: oldType,
+          isDebtRelated: oldIsDebtRelated,
+        });
+        await this.applyNonTransfer(accounts, {
+          accountId: newAccountId,
+          amount: newAmount,
+          currency: newCurrency,
+          type: newType,
+          isDebtRelated: newIsDebtRelated,
+        });
+      } else if (oldType === 'transfer' && newType === 'transfer') {
+        await this.handleTransferBalanceUpdate(
+          accounts,
+          oldAccountId,
+          newAccountId,
+          oldAmount,
+          newAmount,
+          oldCurrency,
+          newCurrency,
+          oldToAccountId,
+          newToAccountId,
+          oldToAmount,
+          newToAmount,
+          oldToCurrency,
+          newToCurrency,
         );
-        await this.transactionRepository.delete(removedSibling.id, manager);
+      } else if (oldType === 'transfer' && newType !== 'transfer') {
+        await this.reverseTransfer(
+          accounts,
+          oldAccountId,
+          oldAmount,
+          oldCurrency,
+          oldToAccountId!,
+          oldToAmount!,
+          oldToCurrency!,
+        );
+        await this.applyNonTransfer(accounts, {
+          accountId: newAccountId,
+          amount: newAmount,
+          currency: newCurrency,
+          type: newType,
+          isDebtRelated: newIsDebtRelated,
+        });
+      } else {
+        await this.reverseNonTransfer(accounts, {
+          accountId: oldAccountId,
+          amount: oldAmount,
+          currency: oldCurrency,
+          type: oldType,
+          isDebtRelated: oldIsDebtRelated,
+        });
+        await this.applyTransfer(
+          accounts,
+          newAccountId,
+          newAmount,
+          newCurrency,
+          newToAccountId!,
+          newToAmount!,
+          newToCurrency!,
+        );
       }
-    });
-
-    // Publish events AFTER the DB transaction commits
-    for (const account of changedAccounts) {
-      await this.eventPublisher.publishEvents(account);
     }
-    await this.eventPublisher.publishEvents(transaction);
-    for (const part of [keptSibling, removedSibling]) {
-      if (part) {
-        await this.eventPublisher.publishEvents(part);
+
+    if (removedSibling) {
+      await this.reverseNonTransfer(accounts, toEffect(removedSibling));
+    }
+    if (keptSibling) {
+      const newEffect = toEffect(keptSibling);
+      if (!siblingOldEffect || !isSameEffect(siblingOldEffect, newEffect)) {
+        if (siblingOldEffect) {
+          await this.reverseNonTransfer(accounts, siblingOldEffect);
+        }
+        await this.applyNonTransfer(accounts, newEffect);
       }
     }
 
-    return toTransactionResponse(transaction, keptSibling);
+    // Sequential writes: a transactional EntityManager runs on a single
+    // connection, parallel queries on it are not safe.
+    const changedAccounts = await accounts.saveChanged();
+    await this.transactionRepository.save(transaction, manager);
+    if (keptSibling) {
+      await this.transactionRepository.save(keptSibling, manager);
+    }
+    if (removedSibling) {
+      // Разделение с людьми могло висеть на удаляемой части — операция та же, долги остаются при ней.
+      await this.debtRepository.relinkSourceTransaction(removedSibling.id, transaction.id, manager);
+      await this.transactionRepository.delete(removedSibling.id, manager);
+    }
+
+    return { transaction, keptSibling, removedSibling, changedAccounts };
   }
 
   private async handleTransferBalanceUpdate(

@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Inject, BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { CreateTransactionCommand } from './create-transaction.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
@@ -15,6 +15,8 @@ import {
 } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
 import { runInTransaction } from '../../../../../shared/infrastructure/run-in-transaction';
+import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
+import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import {
   INFORMATIONAL_ONLY_CATEGORY_IDS,
@@ -23,6 +25,13 @@ import {
 } from '../../../domain/constants/default-categories';
 import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+
+interface WrittenRecords {
+  transaction: Transaction;
+  paymentSibling: Transaction | null;
+  feeTransaction: Transaction | null;
+  changedAccounts: Account[];
+}
 
 @CommandHandler(CreateTransactionCommand)
 export class CreateTransactionHandler implements ICommandHandler<CreateTransactionCommand> {
@@ -38,29 +47,17 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
 
   async execute(command: CreateTransactionCommand) {
     const {
-      userId,
       accountId,
       categoryId,
-      amount,
       currency,
       type,
-      date,
-      description,
       isDebtRelated,
-      toAccountId,
-      toAmount,
       toCurrency,
       debtId,
       feeAmount,
-      manager: outerManager,
       isInformational,
       secondPart,
-      settlementId,
     } = command;
-
-    const transactionId = crypto.randomUUID();
-    let transaction: Transaction;
-    let paymentSibling: Transaction | null = null;
 
     // Cross-field guard: the informational flag is reserved for marker categories
     // (прощение, взаимозачёт), and those categories must be informational.
@@ -122,211 +119,159 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       }
     }
 
-    // Get source account. Внутри чужой транзакции читаем её же менеджером:
-    // иначе две записи, созданные одним вызовом на один счёт (нога отработки и
-    // возврат, платёж и переплата), обе прочитают баланс до транзакции, и
-    // второе сохранение затрёт первое — счёт уедет на сумму одной из них.
-    const account = await this.loadOwnedAccount(accountId, userId, outerManager);
+    const { transaction, paymentSibling, feeTransaction, changedAccounts } = await runInTransaction(
+      this.dataSource,
+      command.manager,
+      (manager) =>
+        type === 'transfer'
+          ? this.writeTransfer(command, manager)
+          : this.writeIncomeOrExpense(command, type, manager),
+    );
 
-    if (type === 'transfer') {
-      if (!toAccountId) {
-        throw new BadRequestException('toAccountId is required for transfers');
-      }
-
-      const effectiveToCurrency = toCurrency ?? currency;
-
-      // Without an explicit toAmount a cross-currency transfer would silently
-      // credit the destination 1:1 (100 USD -> 100 EUR).
-      if (effectiveToCurrency !== currency && (toAmount === undefined || toAmount === null)) {
-        throw new BadRequestException('toAmount is required for cross-currency transfers');
-      }
-
-      // Intra-account transfer = currency conversion inside one multi-currency
-      // account. Both sides MUST share one aggregate instance: loading the
-      // account twice would make the second save overwrite the first one's
-      // balance change.
-      const isIntraAccount = toAccountId === accountId;
-      if (isIntraAccount && effectiveToCurrency === currency) {
-        throw new BadRequestException('Cannot transfer to the same account in the same currency');
-      }
-
-      const toAccount = isIntraAccount
-        ? account
-        : await this.accountRepository.findByIdWithBalances(toAccountId, outerManager);
-      if (!toAccount) {
-        throw new NotFoundException('Destination account not found');
-      }
-      if (toAccount.userId !== userId) {
-        throw new ForbiddenException('Destination account does not belong to user');
-      }
-
-      // Use domain service for transfer
-      transaction = TransferDomainService.executeTransfer({
-        id: transactionId,
-        userId,
-        fromAccount: account,
-        toAccount,
-        categoryId,
-        fromAmount: amount,
-        fromCurrency: currency,
-        toAmount: toAmount ?? amount,
-        toCurrency: toCurrency ?? currency,
-        date,
-        description,
-      });
-
-      // Create commission expense if fee specified
-      const feeTransaction =
-        feeAmount && feeAmount > 0
-          ? this.createFeeTransaction(userId, account, feeAmount, currency, date)
-          : null;
-
-      this.usdValuation.stamp(transaction);
-      this.usdValuation.stamp(feeTransaction);
-
-      const persistTransfer = async (manager: EntityManager) => {
-        await this.accountRepository.save(account, manager);
-        if (toAccount !== account) {
-          await this.accountRepository.save(toAccount, manager);
-        }
-        await this.transactionRepository.save(transaction, manager);
-        if (feeTransaction) {
-          await this.transactionRepository.save(feeTransaction, manager);
-        }
-      };
-
-      await runInTransaction(this.dataSource, outerManager, persistTransfer);
-
-      // Publish events after commit
+    // Publish events after commit
+    for (const account of changedAccounts) {
       await this.eventPublisher.publishEvents(account);
-      if (toAccount !== account) {
-        await this.eventPublisher.publishEvents(toAccount);
-      }
-      await this.eventPublisher.publishEvents(transaction);
-      if (feeTransaction) {
-        await this.eventPublisher.publishEvents(feeTransaction);
-      }
-
-      return toTransactionResponse(transaction);
-    } else {
-      // Create income or expense transaction
-      if (type === 'income') {
-        transaction = Transaction.createIncome(
-          transactionId,
-          userId,
-          accountId,
-          categoryId,
-          amount,
-          currency,
-          date,
-          description,
-          isDebtRelated,
-          debtId,
-          isInformational,
-          settlementId,
-        );
-        if (!isInformational) {
-          account.credit(amount, currency);
-        }
-      } else {
-        transaction = Transaction.createExpense(
-          transactionId,
-          userId,
-          accountId,
-          categoryId,
-          amount,
-          currency,
-          date,
-          description,
-          isDebtRelated,
-          debtId,
-          isInformational,
-          settlementId,
-        );
-        if (!isInformational) {
-          account.debit(amount, currency);
-        }
-      }
-
-      // Вторая часть — та же операция на другом счёте: общий paymentGroupId,
-      // свой счёт и сумма, свой эффект на баланс.
-      let secondAccount: Account | null = null;
-      if (secondPart) {
-        secondAccount = await this.loadOwnedAccount(secondPart.accountId, userId, outerManager);
-        paymentSibling = transaction.createPaymentSibling(
-          crypto.randomUUID(),
-          secondPart.accountId,
-          secondPart.amount,
-          crypto.randomUUID(),
-        );
-        if (type === 'income') {
-          secondAccount.credit(secondPart.amount, currency);
-        } else {
-          secondAccount.debit(secondPart.amount, currency);
-        }
-      }
-
-      // Same commission rule as transfers: money paid to move money is its own
-      // expense, not part of the amount the user typed in.
-      const feeTransaction =
-        feeAmount && feeAmount > 0
-          ? this.createFeeTransaction(userId, account, feeAmount, currency, date)
-          : null;
-
-      for (const record of [transaction, paymentSibling, feeTransaction]) {
-        this.usdValuation.stamp(record);
-      }
-
-      const persist = async (manager: EntityManager) => {
-        if (!isInformational) {
-          await this.accountRepository.save(account, manager);
-        }
-        if (secondAccount) {
-          await this.accountRepository.save(secondAccount, manager);
-        }
-        await this.transactionRepository.save(transaction, manager);
-        if (paymentSibling) {
-          await this.transactionRepository.save(paymentSibling, manager);
-        }
-        if (feeTransaction) {
-          await this.transactionRepository.save(feeTransaction, manager);
-        }
-      };
-
-      await runInTransaction(this.dataSource, outerManager, persist);
-
-      // Publish events after commit
-      if (!isInformational) {
-        await this.eventPublisher.publishEvents(account);
-      }
-      if (secondAccount) {
-        await this.eventPublisher.publishEvents(secondAccount);
-      }
-      await this.eventPublisher.publishEvents(transaction);
-      if (paymentSibling) {
-        await this.eventPublisher.publishEvents(paymentSibling);
-      }
-      if (feeTransaction) {
-        await this.eventPublisher.publishEvents(feeTransaction);
+    }
+    for (const record of [transaction, paymentSibling, feeTransaction]) {
+      if (record) {
+        await this.eventPublisher.publishEvents(record);
       }
     }
 
     return toTransactionResponse(transaction, paymentSibling);
   }
 
-  private async loadOwnedAccount(
-    accountId: string,
-    userId: string,
-    manager?: EntityManager,
-  ): Promise<Account> {
-    const account = await this.accountRepository.findByIdWithBalances(accountId, manager);
-    if (!account) {
-      throw new NotFoundException('Account not found');
+  private async writeTransfer(
+    command: CreateTransactionCommand,
+    manager: EntityManager,
+  ): Promise<WrittenRecords> {
+    const { userId, accountId, toAccountId, amount, currency, toAmount, date, feeAmount } = command;
+    if (!toAccountId) {
+      throw new BadRequestException('toAccountId is required for transfers');
     }
-    if (account.userId !== userId) {
-      throw new ForbiddenException('Account does not belong to user');
+
+    const toCurrency = command.toCurrency ?? currency;
+
+    // Without an explicit toAmount a cross-currency transfer would silently
+    // credit the destination 1:1 (100 USD -> 100 EUR).
+    if (toCurrency !== currency && (toAmount === undefined || toAmount === null)) {
+      throw new BadRequestException('toAmount is required for cross-currency transfers');
     }
-    return account;
+    if (toAccountId === accountId && toCurrency === currency) {
+      throw new BadRequestException('Cannot transfer to the same account in the same currency');
+    }
+
+    // Intra-account transfer = currency conversion inside one multi-currency
+    // account: the unit of work hands out the same instance for both sides.
+    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
+    await accounts.lock([accountId, toAccountId]);
+    const fromAccount = await accounts.getForChange(accountId);
+    const toAccount = await accounts.getForChange(toAccountId);
+
+    const transaction = TransferDomainService.executeTransfer({
+      id: crypto.randomUUID(),
+      userId,
+      fromAccount,
+      toAccount,
+      categoryId: command.categoryId,
+      fromAmount: amount,
+      fromCurrency: currency,
+      toAmount: toAmount ?? amount,
+      toCurrency,
+      date,
+      description: command.description,
+    });
+    const feeTransaction = this.createFeeTransaction(
+      userId,
+      fromAccount,
+      feeAmount,
+      currency,
+      date,
+    );
+
+    const changedAccounts = await accounts.saveChanged();
+    await this.saveRecords([transaction, feeTransaction], manager);
+    return { transaction, paymentSibling: null, feeTransaction, changedAccounts };
+  }
+
+  private async writeIncomeOrExpense(
+    command: CreateTransactionCommand,
+    type: 'income' | 'expense',
+    manager: EntityManager,
+  ): Promise<WrittenRecords> {
+    const { userId, accountId, amount, currency, date, secondPart } = command;
+    const fields: Parameters<typeof Transaction.createIncome> = [
+      crypto.randomUUID(),
+      userId,
+      accountId,
+      command.categoryId,
+      amount,
+      currency,
+      date,
+      command.description,
+      command.isDebtRelated,
+      command.debtId,
+      command.isInformational,
+      command.settlementId,
+    ];
+    const transaction =
+      type === 'income'
+        ? Transaction.createIncome(...fields)
+        : Transaction.createExpense(...fields);
+
+    if (command.isInformational) {
+      // Остаток не двигается, поэтому счёт не запирается: нужна только проверка владельца.
+      await assertAccountOwnership(this.accountRepository, accountId, userId, manager);
+      await this.saveRecords([transaction], manager);
+      return { transaction, paymentSibling: null, feeTransaction: null, changedAccounts: [] };
+    }
+
+    // Замок держится до конца транзакции, в том числе чужой: две записи одного вызова на один
+    // счёт (платёж и переплата) видят остаток друг друга, а параллельный запрос ждёт.
+    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
+    await accounts.lock([accountId, secondPart?.accountId]);
+    const account = await accounts.getForChange(accountId);
+    const direction = type === 'income' ? 1 : -1;
+    account.applyDelta(direction * amount, currency);
+
+    // Вторая часть — та же операция на другом счёте: общий paymentGroupId,
+    // свой счёт и сумма, свой эффект на баланс.
+    let paymentSibling: Transaction | null = null;
+    if (secondPart) {
+      const secondAccount = await accounts.getForChange(secondPart.accountId);
+      paymentSibling = transaction.createPaymentSibling(
+        crypto.randomUUID(),
+        secondPart.accountId,
+        secondPart.amount,
+        crypto.randomUUID(),
+      );
+      secondAccount.applyDelta(direction * secondPart.amount, currency);
+    }
+
+    // Same commission rule as transfers: money paid to move money is its own
+    // expense, not part of the amount the user typed in.
+    const feeTransaction = this.createFeeTransaction(
+      userId,
+      account,
+      command.feeAmount,
+      currency,
+      date,
+    );
+
+    const changedAccounts = await accounts.saveChanged();
+    await this.saveRecords([transaction, paymentSibling, feeTransaction], manager);
+    return { transaction, paymentSibling, feeTransaction, changedAccounts };
+  }
+
+  private async saveRecords(
+    records: (Transaction | null)[],
+    manager: EntityManager,
+  ): Promise<void> {
+    for (const record of records) {
+      if (!record) continue;
+      this.usdValuation.stamp(record);
+      await this.transactionRepository.save(record, manager);
+    }
   }
 
   /**
@@ -338,10 +283,11 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
   private createFeeTransaction(
     userId: string,
     account: Account,
-    feeAmount: number,
+    feeAmount: number | undefined,
     currency: string,
     date: Date,
-  ): Transaction {
+  ): Transaction | null {
+    if (!feeAmount || feeAmount <= 0) return null;
     const feeTransaction = Transaction.createExpense(
       crypto.randomUUID(),
       userId,

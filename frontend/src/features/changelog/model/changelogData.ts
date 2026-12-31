@@ -29,6 +29,17 @@ export const CHANGELOG_TYPE_CONFIG: Record<
 
 export const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: '1.0.119',
+    date: '2026-12-31',
+    title: 'Остаток счёта не сбивается',
+    items: [
+      {
+        type: 'fix',
+        text: 'Если быстро подтвердить несколько операций подряд, остаток счёта теперь учитывает каждую из них.',
+      },
+    ],
+  },
+  {
     version: '1.0.118',
     date: '2026-12-26',
     title: 'Экран «На подтверждение» не ездит вбок',

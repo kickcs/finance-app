@@ -35,9 +35,10 @@ describe('AdjustBalanceHandler', () => {
   };
 
   const mockAccountRepository = {
+    lockForUpdate: jest.fn(),
     findById: jest.fn(),
     findByUserId: jest.fn(),
-    findByIdWithBalances: jest.fn(),
+    findByIdForUpdate: jest.fn(),
     findAllWithBalances: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
@@ -82,7 +83,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 1500, 'USD', now, 'Found cash');
 
@@ -98,7 +99,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 800, 'USD', now);
 
@@ -114,7 +115,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 1000, 'USD', now);
 
@@ -125,7 +126,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 1000.005, 'USD', now);
 
@@ -133,7 +134,7 @@ describe('AdjustBalanceHandler', () => {
   });
 
   it('should throw NotFoundException if account not found', async () => {
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(null);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(null);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-nonexistent', 1000, 'USD', now);
 
@@ -144,7 +145,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-2', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 1500, 'USD', now);
 
@@ -155,7 +156,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 500 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 0, 'USD', now);
 
@@ -170,7 +171,7 @@ describe('AdjustBalanceHandler', () => {
     const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
     ]);
-    mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+    mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
     // Adjusting EUR when account only has USD — current EUR balance is 0
     const command = new AdjustBalanceCommand('user-1', 'acc-1', 200, 'EUR', now);

@@ -11,6 +11,7 @@ import {
 } from './bulk-update-transactions.command';
 import { planBulk, type BulkContext, type BulkItem, type BulkPlan } from './bulk-plan';
 import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
+import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
 import { runBulkTransaction } from '../../bulk/bulk-transaction';
 import { bulkUndoKey, signBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
@@ -61,9 +62,10 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     return runBulkTransaction(this.dataSource, this.eventPublisher, async (manager, changed) => {
       if (!dryRun) await lockBulkOperations(manager, userId);
 
-      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-      if (action.kind === 'transfer') await accounts.get(action.toAccountId);
-      if (action.kind === 'account') await accounts.get(action.accountId);
+      if (action.kind === 'transfer' || action.kind === 'account') {
+        const target = action.kind === 'transfer' ? action.toAccountId : action.accountId;
+        await assertAccountOwnership(this.accountRepository, target, userId, manager);
+      }
       const context: BulkContext = { targetCategory: await this.resolveTargetCategory(command) };
 
       const loaded = await this.loadSelection(command, manager);
@@ -72,6 +74,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
       if (dryRun) return toResult(plan);
 
       const written = await this.writePlan(plan, items, manager);
+      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
       await accounts.apply(plan.balanceDeltas);
       changed.push(...(await accounts.saveChanged()), ...written.aggregates);
 
