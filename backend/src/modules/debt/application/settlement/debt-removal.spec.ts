@@ -192,8 +192,8 @@ describe('removeDebtWithRecords', () => {
 
     await removeDebtWithRecords(deps, 'user-1', 'debt-1');
 
-    const remainingCall = managerQuery.mock.calls.find(([sql]: [string]) =>
-      sql.includes('debt_id = $1 OR id = ANY'),
+    const remainingCall = managerQuery.mock.calls.find(
+      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && !sql.includes('FOR UPDATE'),
     ) as [string, [string, string[]]];
     expect(remainingCall[1][0]).toBe('debt-1');
     expect(remainingCall[1][1]).toEqual(['issue-1', 'close-1', 'fee-1']);
@@ -211,8 +211,8 @@ describe('removeDebtWithRecords', () => {
 
     await removeDebtWithRecords(deps, 'user-1', 'debt-1');
 
-    const remainingCall = managerQuery.mock.calls.find(([sql]: [string]) =>
-      sql.includes('debt_id = $1 OR id = ANY'),
+    const remainingCall = managerQuery.mock.calls.find(
+      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && !sql.includes('FOR UPDATE'),
     ) as [string, [string, string[]]];
     expect(remainingCall[1][1]).toEqual(expected);
   });

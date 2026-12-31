@@ -1,6 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Inject } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { BulkImportCommand } from './bulk-import.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import { Category } from '../../../domain/aggregates/category';
@@ -35,11 +35,37 @@ export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
   ) {}
 
   async execute(command: BulkImportCommand) {
-    const { userId, transactions: rows } = command;
-
     // Fetch existing categories and accounts
-    const existingCategories = await this.categoryRepository.findByUserId(userId);
-    const existingAccounts = await this.accountRepository.findAllWithBalances(userId);
+    const existingCategories = await this.categoryRepository.findByUserId(command.userId);
+    const existingAccounts = await this.accountRepository.findAllWithBalances(command.userId);
+
+    const { transactions, accounts, createdCategories, createdAccounts } =
+      await this.dataSource.transaction((manager) =>
+        this.importRows(command, existingCategories, existingAccounts, manager),
+      );
+
+    // Publish domain events after commit
+    for (const account of accounts) {
+      await this.eventPublisher.publishEvents(account);
+    }
+    for (const transaction of transactions) {
+      await this.eventPublisher.publishEvents(transaction);
+    }
+
+    return {
+      importedCount: transactions.length,
+      categoriesCreated: [...new Set(createdCategories)],
+      accountsCreated: [...new Set(createdAccounts)],
+    };
+  }
+
+  private async importRows(
+    command: BulkImportCommand,
+    existingCategories: Category[],
+    existingAccounts: Account[],
+    manager: EntityManager,
+  ) {
+    const { userId, transactions: rows } = command;
 
     // Build name→entity maps (case-insensitive, trimmed)
     const categoryMap = new Map<string, Category>();
@@ -47,9 +73,19 @@ export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
       categoryMap.set(cat.name.trim().toLowerCase(), cat);
     }
 
+    // Остатки счетов из файла меняются: такие счета перечитываются под замком.
+    const importedNames = new Set(rows.map((row) => row.accountName.trim().toLowerCase()));
+    const affected = existingAccounts.filter((acc) =>
+      importedNames.has(acc.name.trim().toLowerCase()),
+    );
+    await this.accountRepository.lockForUpdate(
+      affected.map((acc) => acc.id),
+      manager,
+    );
     const accountMap = new Map<string, Account>();
-    for (const acc of existingAccounts) {
-      accountMap.set(acc.name.trim().toLowerCase(), acc);
+    for (const { id } of affected) {
+      const account = await this.accountRepository.findByIdForUpdate(id, manager);
+      if (account) accountMap.set(account.name.trim().toLowerCase(), account);
     }
 
     const createdCategories: string[] = [];
@@ -133,38 +169,26 @@ export class BulkImportHandler implements ICommandHandler<BulkImportCommand> {
       accountsToSave.set(account.id, account);
     }
 
-    // Save everything in a single DB transaction
-    await this.dataSource.transaction(async (manager) => {
-      // Save new categories in a single batch insert
-      const newCats = [...categoryMap.values()].filter((cat) =>
-        createdCategories.includes(cat.name),
-      );
-      if (newCats.length > 0) {
-        await this.categoryRepository.saveMany(newCats, manager);
-      }
+    // Save new categories in a single batch insert
+    const newCats = [...categoryMap.values()].filter((cat) => createdCategories.includes(cat.name));
+    if (newCats.length > 0) {
+      await this.categoryRepository.saveMany(newCats, manager);
+    }
 
-      // Save all accounts sequentially: a transactional EntityManager runs on
-      // a single connection, parallel queries on it are not safe.
-      for (const account of accountsToSave.values()) {
-        await this.accountRepository.save(account, manager);
-      }
-
-      // Batch save all transactions in a single call
-      await this.transactionRepository.saveMany(transactionsToSave, manager);
-    });
-
-    // Publish domain events after commit
+    // Save all accounts sequentially: a transactional EntityManager runs on
+    // a single connection, parallel queries on it are not safe.
     for (const account of accountsToSave.values()) {
-      await this.eventPublisher.publishEvents(account);
+      await this.accountRepository.save(account, manager);
     }
-    for (const transaction of transactionsToSave) {
-      await this.eventPublisher.publishEvents(transaction);
-    }
+
+    // Batch save all transactions in a single call
+    await this.transactionRepository.saveMany(transactionsToSave, manager);
 
     return {
-      importedCount: transactionsToSave.length,
-      categoriesCreated: [...new Set(createdCategories)],
-      accountsCreated: [...new Set(createdAccounts)],
+      transactions: transactionsToSave,
+      accounts: [...accountsToSave.values()],
+      createdCategories,
+      createdAccounts,
     };
   }
 }

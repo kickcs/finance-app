@@ -20,6 +20,7 @@ describe('UpdateTransactionHandler', () => {
   let db: Record<string, Record<string, number>>;
 
   const mockTransactionRepository = {
+    findByIdsForUpdate: jest.fn(),
     findById: jest.fn(),
     findPaymentSibling: jest.fn(),
     save: jest.fn(),
@@ -27,7 +28,8 @@ describe('UpdateTransactionHandler', () => {
   };
 
   const mockAccountRepository = {
-    findByIdWithBalances: jest.fn((id: string) => {
+    lockForUpdate: jest.fn(),
+    findByIdForUpdate: jest.fn((id: string) => {
       const balances = db[id] as Record<string, number> | undefined;
       if (!balances) return Promise.resolve(null);
       return Promise.resolve(
@@ -115,6 +117,14 @@ describe('UpdateTransactionHandler', () => {
       'acc-other': { UZS: 1_000_000 },
     };
     mockTransactionRepository.findPaymentSibling.mockResolvedValue(null);
+    // Под замком лежат те же строки, что видны обычному чтению.
+    mockTransactionRepository.findByIdsForUpdate.mockImplementation(async (ids: string[]) => {
+      const rows = [
+        (await mockTransactionRepository.findById(ids[0])) as Transaction | null,
+        (await mockTransactionRepository.findPaymentSibling()) as Transaction | null,
+      ];
+      return rows.filter((row) => row !== null && ids.includes(row.id));
+    });
     mockTransactionRepository.save.mockImplementation((t: Transaction) => Promise.resolve(t));
     mockTransactionRepository.delete.mockResolvedValue(undefined);
     mockEventPublisher.publishEvents.mockResolvedValue(undefined);
@@ -247,7 +257,7 @@ describe('UpdateTransactionHandler', () => {
 
       expect(db['acc-card'].UZS).toBe(460_000);
       expect(db['acc-cash'].UZS).toBe(40_000);
-      const reads = mockAccountRepository.findByIdWithBalances.mock.calls.map(([id]) => id);
+      const reads = mockAccountRepository.findByIdForUpdate.mock.calls.map(([id]) => id);
       expect(reads.filter((id) => id === 'acc-card')).toHaveLength(1);
       expect(reads.filter((id) => id === 'acc-cash')).toHaveLength(1);
     });

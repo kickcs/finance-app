@@ -17,6 +17,7 @@ describe('DeleteTransactionHandler', () => {
   let handler: DeleteTransactionHandler;
 
   const mockTransactionRepository = {
+    findByIdsForUpdate: jest.fn(),
     findById: jest.fn(),
     findByUserId: jest.fn(),
     findByAccountId: jest.fn(),
@@ -39,9 +40,10 @@ describe('DeleteTransactionHandler', () => {
   };
 
   const mockAccountRepository = {
+    lockForUpdate: jest.fn(),
     findById: jest.fn(),
     findByUserId: jest.fn(),
-    findByIdWithBalances: jest.fn(),
+    findByIdForUpdate: jest.fn(),
     findAllWithBalances: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
@@ -95,6 +97,14 @@ describe('DeleteTransactionHandler', () => {
     mockDebtRepository.hasOpenDebtsForTransaction.mockResolvedValue(false);
     mockCommandBus.execute.mockResolvedValue([]);
     mockTransactionRepository.findPaymentSibling.mockResolvedValue(null);
+    // Под замком лежат те же строки, что видны обычному чтению.
+    mockTransactionRepository.findByIdsForUpdate.mockImplementation(async (ids: string[]) => {
+      const rows = [
+        (await mockTransactionRepository.findById(ids[0])) as Transaction | null,
+        (await mockTransactionRepository.findPaymentSibling()) as Transaction | null,
+      ];
+      return rows.filter((row) => row !== null && ids.includes(row.id));
+    });
   });
 
   // Запись расчёта (платёж, переплата, зачёт, отработка, прощение) в ленте не живёт
@@ -158,7 +168,7 @@ describe('DeleteTransactionHandler', () => {
         new ReverseSettlementCommand('s-1', 'user-1', undefined),
       );
       expect(mockTransactionRepository.delete).not.toHaveBeenCalled();
-      expect(mockAccountRepository.findByIdWithBalances).not.toHaveBeenCalled();
+      expect(mockAccountRepository.findByIdForUpdate).not.toHaveBeenCalled();
       expect(mockDebtRepository.hasOpenDebtsForTransaction).not.toHaveBeenCalled();
     });
 
@@ -214,7 +224,7 @@ describe('DeleteTransactionHandler', () => {
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 700 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       await handler.execute(new DeleteTransactionCommand('tx-work', 'user-1', true));
 
@@ -253,7 +263,7 @@ describe('DeleteTransactionHandler', () => {
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 700 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       for (const record of [workLeg(), returnRecord()]) {
         mockTransactionRepository.findById.mockResolvedValue(record);
@@ -272,7 +282,7 @@ describe('DeleteTransactionHandler', () => {
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 700 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1'));
 
@@ -291,7 +301,7 @@ describe('DeleteTransactionHandler', () => {
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 1500 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1'));
 
@@ -331,7 +341,7 @@ describe('DeleteTransactionHandler', () => {
         { currency: 'USD', balance: 800 },
       ]);
 
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount) // source account lookup
         .mockResolvedValueOnce(toAccount); // destination account lookup
 
@@ -369,7 +379,7 @@ describe('DeleteTransactionHandler', () => {
         0,
         [{ currency: 'USD', balance: 700 }],
       );
-      mockAccountRepository.findByIdWithBalances
+      mockAccountRepository.findByIdForUpdate
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(null);
 
@@ -418,7 +428,7 @@ describe('DeleteTransactionHandler', () => {
         { currency: 'UZS', balance: 60_000 },
       ]);
       const accounts: Record<string, Account> = { 'acc-card': card, 'acc-cash': cash };
-      mockAccountRepository.findByIdWithBalances.mockImplementation((id: string) =>
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
         Promise.resolve(accounts[id] ?? null),
       );
     });
@@ -486,13 +496,13 @@ describe('DeleteTransactionHandler', () => {
       const tx = Transaction.createExpense('tx-1', 'user-1', 'acc-1', 'cat-1', 300, 'USD', now);
       mockTransactionRepository.findById.mockResolvedValue(tx);
       const account = walletWith('acc-1', 700);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1', false, manager));
 
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
       expect(mockTransactionRepository.findById).toHaveBeenCalledWith('tx-1', manager);
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-1', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-1', manager);
       expect(mockAccountRepository.save).toHaveBeenCalledWith(account, manager);
       expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-1', manager);
       expect(account.getTotalBalance('USD')).toBe(1000);
@@ -518,7 +528,7 @@ describe('DeleteTransactionHandler', () => {
         'acc-card': walletWith('acc-card', 440),
         'acc-cash': walletWith('acc-cash', 60),
       };
-      mockAccountRepository.findByIdWithBalances.mockImplementation((id: string) =>
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
         Promise.resolve(accounts[id]),
       );
 
@@ -533,8 +543,8 @@ describe('DeleteTransactionHandler', () => {
         'tx-cash',
         manager,
       );
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-card', manager);
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-cash', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-card', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-cash', manager);
       expect(mockAccountRepository.save).toHaveBeenCalledWith(accounts['acc-card'], manager);
       expect(mockAccountRepository.save).toHaveBeenCalledWith(accounts['acc-cash'], manager);
       expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-card', manager);
@@ -560,14 +570,14 @@ describe('DeleteTransactionHandler', () => {
         'acc-from': walletWith('acc-from', 700),
         'acc-to': walletWith('acc-to', 800),
       };
-      mockAccountRepository.findByIdWithBalances.mockImplementation((id: string) =>
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
         Promise.resolve(accounts[id]),
       );
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1', false, manager));
 
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-from', manager);
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-to', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-from', manager);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-to', manager);
       expect(mockAccountRepository.save).toHaveBeenCalledWith(accounts['acc-to'], manager);
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
     });
@@ -577,11 +587,10 @@ describe('DeleteTransactionHandler', () => {
     it('две записи одного счёта не затирают друг друга', async () => {
       const committed = { USD: 400 };
       const pending = new Map<unknown, number>();
-      mockAccountRepository.findByIdWithBalances.mockImplementation(
-        (id: string, m?: EntityManager) =>
-          Promise.resolve(
-            walletWith(id, m && pending.has(m) ? (pending.get(m) as number) : committed.USD),
-          ),
+      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string, m?: EntityManager) =>
+        Promise.resolve(
+          walletWith(id, m && pending.has(m) ? (pending.get(m) as number) : committed.USD),
+        ),
       );
       mockAccountRepository.save.mockImplementation((a: Account, m?: EntityManager) => {
         if (m) pending.set(m, a.getTotalBalance('USD'));
@@ -603,13 +612,13 @@ describe('DeleteTransactionHandler', () => {
     it('без менеджера работает как раньше: своя транзакция, чтение без менеджера', async () => {
       const tx = Transaction.createExpense('tx-1', 'user-1', 'acc-1', 'cat-1', 300, 'USD', now);
       mockTransactionRepository.findById.mockResolvedValue(tx);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(walletWith('acc-1', 700));
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(walletWith('acc-1', 700));
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1'));
 
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
       expect(mockTransactionRepository.findById).toHaveBeenCalledWith('tx-1', undefined);
-      expect(mockAccountRepository.findByIdWithBalances).toHaveBeenCalledWith('acc-1', undefined);
+      expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-1', undefined);
     });
   });
 
@@ -649,7 +658,7 @@ describe('DeleteTransactionHandler', () => {
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 0 },
       ]);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(account);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1', true));
 
@@ -671,7 +680,7 @@ describe('DeleteTransactionHandler', () => {
         now,
       );
       mockTransactionRepository.findById.mockResolvedValue(tx);
-      mockAccountRepository.findByIdWithBalances.mockResolvedValue(null);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(null);
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1'));
 

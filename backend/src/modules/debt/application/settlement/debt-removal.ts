@@ -61,6 +61,27 @@ async function ownsSourceTransaction(manager: EntityManager, debt: Debt): Promis
   return !exists;
 }
 
+/**
+ * Запирает все записи, которые уйдут с долгом, до первого замка счёта. Правка операции берёт замки
+ * в том же порядке, иначе удаление и правка ждали бы друг друга по кругу.
+ */
+async function lockRecords(manager: EntityManager, debt: Debt): Promise<void> {
+  const linked = [
+    debt.transactionId,
+    debt.closeTransactionId,
+    debt.feeTransactionId,
+    debt.sourceTransactionId,
+  ];
+  await manager.query(
+    `SELECT id FROM transactions
+     WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (
+       SELECT settlement_id FROM transactions WHERE debt_id = $1 AND settlement_id IS NOT NULL
+     )
+     ORDER BY id FOR UPDATE`,
+    [debt.id, linked.filter((id): id is string => !!id)],
+  );
+}
+
 /** Всё, что осталось от долга после расчётов: свои записи, выдача, закрытие, чек, комиссия. */
 async function remainingRecords(manager: EntityManager, debt: Debt): Promise<string[]> {
   const linked = [debt.transactionId, debt.closeTransactionId, debt.feeTransactionId];
@@ -95,6 +116,7 @@ export async function removeDebtWithRecords(
 
     const deleteAll = (ids: string[]) => deleteRecords(deps, userId, ids, manager);
 
+    await lockRecords(manager, debt);
     const settlements = await settlementsOf(manager, debtId);
     // Свои расчёты (платёж, переплата) уходят первыми: они новее зачёта и блокировали
     // бы его отмену, хотя долг всё равно исчезает.

@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { BadRequestException, ForbiddenException, Inject, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CreateOpeningPositionCommand } from './create-opening-position.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
@@ -12,6 +12,7 @@ import {
   IAccountRepository,
 } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
+import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import {
   UsdValuationService,
@@ -38,12 +39,6 @@ export class CreateOpeningPositionHandler implements ICommandHandler<CreateOpeni
       throw new BadRequestException('Начальная позиция бывает только в криптовалюте');
     }
 
-    const account = await this.accountRepository.findByIdWithBalances(accountId);
-    if (!account) throw new NotFoundException('Account not found');
-    if (account.userId !== userId) {
-      throw new ForbiddenException('Account does not belong to user');
-    }
-
     const usdValue = command.usdValue === null ? null : roundSnapshot(command.usdValue);
     const transaction = Transaction.createOpeningPosition(
       crypto.randomUUID(),
@@ -56,12 +51,15 @@ export class CreateOpeningPositionHandler implements ICommandHandler<CreateOpeni
       description,
     );
     this.usdValuation.stamp(transaction);
-    // Валюты на счёте может ещё не быть: так крипту и добавляют в существующий счёт.
-    account.credit(amount, currency);
 
-    await this.dataSource.transaction(async (manager) => {
-      await this.accountRepository.save(account, manager);
+    const account = await this.dataSource.transaction(async (manager) => {
+      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
+      const target = await accounts.getForChange(accountId);
+      // Валюты на счёте может ещё не быть: так крипту и добавляют в существующий счёт.
+      target.credit(amount, currency);
+      await accounts.saveChanged();
       await this.transactionRepository.save(transaction, manager);
+      return target;
     });
 
     await this.eventPublisher.publishEvents(account);

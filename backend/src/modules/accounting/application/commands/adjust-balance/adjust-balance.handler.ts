@@ -1,6 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { Inject, BadRequestException } from '@nestjs/common';
+import { DataSource, type EntityManager } from 'typeorm';
 import { AdjustBalanceCommand } from './adjust-balance.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
 import { currencyDecimals } from '../../../../../shared/domain/value-objects';
+import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
@@ -29,15 +30,21 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
   ) {}
 
   async execute(command: AdjustBalanceCommand) {
+    const { transaction, account } = await this.dataSource.transaction((manager) =>
+      this.adjust(command, manager),
+    );
+
+    await this.eventPublisher.publishEvents(account);
+    await this.eventPublisher.publishEvents(transaction);
+
+    return toTransactionResponse(transaction);
+  }
+
+  private async adjust(command: AdjustBalanceCommand, manager: EntityManager) {
     const { userId, accountId, targetBalance, currency, date, description } = command;
 
-    const account = await this.accountRepository.findByIdWithBalances(accountId);
-    if (!account) {
-      throw new NotFoundException('Account not found');
-    }
-    if (account.userId !== userId) {
-      throw new ForbiddenException('Account does not belong to user');
-    }
+    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
+    const account = await accounts.getForChange(accountId);
 
     const currentBalance = account.getBalance(currency)?.balanceAmount ?? 0;
     const diff = targetBalance - currentBalance;
@@ -70,14 +77,8 @@ export class AdjustBalanceHandler implements ICommandHandler<AdjustBalanceComman
       account.credit(absoluteAmount, currency);
     }
 
-    await this.dataSource.transaction(async (manager) => {
-      await this.accountRepository.save(account, manager);
-      await this.transactionRepository.save(transaction, manager);
-    });
-
-    await this.eventPublisher.publishEvents(account);
-    await this.eventPublisher.publishEvents(transaction);
-
-    return toTransactionResponse(transaction);
+    await accounts.saveChanged();
+    await this.transactionRepository.save(transaction, manager);
+    return { transaction, account };
   }
 }
