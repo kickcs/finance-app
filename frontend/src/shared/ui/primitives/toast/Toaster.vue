@@ -3,6 +3,7 @@ import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from '
 import { ToastRoot } from 'reka-ui';
 import { onClickOutside, useElementSize, useOnline, useTimeoutFn } from '@vueuse/core';
 import {
+  isOperation,
   useToastStack,
   type ToastEntry,
   type ToastVariant,
@@ -59,7 +60,7 @@ const ringState = computed<RingState>(() => {
   return t.action && Number.isFinite(t.duration) ? 'drain' : 'closed';
 });
 
-const isSeries = computed(() => !!shown.value?.series && shown.value.variant !== 'error');
+const isSeries = computed(() => !!shown.value && isOperation(shown.value));
 const undoable = computed(() => series.value.filter((t) => t.action));
 
 // --- Раскрытие ---------------------------------------------------------------

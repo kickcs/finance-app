@@ -1,8 +1,6 @@
-import { TRANSFER_COLOR } from '@/shared/config/colors';
+import { FALLBACK_CATEGORY_COLOR, TRANSFER_COLOR } from '@/shared/config/colors';
 import type { Transaction } from '../model/types';
 import { isExchange } from './exchange';
-
-export const NO_CATEGORY_COLOR = '#64748b';
 
 /** Иконка операции и её цвет: обмен и перевод — по типу, остальное — по категории. */
 export function transactionIcon(
@@ -11,7 +9,10 @@ export function transactionIcon(
 ): { name: string; color: string } {
   if (isExchange(tx)) return { name: 'currency_exchange', color: TRANSFER_COLOR };
   if (tx.type === 'transfer') return { name: 'swap_horiz', color: TRANSFER_COLOR };
-  return { name: category?.icon || 'receipt_long', color: category?.color || NO_CATEGORY_COLOR };
+  return {
+    name: category?.icon || 'receipt_long',
+    color: category?.color || FALLBACK_CATEGORY_COLOR,
+  };
 }
 
 /** Заголовок операции в лентах: обмен и перевод называются по типу, остальное — по категории. */

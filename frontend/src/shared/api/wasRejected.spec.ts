@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HttpError } from '@/shared/api/http';
-import { wasRejected } from './useSettleDebts';
+import { HttpError, wasRejected } from './http';
 
 describe('wasRejected', () => {
   it('4xx — отказ: ничего не записано, черновик можно вернуть', () => {

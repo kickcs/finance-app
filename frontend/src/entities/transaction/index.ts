@@ -29,8 +29,8 @@ export { isExchange } from './lib/exchange';
 export {
   transactionToastText,
   accountBalanceChange,
-  operationToast,
-  type TransactionToastText,
+  useOperationToast,
+  type OperationToast,
 } from './lib/transactionToast';
 
 // API

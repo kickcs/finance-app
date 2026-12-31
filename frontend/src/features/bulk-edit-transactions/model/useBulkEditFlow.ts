@@ -175,7 +175,7 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
   async function undo(token: string): Promise<boolean> {
     try {
       await transactionsApi.undoBulk(token);
-      await refreshCaches();
+      void refreshCaches();
       return true;
     } catch (e) {
       const conflict = e instanceof HttpError && e.status === 409;

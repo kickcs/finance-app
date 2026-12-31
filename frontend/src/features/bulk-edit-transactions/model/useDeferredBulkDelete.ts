@@ -11,11 +11,11 @@ import {
   type TransactionFilters,
 } from '@/entities/transaction';
 import { queryClient } from '@/shared/api/queryClient';
-import { getServerErrorMessage, HttpError } from '@/shared/api/http';
+import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
 import { onBeforeSignOut } from '@/shared/api/signOutHook';
 import { detachedTimeout } from '@/shared/lib/composables/detachedTimeout';
 import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
-import { useToast } from '@/shared/ui';
+import { useToast, type ToastOptions } from '@/shared/ui';
 import { actionTexts } from './bulkTexts';
 
 /** Сколько у пользователя есть, чтобы передумать, прежде чем запрос уйдёт на сервер. */
@@ -52,19 +52,19 @@ let lastId = 0;
 // Отвязанный scope: слушатели не должны умирать вместе со страницей, начавшей удаление.
 let listenersScope: EffectScope | null = null;
 
-const showToast = (props: Parameters<ReturnType<typeof useToast>['toast']>[0]) =>
-  useToast().toast(props);
+const showToast = (options: ToastOptions) => useToast().toast(options);
 
 function hide(entry: PendingDelete) {
   removeTransactionsFromCaches(queryClient, entry.userId, entry.hideIds);
   shrinkSummaryCaches(queryClient, entry.userId, entry.filter, entry.filterCount);
 }
 
-/** Достать запись из реестра и снять её таймер: тот, кто достал, отвечает за отправку или откат. */
+/** Достать запись из реестра вместе с таймером и тостом: отменять после этого нечего. */
 function take(id: number): PendingDelete | undefined {
   const entry = pending.get(id);
   if (!entry) return undefined;
   entry.stopTimer();
+  entry.toast.dismiss();
   pending.delete(id);
   return entry;
 }
@@ -92,12 +92,13 @@ async function submit(entry: PendingDelete, keepalive: boolean) {
   } catch (e) {
     console.error('Failed to delete transactions:', e);
     rollback(entry);
-    // Отказ сервера повтором не исправить: выборка изменилась, её надо собрать заново.
-    const isRejected = e instanceof HttpError && e.status < 500;
+    // Старый снимок отпускаем: тост ждёт сколько угодно, а в снимке все загруженные ленты.
+    const request = { ...entry, snapshot: [] };
     showToast({
       title: getServerErrorMessage(e) ?? 'Не удалось удалить операции',
       variant: 'error',
-      action: isRejected ? undefined : { label: 'Повторить', onClick: () => resubmit(entry) },
+      // Отказ сервера повтором не исправить: выборка изменилась, её надо собрать заново.
+      action: wasRejected(e) ? undefined : { label: 'Повторить', onClick: () => resubmit(request) },
     });
   }
   void Promise.all([
@@ -136,8 +137,6 @@ async function flushAll() {
   for (const id of [...pending.keys()]) {
     const entry = take(id);
     if (!entry) continue;
-    // Запрос уже ушёл — «Отменить» на тосте больше ничего не обещает.
-    entry.toast.dismiss();
     const bytes = bulkRequestBytes({ selection: entry.selection, action: DELETE_ACTION });
     const keepalive = bytes <= budget;
     if (keepalive) budget -= bytes;

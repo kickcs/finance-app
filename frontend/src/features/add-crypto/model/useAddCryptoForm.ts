@@ -44,11 +44,6 @@ const RECORD_TEXTS = {
   failed: 'Не удалось добавить криптовалюту',
 };
 
-/** Сегодня — текущий момент, а не полдень: иначе операция встала бы в будущее. */
-function toTransactionDate(date: string): string {
-  return date === getTodayISO() ? new Date().toISOString() : calendarDateToIso(date);
-}
-
 function defaultSourceAccount(
   accounts: readonly AccountWithBalances[],
   preferredId: string | null | undefined,
@@ -219,12 +214,21 @@ export function useAddCryptoForm(
     place.value = accountsLoading.value ? null : initialPlace(accounts.value);
   }
 
+  // Держим до успеха: по той же дате повтор узнаётся и не записывается второй раз.
+  let attemptDate: string | undefined;
+
+  /** Сегодня — текущий момент, а не полдень: иначе операция встала бы в будущее. */
+  function transactionDate(): string {
+    if (date.value !== getTodayISO()) return calendarDateToIso(date.value);
+    return (attemptDate ??= new Date().toISOString());
+  }
+
   function recordRequest() {
     const transfer = mode.value === 'transfer';
     const linked = transfer ? linkedImport.value : null;
     const coinCode = coin.value!.code;
     const quantity = received.value;
-    const when = linked ? importMoment(linked) : toTransactionDate(date.value);
+    const when = linked ? importMoment(linked) : transactionDate();
     const uid = toValue(userId)!;
 
     if (!transfer) {
@@ -274,6 +278,7 @@ export function useAddCryptoForm(
         ...recordRequest(),
       });
       if (result.status === 'failed') console.error('Failed to add crypto:', result.error);
+      else attemptDate = undefined;
       const linked = mode.value === 'transfer' && !!linkedImport.value;
       toast(cryptoRecordToast(result, RECORD_TEXTS, linked));
       return result.status === 'done';

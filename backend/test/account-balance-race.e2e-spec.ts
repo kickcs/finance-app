@@ -29,7 +29,7 @@ describe('Остаток счёта при одновременных опера
     await ctx.closeAndCleanup();
   });
 
-  const expense = (amount: number) =>
+  const expense = (amount: number, id?: string) =>
     ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
       new CreateTransactionCommand(
         ctx.userId,
@@ -39,6 +39,18 @@ describe('Остаток счёта при одновременных опера
         'UZS',
         'expense',
         DATE,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        id,
       ),
     );
 
@@ -90,7 +102,7 @@ describe('Остаток счёта при одновременных опера
   };
 
   it('ни одно из параллельных списаний не теряется', async () => {
-    await Promise.all([1_000, 20_200, 81_000, 500, 700].map(expense));
+    await Promise.all([1_000, 20_200, 81_000, 500, 700].map((amount) => expense(amount)));
 
     await expectBalancesMatchRecords();
   });
@@ -109,30 +121,7 @@ describe('Остаток счёта при одновременных опера
 
   it('повтор операции с тем же id списывает деньги один раз', async () => {
     const id = randomUUID();
-    const send = () =>
-      ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          'food',
-          7_000,
-          'UZS',
-          'expense',
-          DATE,
-          undefined,
-          false,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          false,
-          undefined,
-          undefined,
-          id,
-        ),
-      );
+    const send = () => expense(7_000, id);
     const before = await balanceOf(ctx, ctx.accountId);
 
     const results = await Promise.all([send(), send(), send()]);

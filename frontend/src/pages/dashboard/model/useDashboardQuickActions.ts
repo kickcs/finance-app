@@ -1,19 +1,17 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
 import { useRouter } from 'vue-router';
-import { useLocalStorage } from '@vueuse/core';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
 import { useToast, type ToastHandle } from '@/shared/ui';
 import type { AccountWithBalances } from '@/shared/api/database.types';
-import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import {
   transactionsApi,
   prependTransactionToRecent,
   removeTransactionFromCaches,
   transactionToastText,
   accountBalanceChange,
-  operationToast,
+  useOperationToast,
 } from '@/entities/transaction';
 import { accountQueryKeys, applyBalanceDelta, useAccounts } from '@/entities/account';
 import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
@@ -26,8 +24,8 @@ export function useDashboardQuickActions(
   const queryClient = useQueryClient();
   const { trigger: triggerKeyboard } = useKeyboardTrigger();
   const { toast } = useToast();
+  const operationToast = useOperationToast();
   const { getAccountById } = useAccounts(userId);
-  const isBalanceHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
@@ -123,14 +121,8 @@ export function useDashboardQuickActions(
       accountName: account.name,
     });
     const after = balance === undefined ? undefined : balance - amount;
-    // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
-    const change =
-      isBalanceHidden.value || shown
-        ? undefined
-        : accountBalanceChange(account.name, balance, after, currency);
-    const pending = operationToast.pending(text, change);
-    shown?.update(pending);
-    const notice = shown ?? toast(pending);
+    const change = accountBalanceChange(account.name, balance, after, currency);
+    const notice = operationToast.start(text, change, shown);
 
     try {
       const created = await oneTapMutation.mutateAsync({
@@ -142,10 +134,9 @@ export function useDashboardQuickActions(
         currency,
         description: action.label,
       });
-      notice.update(operationToast.saved(text, () => undoOneTap(created.id)));
+      notice.saved(() => undoOneTap(created.id));
     } catch (e) {
-      const retry = () => createOneTap(action, amount, { shown: notice, date });
-      notice.update(operationToast.failed(text, e, retry));
+      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date }));
     }
   }
 
@@ -155,7 +146,7 @@ export function useDashboardQuickActions(
     removeTransactionFromCaches(queryClient, uid, transactionId);
     try {
       await transactionsApi.delete(transactionId);
-      await Promise.all([
+      void Promise.all([
         invalidateTransactionRelated(queryClient, uid),
         invalidateAccountRelated(queryClient, uid),
       ]);
@@ -163,12 +154,8 @@ export function useDashboardQuickActions(
     } catch (e) {
       console.error('Failed to undo quick action transaction:', e);
       // Undo failed server-side — resync so the optimistically removed row comes back.
-      await invalidateTransactionRelated(queryClient, uid);
-      toast({
-        title: 'Не удалось отменить',
-        description: 'Проверьте операцию в истории',
-        variant: 'error',
-      });
+      void invalidateTransactionRelated(queryClient, uid);
+      operationToast.undoFailed();
       return false;
     }
   }

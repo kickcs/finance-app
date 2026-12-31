@@ -1,4 +1,4 @@
-import { http } from '@/shared/api/http';
+import { http, wasRejected } from '@/shared/api/http';
 import type {
   Transaction,
   TransactionInsert,
@@ -363,7 +363,7 @@ function transformBulkResult(data: BulkResultResponse): BulkResult {
 import type { Hashtag } from '../model/types';
 export type { Hashtag };
 
-/** Запросы, на которые не пришёл ответ, и id, с которым они ушли. */
+/** Запросы, о которых неизвестно, дошли ли они, и id, с которым они ушли. */
 const unanswered = new Map<string, string | undefined>();
 
 /**
@@ -379,7 +379,7 @@ async function postOnce(body: Record<string, unknown>): Promise<TransactionRespo
   try {
     return await http.post<TransactionResponse>('/transactions', { id, ...body });
   } catch (e) {
-    unanswered.set(key, id);
+    if (!wasRejected(e)) unanswered.set(key, id);
     throw e;
   }
 }

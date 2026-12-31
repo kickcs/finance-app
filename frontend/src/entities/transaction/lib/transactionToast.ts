@@ -1,8 +1,16 @@
-import { TRANSFER_COLOR } from '@/shared/config/colors';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { useLocalStorage } from '@vueuse/core';
 import { getServerErrorMessage, HttpError } from '@/shared/api/http';
-import type { ToastBalance, ToastMark, ToastOptions } from '@/shared/lib/composables/useToast';
-import { NO_CATEGORY_COLOR } from './display';
+import { FALLBACK_CATEGORY_COLOR, TRANSFER_COLOR } from '@/shared/config/colors';
+import { STORAGE_KEYS } from '@/shared/config/storageKeys';
+import {
+  useToast,
+  type ToastBalance,
+  type ToastHandle,
+  type ToastMark,
+  type ToastOptions,
+} from '@/shared/lib/composables/useToast';
+import { formatCurrency } from '@/shared/lib/format/currency';
+import { getInitial } from '@/shared/lib/format/text';
 
 interface TransactionToastInput {
   type: 'income' | 'expense' | 'transfer';
@@ -34,8 +42,8 @@ export function transactionToastText(input: TransactionToastInput): TransactionT
     ),
     details: [name, input.accountName].filter(Boolean).join(', '),
     mark: {
-      label: name.charAt(0).toUpperCase(),
-      color: isTransfer ? TRANSFER_COLOR : (category?.color ?? NO_CATEGORY_COLOR),
+      label: getInitial(name),
+      color: isTransfer ? TRANSFER_COLOR : (category?.color ?? FALLBACK_CATEGORY_COLOR),
     },
   };
 }
@@ -57,27 +65,59 @@ function failureReason(error: unknown): string {
   return getServerErrorMessage(error) ?? fallback;
 }
 
+export interface OperationToast {
+  saved: (undo: () => Promise<boolean>) => void;
+  /** `retry` получает эту же плашку, чтобы повтор шёл в ней. */
+  failed: (error: unknown, retry?: (shown: ToastHandle) => unknown) => void;
+}
+
 /** Плашка операции: «записываем», а в ней же — итог с отменой или провал с повтором. */
-export const operationToast = {
-  pending: (text: TransactionToastText, balance?: ToastBalance): ToastOptions => ({
-    variant: 'pending',
-    title: text.amount,
-    description: 'Записываем',
-    mark: text.mark,
-    balance,
-    series: true,
-    action: undefined,
-  }),
-  saved: (text: TransactionToastText, undo: () => Promise<boolean>): ToastOptions => ({
-    variant: 'success',
-    title: text.amount,
-    description: text.details,
-    action: { label: 'Отменить', doneTitle: 'Отменили', onClick: undo },
-  }),
-  failed: (text: TransactionToastText, error: unknown, retry?: () => unknown): ToastOptions => ({
-    variant: 'error',
-    title: 'Не записали',
-    description: `${text.amount}. ${failureReason(error)}`,
-    action: retry && { label: 'Повторить', onClick: retry },
-  }),
-};
+export function useOperationToast() {
+  const { toast } = useToast();
+  const isBalanceHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
+
+  /** `shown` — плашка прошлой попытки, если это повтор. */
+  function start(
+    text: TransactionToastText,
+    balance: ToastBalance | undefined,
+    shown?: ToastHandle,
+  ): OperationToast {
+    const pending: ToastOptions = {
+      variant: 'pending',
+      title: text.amount,
+      description: 'Записываем',
+      mark: text.mark,
+      // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
+      balance: isBalanceHidden.value || shown ? undefined : balance,
+      series: true,
+      action: undefined,
+    };
+    shown?.update(pending);
+    const handle = shown ?? toast(pending);
+    return {
+      saved: (undo) =>
+        handle.update({
+          variant: 'success',
+          description: text.details,
+          action: { label: 'Отменить', doneTitle: 'Отменили', onClick: undo },
+        }),
+      failed: (error, retry) =>
+        handle.update({
+          variant: 'error',
+          title: 'Не записали',
+          description: `${text.amount}. ${failureReason(error)}`,
+          action: retry && { label: 'Повторить', onClick: () => retry(handle) },
+        }),
+    };
+  }
+
+  function undoFailed() {
+    toast({
+      title: 'Не удалось отменить',
+      description: 'Проверьте операцию в истории',
+      variant: 'error',
+    });
+  }
+
+  return { start, undoFailed };
+}

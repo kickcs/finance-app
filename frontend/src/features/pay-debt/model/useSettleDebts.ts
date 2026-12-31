@@ -11,7 +11,7 @@ import {
 } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { getServerErrorMessage, HttpError } from '@/shared/api/http';
+import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
 import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
@@ -28,11 +28,6 @@ export interface SettlePartSubmit
  * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано.
  */
 export type SettleOutcome = { ok: true; result: CloseAllResult } | { ok: false; rejected: boolean };
-
-/** Отказ — только 4xx: после 5xx и обрыва сети запись могла пройти, повтор задвоит платёж. */
-export function wasRejected(e: unknown): boolean {
-  return e instanceof HttpError && e.status >= 400 && e.status < 500;
-}
 
 /** Набранное в шторке вместе с долгами, которые оно гасит. */
 export type SettleRequest = { debts: Debt[] } & SettlePartSubmit;

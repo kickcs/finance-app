@@ -122,10 +122,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     const { transaction, paymentSibling, feeTransaction, changedAccounts } = await runInTransaction(
       this.dataSource,
       command.manager,
-      (manager) =>
-        type === 'transfer'
-          ? this.writeTransfer(command, manager)
-          : this.writeIncomeOrExpense(command, type, manager),
+      (manager) => this.write(command, manager),
     );
 
     // Publish events after commit
@@ -141,8 +138,29 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     return toTransactionResponse(transaction, paymentSibling);
   }
 
+  private async write(
+    command: CreateTransactionCommand,
+    manager: EntityManager,
+  ): Promise<WrittenRecords> {
+    const { userId, type, accountId, toAccountId, secondPart, isInformational } = command;
+    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
+    // Замок держится до конца транзакции, в том числе чужой: две записи одного вызова на один
+    // счёт (платёж и переплата) видят остаток друг друга, а параллельный запрос ждёт.
+    if (!isInformational) {
+      const otherAccountId = type === 'transfer' ? toAccountId : secondPart?.accountId;
+      await accounts.lock([accountId, otherAccountId]);
+    }
+    const recorded = await this.findRecorded(command, manager);
+    if (recorded) return recorded;
+
+    return type === 'transfer'
+      ? this.writeTransfer(command, accounts, manager)
+      : this.writeIncomeOrExpense(command, type, accounts, manager);
+  }
+
   private async writeTransfer(
     command: CreateTransactionCommand,
+    accounts: AccountUnitOfWork,
     manager: EntityManager,
   ): Promise<WrittenRecords> {
     const { userId, accountId, toAccountId, amount, currency, toAmount, date, feeAmount } = command;
@@ -163,11 +181,6 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
 
     // Intra-account transfer = currency conversion inside one multi-currency
     // account: the unit of work hands out the same instance for both sides.
-    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-    await accounts.lock([accountId, toAccountId]);
-    const recorded = await this.findRecorded(command, manager);
-    if (recorded) return recorded;
-
     const fromAccount = await accounts.getForChange(accountId);
     const toAccount = await accounts.getForChange(toAccountId);
 
@@ -200,6 +213,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
   private async writeIncomeOrExpense(
     command: CreateTransactionCommand,
     type: 'income' | 'expense',
+    accounts: AccountUnitOfWork,
     manager: EntityManager,
   ): Promise<WrittenRecords> {
     const { userId, accountId, amount, currency, date, secondPart } = command;
@@ -225,19 +239,9 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     if (command.isInformational) {
       // Остаток не двигается, поэтому счёт не запирается: нужна только проверка владельца.
       await assertAccountOwnership(this.accountRepository, accountId, userId, manager);
-      const recorded = await this.findRecorded(command, manager);
-      if (recorded) return recorded;
-
       await this.saveRecords([transaction], manager);
       return { transaction, paymentSibling: null, feeTransaction: null, changedAccounts: [] };
     }
-
-    // Замок держится до конца транзакции, в том числе чужой: две записи одного вызова на один
-    // счёт (платёж и переплата) видят остаток друг друга, а параллельный запрос ждёт.
-    const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-    await accounts.lock([accountId, secondPart?.accountId]);
-    const recorded = await this.findRecorded(command, manager);
-    if (recorded) return recorded;
 
     const account = await accounts.getForChange(accountId);
     const direction = type === 'income' ? 1 : -1;

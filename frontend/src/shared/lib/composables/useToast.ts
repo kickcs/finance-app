@@ -31,7 +31,7 @@ export interface ToastOptions {
   description?: string;
   variant?: ToastVariant;
   action?: ToastAction;
-  /** Свой срок нужен, только если за ним стоит настоящее окно отмены; иначе решает `defaultDuration`. */
+  /** Свой срок — если его держит чужой таймер или тост ждёт решения; иначе `defaultDuration`. */
   duration?: number;
   mark?: ToastMark;
   balance?: ToastBalance;
@@ -106,7 +106,7 @@ function startClock(entry: ToastEntry) {
   clock.stop = detachedTimeout(() => dismiss(entry.id), clock.left);
 }
 
-const isOperation = (t: ToastEntry) => !!t.series && t.variant !== 'error';
+export const isOperation = (t: ToastEntry) => !!t.series && t.variant !== 'error';
 
 /** На экране верхний тост, а если это операция — то и вся её серия. */
 function isOnScreen(entry: ToastEntry): boolean {
@@ -185,36 +185,25 @@ function replaceAndArm(entry: ToastEntry) {
       if (t.id !== entry.id && t.series && t.variant === 'success' && !t.busy) arm(t);
     }
   }
-  if (entry.series && entry.variant === 'error') dropBalances(entry.id);
+  if (entry.series && entry.variant === 'error') dropBalances();
   syncClocks();
 }
 
 /** Операция выпала из серии — остаток «до и после» у соседних уже неверный. */
-function dropBalances(exceptId: string) {
-  toasts.value = toasts.value.map((t) =>
-    t.balance && t.id !== exceptId ? { ...t, balance: undefined } : t,
-  );
+function dropBalances() {
+  toasts.value = toasts.value.map((t) => (t.balance ? { ...t, balance: undefined } : t));
 }
 
 function apply(id: string, given: ToastOptions) {
   const existing = find(id);
+  const isError = given.variant === 'error';
+  // «Записываем» успели смахнуть — вернуться стоит только ради провала.
+  if (!existing && !isError) return;
   // За этой записью следили: её провал не уйдёт сам, даже если повторить предлагает экран.
-  const options = given.variant === 'error' ? { duration: Infinity, ...given } : given;
-  if (!existing) {
-    // Плашку «записываем» успели смахнуть — о провале всё равно надо сказать.
-    if (options.variant === 'error') {
-      triggerHaptics('error');
-      show(id, options);
-    }
-    return;
-  }
-  const entry = toEntry(id, options, existing.armed);
-  if (entry.variant !== existing.variant) triggerHaptics(entry.variant);
-  if (entry.variant === 'error') {
-    toasts.value = [entry, ...toasts.value.filter((t) => t.id !== id)];
-  } else {
-    replace(entry);
-  }
+  const options = isError ? { duration: Infinity, ...given } : given;
+  const entry = toEntry(id, options, existing?.armed);
+  if (entry.variant !== existing?.variant) triggerHaptics(entry.variant);
+  if (isError) toasts.value = [entry, ...toasts.value.filter((t) => t.id !== id)];
   replaceAndArm(entry);
 }
 
@@ -239,7 +228,6 @@ export function useToast() {
   return {
     toasts: computed(() => toasts.value),
     toast: createToast,
-    dismiss,
     dismissAll,
   };
 }
@@ -259,7 +247,7 @@ async function runAction(id: string) {
     isDone = false;
   }
 
-  if (isDone && entry.series && entry.variant === 'success') dropBalances(id);
+  if (isDone && entry.series && entry.variant === 'success') dropBalances();
   // Действие само обновило тост («Повторить» снова пишет) — он уже живёт дальше.
   if (!find(id)?.busy) return;
   const { doneTitle } = entry.action;
