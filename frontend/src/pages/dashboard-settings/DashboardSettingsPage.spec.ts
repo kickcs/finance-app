@@ -413,8 +413,7 @@ describe('DashboardSettingsPage', () => {
       // Check the singleton toast store for an error toast
       const errorToast = toasts.value.find((t) => t.variant === 'error');
       expect(errorToast).toBeDefined();
-      expect(errorToast!.title).toBe('Ошибка');
-      expect(errorToast!.description).toBe('Не удалось сохранить настройки');
+      expect(errorToast!.title).toBe('Не удалось сохранить настройки');
     });
   });
 

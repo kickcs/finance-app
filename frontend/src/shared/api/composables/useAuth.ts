@@ -13,6 +13,7 @@ import { resetOnboardingVerified } from '@/app/router';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
+import { useToast } from '@/shared/lib/composables/useToast';
 
 // User type matching Profile entity from backend
 export interface User {
@@ -209,6 +210,7 @@ export function useAuth() {
     if (previousUserId && previousUserId !== sessionUser.id) {
       queryClient.clear();
       clearPersistedCache();
+      useToast().dismissAll();
     }
     setTokens(accessToken);
     user.value = sessionUser;
@@ -284,6 +286,8 @@ export function useAuth() {
 
       // Clear all cached queries
       queryClient.clear();
+      // В тостах остались суммы и «Повторить» прежнего пользователя.
+      useToast().dismissAll();
 
       // Clear persisted query cache from localStorage
       clearPersistedCache();

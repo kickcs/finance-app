@@ -51,17 +51,14 @@ export function useCreateSubscription(userId: MaybeRefOrGetter<string | null>) {
         title: 'Подписка создана',
         description: `${formData.value.name} добавлена`,
         variant: 'success',
-        duration: 2500,
       });
       resetForm();
     },
     onError: () => {
       error.value = 'Не удалось создать подписку';
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось создать подписку',
+        title: 'Не удалось создать подписку',
         variant: 'error',
-        duration: 4000,
       });
     },
   });

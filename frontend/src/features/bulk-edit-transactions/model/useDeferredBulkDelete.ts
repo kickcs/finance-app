@@ -111,7 +111,7 @@ function undo(id: number) {
   const entry = take(id);
   if (!entry) return;
   rollback(entry);
-  showToast({ title: 'Удаление отменено' });
+  showToast({ title: 'Удаление отменено', variant: 'undo' });
 }
 
 /**
@@ -178,6 +178,7 @@ export function useDeferredBulkDelete(userId: MaybeRefOrGetter<string | null>) {
         variant: 'undo',
         action: { label: 'Отменить', onClick: () => undo(id) },
         duration: UNDO_WINDOW_MS,
+        fixed: true,
       }),
     });
   }

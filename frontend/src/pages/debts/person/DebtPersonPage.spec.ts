@@ -229,7 +229,8 @@ describe('DebtPersonPage', () => {
     const undoToast = toastSpy.mock.calls
       .map(([arg]) => arg)
       .find((arg) => arg.action?.label === 'Отменить');
-    expect(undoToast.title.replace(/\s/g, ' ')).toBe('Долги закрыты, 2 900 000 на «Основной»');
+    expect(undoToast.title).toBe('Долги закрыты');
+    expect(undoToast.description.replace(/\s/g, ' ')).toBe('2 900 000 на «Основной»');
 
     await undoToast.action.onClick();
     await flushPromises();

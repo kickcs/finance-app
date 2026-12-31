@@ -2,7 +2,7 @@ import { TRANSFER_COLOR } from '@/shared/config/colors';
 import type { Transaction } from '../model/types';
 import { isExchange } from './exchange';
 
-const NO_CATEGORY_COLOR = '#64748b';
+export const NO_CATEGORY_COLOR = '#64748b';
 
 /** Иконка операции и её цвет: обмен и перевод — по типу, остальное — по категории. */
 export function transactionIcon(

@@ -1,126 +1,296 @@
-import { ref, computed } from 'vue';
+import { computed, readonly, ref, shallowRef } from 'vue';
 import { trigger } from '../haptics';
 
-export type ToastVariant =
-  | 'default'
-  | 'success'
-  | 'error'
-  | 'warning'
-  | 'undo'
-  | 'transaction-success';
+export type ToastVariant = 'default' | 'success' | 'error' | 'warning' | 'undo' | 'pending';
 
 export interface ToastAction {
   label: string;
-  onClick: () => void;
+  /** Пока промис не завершён, кольцо крутится. `false` — не вышло, причину показывает вызывающий. */
+  onClick: () => unknown;
+  /** Чем сменить тост после удачного действия. Без него тост просто уходит. */
+  doneTitle?: string;
 }
 
-export interface TransactionToastData {
-  amount: string;
-  categoryName: string;
-  accountName: string;
-  onUndo: () => Promise<void>;
+/** Что стоит внутри кольца и какого оно цвета; по умолчанию — по варианту. */
+export interface ToastMark {
+  label?: string;
+  icon?: string;
+  color?: string;
 }
 
-export interface Toast {
-  id: string;
-  title?: string;
+/** Остаток счёта до и после операции — раскрывается тапом. */
+export interface ToastBalance {
+  account: string;
+  before: string;
+  after: string;
+}
+
+export interface ToastOptions {
+  title: string;
   description?: string;
   variant?: ToastVariant;
   action?: ToastAction;
+  /** Свой срок нужен, только если за ним стоит настоящее окно отмены; иначе решает `defaultDuration`. */
   duration?: number;
-  transactionData?: TransactionToastData;
+  mark?: ToastMark;
+  balance?: ToastBalance;
+  /** Операция: подряд идущие складываются в одну плашку, отменить можно каждую. */
+  series?: boolean;
+  /** Срок держит вызывающий своим таймером, поэтому наведение и раскрытие его не останавливают. */
+  fixed?: boolean;
 }
 
-export type ToasterToast = Toast & {
-  open: boolean;
-};
-
-const TOAST_LIMIT = 3;
-const TOAST_REMOVE_DELAY = 300;
-
-// Длительность материализуется здесь, чтобы полоска прогресса и таймер Reka
-// читали одно значение, а не два независимых фолбэка.
-export const TOAST_DURATION = 3000;
-
-const toasts = ref<ToasterToast[]>([]);
-
-let count = 0;
-
-function genId() {
-  count = (count + 1) % Number.MAX_SAFE_INTEGER;
-  return count.toString();
+export interface ToastEntry extends ToastOptions {
+  id: string;
+  variant: ToastVariant;
+  duration: number;
+  /** Растёт при каждом взводе часов — по нему кольцо начинает раскручиваться заново. */
+  armed: number;
+  /** Действие нажато, ответа ещё нет. */
+  busy: boolean;
 }
 
-function addToast(toast: Toast) {
-  const id = toast.id || genId();
+export interface ToastHandle {
+  id: string;
+  dismiss: () => void;
+  update: (patch: Partial<ToastOptions>) => void;
+}
 
-  // Success-карточка — самый крупный тост, и подтверждают их подряд: в очереди
-  // импорта стопка из трёх закрывала пол-экрана. Новая гасит предыдущую.
-  if (toast.variant === 'transaction-success') {
-    for (const t of toasts.value) {
-      if (t.variant === 'transaction-success' && t.open) dismissToast(t.id);
-    }
+const DONE_DURATION = 1500;
+/** Столько плохая новость держится на экране, прежде чем её сможет сменить свежий тост. */
+const READ_MS = 1500;
+
+/** Незакрытая ошибка и обновление ждут решения; остальное уходит само. */
+function defaultDuration({ variant, action, description }: ToastOptions): number {
+  if (variant === 'pending') return Infinity;
+  if (action) return variant === 'error' ? Infinity : 6000;
+  if (variant === 'error' || variant === 'warning') return 6000;
+  return description ? 4000 : 2500;
+}
+
+interface Clock {
+  left: number;
+  since: number | null;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+// Свежий — первый, он и на экране. Остальные ждут под ним: их часы идут, даже пока их не видно.
+const toasts = shallowRef<ToastEntry[]>([]);
+const isPaused = ref(false);
+const clocks = new Map<string, Clock>();
+// Тостер приезжает отдельным чанком: до него часы стоят, иначе ранний тост истёк бы невидимым.
+let isAttached = false;
+let lastId = 0;
+// Растёт на `dismissAll`: ответ на запрос прежнего пользователя уже ничего не покажет.
+let generation = 0;
+
+const find = (id: string) => toasts.value.find((t) => t.id === id);
+
+function replace(entry: ToastEntry) {
+  toasts.value = toasts.value.map((t) => (t.id === entry.id ? entry : t));
+}
+
+function stopClock(id: string) {
+  const clock = clocks.get(id);
+  if (!clock || clock.since === null) return;
+  clearTimeout(clock.timer);
+  clock.left -= Date.now() - clock.since;
+  clock.since = null;
+}
+
+function startClock(entry: ToastEntry) {
+  const clock = clocks.get(entry.id);
+  if (!clock || clock.since !== null || !Number.isFinite(clock.left)) return;
+  clock.since = Date.now();
+  clock.timer = setTimeout(() => dismiss(entry.id), clock.left);
+}
+
+function isHeld(entry: ToastEntry): boolean {
+  if (!isAttached || entry.busy || (isPaused.value && !entry.fixed)) return true;
+  // Пока серия дописывается, прежние операции ждут: их срок начнётся заново вместе с новой.
+  return !!entry.series && toasts.value.some((t) => t.series && t.variant === 'pending');
+}
+
+function syncClocks() {
+  for (const t of toasts.value) {
+    if (isHeld(t)) stopClock(t.id);
+    else startClock(t);
   }
-
-  const newToast: ToasterToast = {
-    ...toast,
-    id,
-    duration: toast.duration ?? TOAST_DURATION,
-    open: true,
-  };
-
-  toasts.value = [newToast, ...toasts.value].slice(0, TOAST_LIMIT);
-
-  return id;
 }
 
-function updateToast(id: string, toast: Partial<ToasterToast>) {
-  toasts.value = toasts.value.map((t) => (t.id === id ? { ...t, ...toast } : t));
+function arm(entry: ToastEntry) {
+  stopClock(entry.id);
+  clocks.set(entry.id, { left: entry.duration, since: null });
+  replace({ ...entry, armed: entry.armed + 1 });
 }
 
-function dismissToast(id: string) {
-  updateToast(id, { open: false });
-
-  setTimeout(() => {
-    toasts.value = toasts.value.filter((t) => t.id !== id);
-  }, TOAST_REMOVE_DELAY);
+function dismiss(id: string) {
+  stopClock(id);
+  clocks.delete(id);
+  toasts.value = toasts.value.filter((t) => t.id !== id);
+  syncClocks();
 }
 
 function dismissAll() {
-  toasts.value.forEach((toast) => {
-    dismissToast(toast.id);
-  });
+  generation++;
+  for (const { id } of toasts.value) dismiss(id);
 }
 
-function triggerHaptics(variant?: ToastVariant) {
-  if (variant === 'success' || variant === 'transaction-success') {
-    trigger('success');
-  } else if (variant === 'error') {
-    trigger('error');
-  } else if (variant === 'warning') {
-    trigger('warning');
-  } else {
-    trigger('selection');
+function triggerHaptics(variant: ToastVariant) {
+  if (variant === 'pending') return;
+  if (variant === 'success' || variant === 'error' || variant === 'warning') trigger(variant);
+  else trigger('selection');
+}
+
+function toEntry(id: string, options: ToastOptions, armed = 0): ToastEntry {
+  return {
+    ...options,
+    id,
+    variant: options.variant ?? 'default',
+    duration: options.duration ?? defaultDuration(options),
+    armed,
+    busy: false,
+  };
+}
+
+/** Без кнопки тост ничего не держит, и следующий его сменяет; плохую новость — только прочитанную. */
+function canBeReplaced(t: ToastEntry, by: ToastEntry): boolean {
+  if (t.id === by.id || t.action || t.variant === 'pending') return false;
+  if (t.variant !== 'error' && t.variant !== 'warning') return true;
+  return by.variant !== 'pending' && elapsedOf(t) >= READ_MS;
+}
+
+function show(id: string, options: ToastOptions) {
+  const entry = toEntry(id, options);
+  toasts.value = [entry, ...toasts.value];
+  settle(entry);
+}
+
+/** Взвести часы. Новая операция продлевает и прежние: серию отменяют целиком, а не остатки. */
+function settle(entry: ToastEntry) {
+  for (const t of toasts.value) if (canBeReplaced(t, entry)) dismiss(t.id);
+  arm(entry);
+  if (entry.series && entry.variant === 'success') {
+    for (const t of toasts.value) {
+      if (t.id !== entry.id && t.series && t.variant === 'success' && !t.busy) arm(t);
+    }
   }
+  if (entry.series && entry.variant === 'error') dropBalances(entry.id);
+  syncClocks();
 }
 
-function addToastWithHaptics(toast: Toast) {
-  triggerHaptics(toast.variant);
-  return addToast(toast);
+/** Операция выпала из серии — остаток «до и после» у соседних уже неверный. */
+function dropBalances(exceptId: string) {
+  toasts.value = toasts.value.map((t) =>
+    t.balance && t.id !== exceptId ? { ...t, balance: undefined } : t,
+  );
+}
+
+function apply(id: string, options: ToastOptions) {
+  const existing = find(id);
+  if (!existing) {
+    // Плашку «записываем» успели смахнуть — о провале всё равно надо сказать.
+    if (options.variant === 'error') {
+      triggerHaptics('error');
+      show(id, options);
+    }
+    return;
+  }
+  const entry = toEntry(id, options, existing.armed);
+  if (entry.variant !== existing.variant) triggerHaptics(entry.variant);
+  if (entry.variant === 'error') {
+    toasts.value = [entry, ...toasts.value.filter((t) => t.id !== id)];
+  } else {
+    replace(entry);
+  }
+  settle(entry);
+}
+
+function createToast(initial: ToastOptions): ToastHandle {
+  const id = String(++lastId);
+  const born = generation;
+  let options = initial;
+  triggerHaptics(options.variant ?? 'default');
+  show(id, options);
+  return {
+    id,
+    dismiss: () => dismiss(id),
+    update: (patch) => {
+      if (born !== generation) return;
+      options = { ...options, balance: find(id)?.balance, ...patch };
+      apply(id, options);
+    },
+  };
 }
 
 export function useToast() {
   return {
     toasts: computed(() => toasts.value),
-    toast: (props: Omit<Toast, 'id'>) => {
-      const id = addToastWithHaptics({ ...props, id: genId() });
-      return {
-        id,
-        dismiss: () => dismissToast(id),
-        update: (updateProps: Partial<Toast>) => updateToast(id, updateProps),
-      };
-    },
-    dismiss: dismissToast,
+    toast: createToast,
+    dismiss,
     dismissAll,
+  };
+}
+
+async function runAction(id: string) {
+  const entry = find(id);
+  if (!entry?.action || entry.busy) return;
+
+  const busy = { ...entry, busy: true };
+  replace(busy);
+  syncClocks();
+  let isDone: boolean;
+  try {
+    isDone = (await entry.action.onClick()) !== false;
+  } catch (e) {
+    console.error('Toast action failed:', e);
+    isDone = false;
+  }
+
+  if (isDone && entry.series && entry.variant === 'success') dropBalances(id);
+  // Действие само обновило тост («Повторить» снова пишет) — он уже живёт дальше.
+  if (find(id) !== busy) return;
+  const { doneTitle } = entry.action;
+  const isLastOfSeries = !toasts.value.some((t) => t.series && t.id !== id);
+  if (!isDone || !doneTitle || !isLastOfSeries) {
+    dismiss(id);
+    return;
+  }
+  const { mark } = entry;
+  apply(id, { title: doneTitle, variant: 'undo', mark, duration: DONE_DURATION });
+}
+
+function setPaused(value: boolean) {
+  if (isPaused.value === value) return;
+  isPaused.value = value;
+  syncClocks();
+}
+
+function setAttached(value: boolean) {
+  isAttached = value;
+  syncClocks();
+}
+
+/** Сколько срока уже прошло: кольцо, вернувшееся из-под другого тоста, продолжает с этого места. */
+function elapsedOf(entry: ToastEntry): number {
+  const clock = clocks.get(entry.id);
+  if (!clock || !Number.isFinite(entry.duration)) return 0;
+  const running = clock.since === null ? 0 : Date.now() - clock.since;
+  return Math.min(entry.duration, entry.duration - clock.left + running);
+}
+
+/** Сторона экрана: показ, часы и действия. Нужна только тостеру. */
+export function useToastStack() {
+  return {
+    toasts: computed(() => toasts.value),
+    current: computed<ToastEntry | undefined>(() => toasts.value[0]),
+    series: computed(() => toasts.value.filter((t) => t.series && t.variant !== 'error')),
+    isPaused: readonly(isPaused),
+    isHeld,
+    setPaused,
+    setAttached,
+    runAction,
+    dismiss,
+    elapsedOf,
   };
 }

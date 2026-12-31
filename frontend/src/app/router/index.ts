@@ -196,7 +196,6 @@ export const router = createRouter({
           path: 'history',
           name: ROUTE_NAMES.HISTORY,
           component: () => import('@/pages/history/HistoryPage.vue'),
-          meta: { toastPosition: 'top' },
         },
         {
           path: 'analytics',
@@ -326,19 +325,17 @@ export const router = createRouter({
           path: 'scan-receipt',
           name: ROUTE_NAMES.SCAN_RECEIPT,
           component: () => import('@/pages/scan-receipt/ScanReceiptPage.vue'),
-          meta: { requiresAuth: true, toastPosition: 'top' },
+          meta: { requiresAuth: true },
         },
         {
           path: 'import-inbox',
           name: ROUTE_NAMES.IMPORT_INBOX,
           component: () => import('@/pages/import-inbox/ImportInboxPage.vue'),
-          meta: { toastPosition: 'top' },
         },
         {
           path: 'import-inbox/:id',
           name: ROUTE_NAMES.IMPORT_CONFIRM,
           component: () => import('@/pages/import-inbox/confirm/ImportConfirmPage.vue'),
-          meta: { toastPosition: 'top' },
         },
         {
           path: 'dashboard/settings',

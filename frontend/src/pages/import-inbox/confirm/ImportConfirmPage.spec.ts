@@ -21,7 +21,9 @@ import {
 import { importDraftStore } from '../model/importDraftStore';
 import ImportConfirmPage from './ImportConfirmPage.vue';
 
-const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
+const { toastSpy } = vi.hoisted(() => ({
+  toastSpy: vi.fn(() => ({ id: 'toast', dismiss: vi.fn(), update: vi.fn() })),
+}));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useToast: () => ({ toast: toastSpy }),

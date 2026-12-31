@@ -87,6 +87,10 @@ html.tma-fullscreen {
   --color-card-dark: #18181b;
   --color-surface-dark: #27272a;
 
+  /* Плашка тоста тёмная в обеих темах: в светлой отделяется цветом, в тёмной — светлотой. */
+  --color-toast-light: #0d0d14;
+  --color-toast-dark: #2b2b30;
+
   /* Text Colors - Light — hue-aligned with the ground. Contrast on white:
      primary 19.4:1, secondary 5.6:1 (was 4.8), tertiary 3.9:1 (was 2.6).
      Tertiary stays under the 4.5:1 body threshold on purpose — it is caption

@@ -409,6 +409,7 @@ export const transactionsApi = {
   async create(transaction: TransactionInsert): Promise<Transaction> {
     // Backend gets userId from JWT token
     const data = await http.post<TransactionResponse>('/transactions', {
+      id: transaction.id,
       accountId: transaction.account_id,
       categoryId: transaction.category_id,
       amount: transaction.amount,

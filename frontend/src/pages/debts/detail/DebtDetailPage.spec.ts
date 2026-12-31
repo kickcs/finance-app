@@ -86,7 +86,7 @@ async function clickInBody(selector: string) {
 
 /** Тосты живут в общем сторе: «Отменить» берём оттуда, без рендера тостера. */
 const { toasts, dismissAll } = useToast();
-const openToast = (variant: string) => toasts.value.find((t) => t.open && t.variant === variant);
+const openToast = (variant: string) => toasts.value.find((t) => t.variant === variant);
 
 /**
  * `close-all` с записью тел запросов. Ответ считает `settleMockDebts`, а `onSettled`
@@ -727,7 +727,7 @@ describe('DebtDetailPage', () => {
 
       const toast = openToast('undo');
       expect(toast?.title).toContain('Долг закрыт');
-      expect(toast?.title).toContain('«Основной»');
+      expect(toast?.description).toContain('«Основной»');
       expect(toast?.action?.label).toBe('Отменить');
     });
 
@@ -751,7 +751,7 @@ describe('DebtDetailPage', () => {
       await flushPromises();
 
       expect(reversed).toEqual(['settlement-7']);
-      expect(openToast('success')?.title).toBe('Отменили');
+      expect(openToast('undo')?.title).toBe('Отменили');
     });
 
     it('a failed settlement says so and leaves the buttons in place', async () => {

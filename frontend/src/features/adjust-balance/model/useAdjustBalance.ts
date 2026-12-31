@@ -39,8 +39,7 @@ export function useAdjustBalance(userId: () => string | null) {
     } catch (e) {
       console.error('Failed to adjust balance:', e);
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось скорректировать баланс',
+        title: 'Не удалось скорректировать баланс',
         variant: 'error',
       });
       return false;

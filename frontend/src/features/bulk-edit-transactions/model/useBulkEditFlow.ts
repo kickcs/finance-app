@@ -179,7 +179,7 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
     try {
       await transactionsApi.undoBulk(token);
       await refreshCaches();
-      toast({ title: 'Изменение отменено', variant: 'success' });
+      toast({ title: 'Изменение отменено', variant: 'undo' });
     } catch (e) {
       const conflict = e instanceof HttpError && e.status === 409;
       toast({
@@ -252,7 +252,7 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
         variant: 'success',
         duration: UNDO_TOAST_MS,
         action: result.undo_token
-          ? { label: 'Отменить', onClick: () => void undo(result.undo_token!) }
+          ? { label: 'Отменить', onClick: () => undo(result.undo_token!) }
           : undefined,
       });
       options.onApplied?.(chosen);

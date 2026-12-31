@@ -1,17 +1,22 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
 import { useRouter } from 'vue-router';
+import { useLocalStorage } from '@vueuse/core';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
-import { useHaptics } from '@/shared/lib/haptics';
 import { useToast } from '@/shared/ui';
+import type { ToastHandle } from '@/shared/lib/composables/useToast';
+import type { AccountWithBalances } from '@/shared/api/database.types';
+import { createClientId } from '@/shared/lib/utils';
+import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import {
   transactionsApi,
   prependTransactionToRecent,
   removeTransactionFromCaches,
+  transactionToastText,
+  accountBalanceChange,
 } from '@/entities/transaction';
-import { useAccounts } from '@/entities/account';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { accountQueryKeys, useAccounts } from '@/entities/account';
 import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
 
 export function useDashboardQuickActions(
@@ -21,12 +26,13 @@ export function useDashboardQuickActions(
   const router = useRouter();
   const queryClient = useQueryClient();
   const { trigger: triggerKeyboard } = useKeyboardTrigger();
-  const { trigger: triggerHaptic } = useHaptics();
   const { toast } = useToast();
   const { getAccountById } = useAccounts(userId);
+  const isBalanceHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
+      id: string | undefined;
       accountId: string;
       categoryId: string;
       amount: number;
@@ -34,6 +40,7 @@ export function useDashboardQuickActions(
       description: string;
     }) =>
       transactionsApi.create({
+        id: params.id,
         user_id: toValue(userId)!,
         account_id: params.accountId,
         category_id: params.categoryId,
@@ -46,12 +53,26 @@ export function useDashboardQuickActions(
         // day for non-UTC users.
         date: new Date().toISOString(),
       }),
-    // Balance is server-computed (pessimistic), but the created transaction itself
-    // is known once the response lands — show it immediately instead of waiting
-    // for the settle-time invalidation to refetch.
+    // Операцию и остаток правим сразу по ответу, не дожидаясь перезапроса: следующий тап
+    // считает «до и после» от этого остатка.
     onSuccess: (created) => {
       const uid = toValue(userId);
-      if (uid) prependTransactionToRecent(queryClient, uid, created);
+      if (!uid) return;
+      prependTransactionToRecent(queryClient, uid, created);
+      queryClient.setQueryData<AccountWithBalances[]>(accountQueryKeys.list(uid), (old) =>
+        old?.map((account) =>
+          account.id === created.account_id
+            ? {
+                ...account,
+                balances: account.balances.map((b) =>
+                  b.currency === created.currency
+                    ? { ...b, balance: b.balance - created.amount }
+                    : b,
+                ),
+              }
+            : account,
+        ),
+      );
     },
     onSettled: () => {
       const uid = toValue(userId);
@@ -83,6 +104,109 @@ export function useDashboardQuickActions(
     return map;
   });
 
+  /** `retry` — прошлая попытка, когда это её «Повторить». Без счёта тап ничего не пишет. */
+  async function createOneTap(
+    action: QuickAction,
+    amount: number,
+    { shown, id = createClientId() }: { shown?: ToastHandle; id?: string } = {},
+  ): Promise<void> {
+    const account = getAccountById(action.accountId);
+    if (!account) {
+      shown?.dismiss();
+      toast({
+        title: 'Счёт не найден',
+        description: 'Счёт этого быстрого действия удалён. Настройте действие заново.',
+        variant: 'error',
+      });
+      return;
+    }
+
+    const { currency, balance } = account.balances[0] ?? { currency: 'USD', balance: undefined };
+    const text = transactionToastText({
+      type: 'expense',
+      amount,
+      currency,
+      category: categoryMap.value.get(action.categoryId),
+      fallbackName: action.label,
+      accountName: account.name,
+    });
+    const pending = {
+      variant: 'pending' as const,
+      title: text.amount,
+      description: 'Записываем',
+      mark: text.mark,
+      // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
+      balance:
+        isBalanceHidden.value || shown
+          ? undefined
+          : accountBalanceChange(
+              account.name,
+              balance,
+              balance === undefined ? undefined : balance - amount,
+              currency,
+            ),
+      series: true,
+      action: undefined,
+    };
+    shown?.update(pending);
+    const notice = shown ?? toast(pending);
+
+    try {
+      const created = await oneTapMutation.mutateAsync({
+        id,
+        accountId: action.accountId,
+        categoryId: action.categoryId,
+        amount,
+        currency,
+        description: action.label,
+      });
+      notice.update({
+        variant: 'success',
+        title: text.amount,
+        description: text.details,
+        action: {
+          label: 'Отменить',
+          doneTitle: 'Отменили',
+          onClick: () => undoOneTap(created.id),
+        },
+      });
+    } catch {
+      notice.update({
+        variant: 'error',
+        title: 'Не записали',
+        description: text.amount,
+        action: {
+          label: 'Повторить',
+          onClick: () => createOneTap(action, amount, { shown: notice, id }),
+        },
+      });
+    }
+  }
+
+  async function undoOneTap(transactionId: string): Promise<boolean> {
+    const uid = toValue(userId);
+    if (!uid) return false;
+    removeTransactionFromCaches(queryClient, uid, transactionId);
+    try {
+      await transactionsApi.delete(transactionId);
+      await Promise.all([
+        invalidateTransactionRelated(queryClient, uid),
+        invalidateAccountRelated(queryClient, uid),
+      ]);
+      return true;
+    } catch (e) {
+      console.error('Failed to undo quick action transaction:', e);
+      // Undo failed server-side — resync so the optimistically removed row comes back.
+      await invalidateTransactionRelated(queryClient, uid);
+      toast({
+        title: 'Не удалось отменить',
+        description: 'Проверьте операцию в истории',
+        variant: 'error',
+      });
+      return false;
+    }
+  }
+
   async function handleClick(action: QuickAction | null) {
     if (!action) {
       editingAction.value = null;
@@ -96,74 +220,7 @@ export function useDashboardQuickActions(
       // would create a duplicate transaction.
       if (oneTapMutation.isPending.value) return;
 
-      const account = getAccountById(action.accountId);
-      if (!account) {
-        toast({
-          title: 'Счёт не найден',
-          description: 'Счёт этого быстрого действия удалён. Настройте действие заново.',
-          variant: 'error',
-        });
-        return;
-      }
-
-      const currency = account.balances[0]?.currency ?? 'USD';
-
-      try {
-        const created = await oneTapMutation.mutateAsync({
-          accountId: action.accountId,
-          categoryId: action.categoryId,
-          amount: action.amount,
-          currency,
-          description: action.label,
-        });
-
-        triggerHaptic('success');
-
-        const categoryName = categoryMap.value.get(action.categoryId)?.name ?? action.label;
-        const accountName = account.name;
-        const amount = formatCurrency(-action.amount, currency, {
-          showSymbol: false,
-          showSign: true,
-        });
-
-        toast({
-          variant: 'transaction-success',
-          transactionData: {
-            amount,
-            categoryName,
-            accountName,
-            onUndo: async () => {
-              const uid = toValue(userId);
-              if (!uid) return;
-              removeTransactionFromCaches(queryClient, uid, created.id);
-              try {
-                await transactionsApi.delete(created.id);
-                await Promise.all([
-                  invalidateTransactionRelated(queryClient, uid),
-                  invalidateAccountRelated(queryClient, uid),
-                ]);
-              } catch (e) {
-                console.error('Failed to undo quick action transaction:', e);
-                // Undo failed server-side — resync so the optimistically removed row comes back.
-                await invalidateTransactionRelated(queryClient, uid);
-                toast({
-                  title: 'Ошибка отмены',
-                  description: 'Не удалось отменить транзакцию',
-                  variant: 'error',
-                  duration: 5000,
-                });
-              }
-            },
-          },
-        });
-      } catch {
-        triggerHaptic('error');
-        toast({
-          title: 'Ошибка',
-          description: 'Не удалось создать транзакцию',
-          variant: 'error',
-        });
-      }
+      await createOneTap(action, action.amount);
       return;
     }
 

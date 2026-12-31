@@ -134,8 +134,7 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
       title: 'Портфель убран с главной',
       description: 'Вернуть можно в настройках главной',
       variant: 'undo',
-      duration: 5000,
-      action: { label: 'Вернуть', onClick: () => void setHidden(false) },
+      action: { label: 'Вернуть', onClick: () => setHidden(false) },
     });
   }
 

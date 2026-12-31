@@ -99,7 +99,6 @@ export function useDebtForm() {
             ? `Вы дали в долг ${person_name}`
             : `Вы взяли в долг у ${person_name}`,
         variant: 'success',
-        duration: 2500,
       });
       resetForm();
       // Возвращаем промис: mutateAsync дождётся кэша, и экран долгов откроется уже с новым долгом.
@@ -109,10 +108,8 @@ export function useDebtForm() {
     onError: () => {
       error.value = 'Не удалось создать долг';
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось создать долг',
+        title: 'Не удалось создать долг',
         variant: 'error',
-        duration: 4000,
       });
     },
   });

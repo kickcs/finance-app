@@ -136,16 +136,13 @@ export function useEditSubscription(
         title: 'Подписка обновлена',
         description: `${formData.value.name} сохранена`,
         variant: 'success',
-        duration: 2500,
       });
       return true;
     } catch {
       error.value = 'Не удалось обновить подписку';
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось обновить подписку',
+        title: 'Не удалось обновить подписку',
         variant: 'error',
-        duration: 4000,
       });
       return false;
     } finally {
@@ -164,23 +161,19 @@ export function useEditSubscription(
         toast({
           title: 'Подписка возобновлена',
           variant: 'success',
-          duration: 2500,
         });
       } else {
         await pauseSubscription(id);
         toast({
           title: 'Подписка приостановлена',
           variant: 'success',
-          duration: 2500,
         });
       }
       return true;
     } catch {
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось изменить статус подписки',
+        title: 'Не удалось изменить статус подписки',
         variant: 'error',
-        duration: 4000,
       });
       return false;
     } finally {
@@ -197,15 +190,12 @@ export function useEditSubscription(
       toast({
         title: 'Подписка удалена',
         variant: 'success',
-        duration: 2500,
       });
       return true;
     } catch {
       toast({
-        title: 'Ошибка',
-        description: 'Не удалось удалить подписку',
+        title: 'Не удалось удалить подписку',
         variant: 'error',
-        duration: 4000,
       });
       return false;
     }

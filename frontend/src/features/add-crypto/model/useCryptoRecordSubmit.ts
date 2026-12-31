@@ -1,7 +1,7 @@
 import { readonly, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import type { AccountWithBalances } from '@/entities/account';
-import type { Toast } from '@/shared/lib/composables/useToast';
+import type { ToastOptions } from '@/shared/lib/composables/useToast';
 import { refreshAfterCryptoRecord } from './cryptoTransfer';
 import { discardPlaceAccount, ensurePlaceAccount, type PlaceAccount } from './ensurePlaceAccount';
 import type { PlaceChoice } from './places';
@@ -47,7 +47,7 @@ export function cryptoRecordToast(
   result: CryptoRecordResult,
   texts: CryptoRecordTexts,
   linked = false,
-): Omit<Toast, 'id'> {
+): ToastOptions {
   if (result.status === 'done') {
     const parts = [
       result.place.created && `Счёт «${result.place.name}» создан`,
@@ -66,7 +66,7 @@ export function cryptoRecordToast(
       variant: 'warning',
     };
   }
-  return { title: 'Ошибка', description: texts.failed, variant: 'error' };
+  return { title: texts.failed, variant: 'error' };
 }
 
 function placeKey(place: PlaceChoice, otherName = ''): string {

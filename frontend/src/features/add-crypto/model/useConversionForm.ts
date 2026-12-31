@@ -219,7 +219,7 @@ export function useConversionForm(
       return true;
     } catch (error) {
       console.error('Failed to record conversion:', error);
-      toast({ title: 'Ошибка', description: 'Не удалось записать обмен', variant: 'error' });
+      toast({ title: 'Не удалось записать обмен', variant: 'error' });
       return false;
     } finally {
       isSubmitting.value = false;

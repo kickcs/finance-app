@@ -67,7 +67,7 @@ const debouncedSave = useDebounceFn(async () => {
     await updateDashboardSettings(settings);
     trigger('success');
   } catch {
-    toast({ title: 'Ошибка', description: 'Не удалось сохранить настройки', variant: 'error' });
+    toast({ title: 'Не удалось сохранить настройки', variant: 'error' });
   }
 }, 500);
 

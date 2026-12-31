@@ -16,6 +16,7 @@ import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
 import { useToast } from '@/shared/ui';
+import type { ToastOptions } from '@/shared/lib/composables/useToast';
 import { commitCloseAll } from './commitCloseAll';
 
 /** Сколько живёт тост с «Отменить»: дольше обычного, чтобы успеть передумать. */
@@ -64,7 +65,7 @@ export function useSettleDebts(userId: () => string | null) {
     try {
       await debtsApi.reverseSettlement(settlementId);
       trigger('success');
-      toast({ title: 'Отменили', variant: 'success' });
+      toast({ title: 'Отменили', variant: 'undo' });
     } catch (e) {
       toast({
         title: 'Не удалось отменить',
@@ -78,7 +79,7 @@ export function useSettleDebts(userId: () => string | null) {
 
   async function run(
     input: CloseAllInput,
-    describe: (result: CloseAllResult) => string,
+    describe: (result: CloseAllResult) => Pick<ToastOptions, 'title' | 'description'>,
   ): Promise<SettleOutcome> {
     const uid = userId();
     if (!uid || isSettling.value) return { ok: false, rejected: true };
@@ -87,10 +88,10 @@ export function useSettleDebts(userId: () => string | null) {
       const result = await commitCloseAll(uid, input);
       trigger('success');
       toast({
-        title: describe(result),
+        ...describe(result),
         variant: 'undo',
         duration: UNDO_WINDOW_MS,
-        action: { label: 'Отменить', onClick: () => void undo(result.settlement_id) },
+        action: { label: 'Отменить', onClick: () => undo(result.settlement_id) },
       });
       return { ok: true, result };
     } catch (e) {
@@ -113,10 +114,10 @@ export function useSettleDebts(userId: () => string | null) {
     const amounts = formatSettledAmounts(sumByCurrency(debts), isHidden(debts));
     const where = debts[0]?.debt_type === 'taken' ? 'со счёта' : 'на';
     const head = debts.length === 1 ? 'Долг закрыт' : 'Долги закрыты';
-    return run(
-      { debt_ids: debts.map((d) => d.id), account_id: accountId },
-      () => `${head}, ${amounts} ${where} «${accountName}»`,
-    );
+    return run({ debt_ids: debts.map((d) => d.id), account_id: accountId }, () => ({
+      title: head,
+      description: `${amounts} ${where} «${accountName}»`,
+    }));
   }
 
   /** Часть суммы, старые долги первыми; переплата — доходом или расходом, отработка — без счёта. */
@@ -125,7 +126,7 @@ export function useSettleDebts(userId: () => string | null) {
     const amountText = isHidden(debts)
       ? MASKED_AMOUNT
       : formatCurrency(submit.payment_amount, currency, { showSymbol: false });
-    return run({ debt_ids: debts.map((d) => d.id), ...submit }, (result) => {
+    const titleOf = (result: CloseAllResult) => {
       const closed = closedOnly(result);
       if (closed.length === result.debts.length && closed.length > 1) return 'Долги закрыты';
       if (closed.length === 1) return `Закрыли ${quoteDebtTitle(closed[0])}`;
@@ -133,7 +134,10 @@ export function useSettleDebts(userId: () => string | null) {
       return submit.settle_with_work
         ? `Засчитали отработку ${amountText}`
         : `Записали платёж ${amountText}`;
-    });
+    };
+    return run({ debt_ids: debts.map((d) => d.id), ...submit }, (result) => ({
+      title: titleOf(result),
+    }));
   }
 
   /** Прощение всего остатка без денег: нулевая сумма с `forgive_remainder`. */
@@ -148,7 +152,7 @@ export function useSettleDebts(userId: () => string | null) {
         payment_amount: 0,
         forgive_remainder: true,
       },
-      () => title,
+      () => ({ title }),
     );
   }
 

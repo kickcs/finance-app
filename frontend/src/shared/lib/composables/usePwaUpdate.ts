@@ -63,10 +63,10 @@ export function usePwaUpdateToast() {
     if (toastShown) return;
     toastShown = true;
     toast({
-      title: 'Доступно обновление',
-      description: 'Улучшения загружены и готовы к установке',
-      variant: 'success',
-      duration: 15000,
+      title: 'Новая версия',
+      description: 'Уже загружена',
+      duration: Infinity,
+      mark: { icon: 'download' },
       action: {
         label: 'Обновить',
         onClick: () => swUpdate(true),

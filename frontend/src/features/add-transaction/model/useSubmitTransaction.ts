@@ -5,11 +5,15 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/vue-query';
+import { useLocalStorage } from '@vueuse/core';
 import {
   transactionsApi,
   transactionQueryKeys,
   buildPaymentSiblingRow,
   removeTransactionsFromCaches,
+  transactionToastText,
+  accountBalanceChange,
+  type TransactionToastText,
 } from '@/entities/transaction';
 import { accountQueryKeys } from '@/entities/account';
 import { debtsApi } from '@/entities/debt';
@@ -18,15 +22,18 @@ import {
   invalidateAccountRelated,
   invalidateDebtRelated,
 } from '@/shared/api/invalidation';
-import { HttpError } from '@/shared/api/http';
+import { getServerErrorMessage, HttpError } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
+import type { ToastBalance, ToastHandle } from '@/shared/lib/composables/useToast';
+import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { useFeatureHints } from '@/features/feature-hints';
-import { CATEGORY_IDS, getCategoryById } from '@/entities/category';
-import { formatCurrency, isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import { CATEGORY_IDS, categoryQueryKeys, getCategoryById } from '@/entities/category';
+import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import { createClientId } from '@/shared/lib/utils';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
 import type { TransactionFormData } from './useTransactionForm';
 import { transferFee } from './transferFee';
-import type { Transaction, AccountWithBalances } from '@/shared/api/database.types';
+import type { Transaction, AccountWithBalances, UserCategory } from '@/shared/api/database.types';
 import type { MonthlyStats, PaginatedResult } from '@/entities/transaction/api/transactionsApi';
 
 type NonDebtTransactionType = Exclude<TransactionFormData['type'], 'debt'>;
@@ -50,9 +57,21 @@ interface SubmitPayload {
   formData: TransactionFormData;
   /** Pre-computed snapshots from synchronous submit() path */
   precomputedSnapshots?: OptimisticSnapshots;
+  /** Один на все попытки: если первая дошла, а ответ потерялся, сервер вернёт её же. */
+  id?: string;
+  /** Тост, показанный в submit() до ухода с экрана. */
+  notice?: OperationNotice;
   /** Без тостов: об итоге рассказывает вызывающий. */
   quiet?: boolean;
 }
+
+/** Одна плашка на всю операцию: «записываем» в ней же сменяется итогом. */
+interface OperationNotice {
+  toast: ToastHandle;
+  text: TransactionToastText;
+}
+
+type SubmitContext = OptimisticSnapshots & { notice?: OperationNotice };
 
 interface OptimisticSnapshots {
   recentKey: readonly unknown[];
@@ -326,75 +345,129 @@ function rollbackFromSnapshots(queryClient: QueryClient, snapshots: OptimisticSn
   }
 }
 
+function failureReason(error: unknown): string {
+  const fallback = error instanceof HttpError ? 'Ошибка сервера' : 'Нет связи';
+  return getServerErrorMessage(error) ?? fallback;
+}
+
 export function useSubmitTransaction() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { incrementCounter } = useFeatureHints();
+  const isBalanceHidden = useLocalStorage(STORAGE_KEYS.BALANCE_HIDDEN, false);
+
+  /**
+   * Звать сразу после оптимистичной правки: остаток «до и после» берётся из кэша, а позже
+   * в него войдут соседние операции. `shown` — плашка прошлой попытки, если это повтор.
+   */
+  function showPending(
+    userId: string,
+    formData: TransactionFormData,
+    previousAccounts: AccountWithBalances[] | undefined,
+    shown?: ToastHandle,
+  ): OperationNotice {
+    assertNonDebt(formData);
+    const { type, amount, currency, accountId, categoryId } = formData;
+    const accounts = queryClient.getQueryData<AccountWithBalances[]>(accountQueryKeys.list(userId));
+    const accountIn = (list?: AccountWithBalances[]) => list?.find((a) => a.id === accountId);
+    const balanceIn = (list?: AccountWithBalances[]) =>
+      accountIn(list)?.balances.find((b) => b.currency === currency)?.balance;
+    const accountName = accountIn(accounts)?.name ?? '';
+    // Категории пользователя живут под своими id: встроенный список их не знает.
+    const category =
+      queryClient
+        .getQueryData<UserCategory[]>(categoryQueryKeys.list(userId))
+        ?.find((c) => c.id === categoryId) ?? getCategoryById(categoryId);
+
+    const text = transactionToastText({
+      type,
+      amount,
+      currency,
+      category,
+      fallbackName: TRANSACTION_TYPE_LABELS[type],
+      accountName,
+    });
+    // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
+    const balance: ToastBalance | undefined =
+      isBalanceHidden.value || shown
+        ? undefined
+        : accountBalanceChange(
+            accountName,
+            balanceIn(previousAccounts),
+            balanceIn(accounts),
+            currency,
+          );
+    const pending = {
+      variant: 'pending' as const,
+      title: text.amount,
+      description: 'Записываем',
+      mark: text.mark,
+      balance,
+      series: true,
+      action: undefined,
+    };
+    shown?.update(pending);
+    return { toast: shown ?? toast(pending), text };
+  }
 
   const mutation = useMutation({
-    mutationFn: async ({ userId, formData }: SubmitPayload) => {
-      return transactionsApi.create(buildApiPayload(userId, formData));
+    mutationFn: async ({ userId, formData, id }: SubmitPayload) => {
+      return transactionsApi.create({ ...buildApiPayload(userId, formData), id });
     },
 
-    onMutate: async (variables: SubmitPayload): Promise<OptimisticSnapshots> => {
-      const { userId, formData, precomputedSnapshots } = variables;
+    onMutate: async (variables: SubmitPayload): Promise<SubmitContext> => {
+      const { userId, formData, precomputedSnapshots, notice, quiet } = variables;
 
       // Fire-and-forget path: snapshots already applied synchronously by submit()
       if (precomputedSnapshots) {
         await cancelRelatedQueries(queryClient, precomputedSnapshots);
-        return precomputedSnapshots;
+        return { ...precomputedSnapshots, notice };
       }
 
       // submitAndWait path: cancel queries first, then apply optimistic updates
       const keys = getCacheKeys(userId, formData);
       await cancelRelatedQueries(queryClient, keys);
-      return snapshotAndApplyOptimistic(queryClient, userId, formData);
+      const snapshots = snapshotAndApplyOptimistic(queryClient, userId, formData);
+      return {
+        ...snapshots,
+        notice: quiet ? undefined : showPending(userId, formData, snapshots.previousAccounts),
+      };
     },
 
-    onError: (_err, { quiet }, context) => {
+    onError: (error, { userId, formData, precomputedSnapshots, id }, context) => {
       if (context) {
         rollbackFromSnapshots(queryClient, context);
       }
-      if (quiet) return;
+      if (!context?.notice) return;
 
-      toast({
-        title: 'Ошибка',
-        description: 'Не удалось добавить транзакцию',
+      const { toast: shown, text } = context.notice;
+      shown.update({
         variant: 'error',
-        duration: 4000,
+        title: 'Не записали',
+        description: `${text.amount}. ${failureReason(error)}`,
+        // Экран, который ждёт ответа, ещё открыт и хранит введённое: повтор — его кнопкой.
+        action: precomputedSnapshots
+          ? { label: 'Повторить', onClick: () => submit(userId, formData, { shown, id }) }
+          : undefined,
       });
     },
 
-    onSuccess: (data, { userId, formData, quiet }) => {
-      assertNonDebt(formData);
-
+    onSuccess: (data, { userId, formData }, context) => {
       if (formData.type === 'expense') {
         incrementCounter('expenses_count');
       }
-      if (quiet) return;
+      if (!context?.notice) return;
 
-      const transactionId = data.id;
-      const onUndo = async () => {
-        await rollbackTransaction(transactionId, userId, data.payment_sibling?.id);
-      };
-
-      const accounts = queryClient.getQueryData<AccountWithBalances[]>(
-        accountQueryKeys.list(userId),
-      );
-      const account = accounts?.find((a) => a.id === formData.accountId);
-      const accountName = account?.name ?? '';
-      const category = getCategoryById(formData.categoryId);
-      const categoryName = category?.name ?? TRANSACTION_TYPE_LABELS[formData.type];
-      const currency = account?.balances?.[0]?.currency ?? formData.currency;
-      const amount = formatCurrency(
-        formData.type === 'expense' ? -formData.amount : formData.amount,
-        currency,
-        { showSymbol: false, showSign: formData.type !== 'transfer' },
-      );
-
-      toast({
-        variant: 'transaction-success',
-        transactionData: { amount, categoryName, accountName, onUndo },
+      const { toast: shown, text } = context.notice;
+      shown.update({
+        variant: 'success',
+        title: text.amount,
+        description: text.details,
+        action: {
+          label: 'Отменить',
+          doneTitle: 'Отменили',
+          onClick: () => rollbackTransaction(data.id, userId, data.payment_sibling?.id),
+        },
       });
     },
 
@@ -407,10 +480,18 @@ export function useSubmitTransaction() {
   /**
    * Fire-and-forget submit: applies optimistic updates SYNCHRONOUSLY,
    * then fires API call in background. Safe to navigate immediately after.
+   * `retry` — прошлая попытка, когда это её «Повторить».
    */
-  function submit(userId: string, formData: TransactionFormData) {
+  function submit(
+    userId: string,
+    form: TransactionFormData,
+    { shown, id = createClientId() }: { shown?: ToastHandle; id?: string } = {},
+  ) {
+    // Копия: повторить могут, когда форма уже закрыта или заполняется заново.
+    const formData = { ...form, secondPart: form.secondPart && { ...form.secondPart } };
     const precomputedSnapshots = snapshotAndApplyOptimistic(queryClient, userId, formData);
-    mutation.mutate({ userId, formData, precomputedSnapshots });
+    const notice = showPending(userId, formData, precomputedSnapshots.previousAccounts, shown);
+    mutation.mutate({ userId, formData, precomputedSnapshots, notice, id });
   }
 
   /**
@@ -479,10 +560,9 @@ export function useSubmitTransaction() {
       // Partial cleanup may have happened — sync caches with the server state.
       await invalidateDebtRelated(queryClient, userId);
       toast({
-        title: 'Ошибка отмены',
-        description: 'Не удалось отменить транзакцию. Проверьте историю.',
+        title: 'Не удалось отменить',
+        description: 'Проверьте операцию в истории',
         variant: 'error',
-        duration: 5000,
       });
       return false;
     }

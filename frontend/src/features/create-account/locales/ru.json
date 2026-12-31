@@ -22,6 +22,5 @@
   "successToastTitle": "Счёт создан",
   "successToastDescription": "Счёт \"{name}\" успешно создан",
   "errorValue": "Не удалось создать счёт",
-  "errorToastTitle": "Ошибка",
-  "errorToastDescription": "Не удалось создать счёт"
+  "errorToastTitle": "Не удалось создать счёт"
 }
