@@ -25,6 +25,10 @@ export class PaymentSecondPartDto {
 }
 
 export class CreateTransactionDto {
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @IsUUID()
   accountId: string;
 

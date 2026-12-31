@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import {
   setupDebtTestContext,
   balanceOf,
@@ -103,6 +104,41 @@ describe('Остаток счёта при одновременных опера
       ]),
     );
 
+    await expectBalancesMatchRecords();
+  });
+
+  it('повтор операции с тем же id списывает деньги один раз', async () => {
+    const id = randomUUID();
+    const send = () =>
+      ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
+        new CreateTransactionCommand(
+          ctx.userId,
+          ctx.accountId,
+          'food',
+          7_000,
+          'UZS',
+          'expense',
+          DATE,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
+          undefined,
+          undefined,
+          id,
+        ),
+      );
+    const before = await balanceOf(ctx, ctx.accountId);
+
+    const results = await Promise.all([send(), send(), send()]);
+
+    expect(results.map((result) => result.id)).toEqual([id, id, id]);
+    expect(await balanceOf(ctx, ctx.accountId)).toBe(before - 7_000);
     await expectBalancesMatchRecords();
   });
 

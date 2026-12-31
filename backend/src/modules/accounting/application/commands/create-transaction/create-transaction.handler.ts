@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject, BadRequestException } from '@nestjs/common';
+import { Inject, BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { CreateTransactionCommand } from './create-transaction.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
@@ -165,11 +165,14 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     // account: the unit of work hands out the same instance for both sides.
     const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
     await accounts.lock([accountId, toAccountId]);
+    const recorded = await this.findRecorded(command, manager);
+    if (recorded) return recorded;
+
     const fromAccount = await accounts.getForChange(accountId);
     const toAccount = await accounts.getForChange(toAccountId);
 
     const transaction = TransferDomainService.executeTransfer({
-      id: crypto.randomUUID(),
+      id: command.id ?? crypto.randomUUID(),
       userId,
       fromAccount,
       toAccount,
@@ -201,7 +204,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
   ): Promise<WrittenRecords> {
     const { userId, accountId, amount, currency, date, secondPart } = command;
     const fields: Parameters<typeof Transaction.createIncome> = [
-      crypto.randomUUID(),
+      command.id ?? crypto.randomUUID(),
       userId,
       accountId,
       command.categoryId,
@@ -222,6 +225,9 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     if (command.isInformational) {
       // Остаток не двигается, поэтому счёт не запирается: нужна только проверка владельца.
       await assertAccountOwnership(this.accountRepository, accountId, userId, manager);
+      const recorded = await this.findRecorded(command, manager);
+      if (recorded) return recorded;
+
       await this.saveRecords([transaction], manager);
       return { transaction, paymentSibling: null, feeTransaction: null, changedAccounts: [] };
     }
@@ -230,6 +236,9 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     // счёт (платёж и переплата) видят остаток друг друга, а параллельный запрос ждёт.
     const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
     await accounts.lock([accountId, secondPart?.accountId]);
+    const recorded = await this.findRecorded(command, manager);
+    if (recorded) return recorded;
+
     const account = await accounts.getForChange(accountId);
     const direction = type === 'income' ? 1 : -1;
     account.applyDelta(direction * amount, currency);
@@ -261,6 +270,23 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     const changedAccounts = await accounts.saveChanged();
     await this.saveRecords([transaction, paymentSibling, feeTransaction], manager);
     return { transaction, paymentSibling, feeTransaction, changedAccounts };
+  }
+
+  private async findRecorded(
+    { id, userId }: CreateTransactionCommand,
+    manager: EntityManager,
+  ): Promise<WrittenRecords | null> {
+    if (!id) return null;
+    const transaction = await this.transactionRepository.findById(id, manager);
+    if (!transaction) return null;
+    if (transaction.userId !== userId) {
+      throw new ConflictException('Transaction id is already taken');
+    }
+    const paymentSibling = await this.transactionRepository.findPaymentSibling(
+      transaction,
+      manager,
+    );
+    return { transaction, paymentSibling, feeTransaction: null, changedAccounts: [] };
   }
 
   private async saveRecords(

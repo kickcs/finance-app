@@ -1,5 +1,10 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import { NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { CreateTransactionHandler } from './create-transaction.handler';
 import { CreateTransactionCommand } from './create-transaction.command';
@@ -7,7 +12,10 @@ import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { DomainEventPublisher } from '../../../../../shared';
 import { Account } from '../../../domain/aggregates/account';
-import { type Transaction } from '../../../domain/aggregates/transaction';
+import {
+  Transaction as TransactionAggregate,
+  type Transaction,
+} from '../../../domain/aggregates/transaction';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
@@ -34,6 +42,7 @@ describe('CreateTransactionHandler', () => {
     getDailyStats: jest.fn(),
     getHashtags: jest.fn(),
     findPaymentSiblings: jest.fn(),
+    findPaymentSibling: jest.fn(),
   };
 
   const mockAccountRepository = {
@@ -697,6 +706,68 @@ describe('CreateTransactionHandler', () => {
 
       const [[saved]] = mockTransactionRepository.save.mock.calls as [Transaction][];
       expect(saved.settlementId).toBe('set-2');
+    });
+  });
+
+  describe('client-supplied id', () => {
+    const TX_ID = '3f0c1c1e-7a55-4d7e-9d57-0f6b0a7f2a10';
+    const expenseWithId = (userId = 'user-1') =>
+      new CreateTransactionCommand(
+        userId,
+        'acc-1',
+        'cat-food',
+        50,
+        'USD',
+        'expense',
+        now,
+        'Lunch',
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        TX_ID,
+      );
+    const recorded = (userId: string) =>
+      TransactionAggregate.createExpense(TX_ID, userId, 'acc-1', 'cat-food', 50, 'USD', now);
+
+    it('records the transaction under the given id', async () => {
+      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
+      mockTransactionRepository.findById.mockResolvedValue(null);
+
+      const result = await handler.execute(expenseWithId());
+
+      expect(result.id).toBe(TX_ID);
+      expect(account.getTotalBalance('USD')).toBe(950);
+    });
+
+    it('returns the recorded transaction on a repeat without debiting again', async () => {
+      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 950 }]);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
+      mockTransactionRepository.findById.mockResolvedValue(recorded('user-1'));
+      mockTransactionRepository.findPaymentSibling.mockResolvedValue(null);
+
+      const result = await handler.execute(expenseWithId());
+
+      expect(result.id).toBe(TX_ID);
+      expect(account.getTotalBalance('USD')).toBe(950);
+      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
+      expect(mockAccountRepository.save).not.toHaveBeenCalled();
+    });
+
+    it("rejects an id that belongs to another user's transaction", async () => {
+      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
+      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
+      mockTransactionRepository.findById.mockResolvedValue(recorded('user-2'));
+
+      await expect(handler.execute(expenseWithId())).rejects.toThrow(ConflictException);
+      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
     });
   });
 
