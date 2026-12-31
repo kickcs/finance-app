@@ -20,7 +20,13 @@ import DebtPersonPage from './DebtPersonPage.vue';
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useToast: () => ({ toast: toastSpy }),
+  useToast: () => ({
+    // Правка плашки — тот же вызов: спеке важен итог, а не то, сколько было шагов.
+    toast: (options: object) => {
+      toastSpy(options);
+      return { id: 't', dismiss: vi.fn(), update: (patch: object) => toastSpy(patch) };
+    },
+  }),
 }));
 
 /** Шторки не открываются в этих тестах — заглушка держит их пустыми. */

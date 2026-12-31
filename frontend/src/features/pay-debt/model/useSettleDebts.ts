@@ -15,12 +15,8 @@ import { getServerErrorMessage, HttpError } from '@/shared/api/http';
 import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
-import { useToast } from '@/shared/ui';
-import type { ToastOptions } from '@/shared/lib/composables/useToast';
+import { useToast, type ToastOptions } from '@/shared/ui';
 import { commitCloseAll } from './commitCloseAll';
-
-/** Сколько живёт тост с «Отменить»: дольше обычного, чтобы успеть передумать. */
-const UNDO_WINDOW_MS = 6000;
 
 /** Что набрано в шторке: сумма обязательна, переплата и отработка — по случаю. */
 export interface SettlePartSubmit
@@ -60,20 +56,20 @@ export function useSettleDebts(userId: () => string | null) {
   const { trigger } = useHaptics();
   const isSettling = ref(false);
 
-  async function undo(settlementId: string) {
+  async function undo(settlementId: string): Promise<boolean> {
     const uid = userId();
     try {
       await debtsApi.reverseSettlement(settlementId);
-      trigger('success');
-      toast({ title: 'Отменили', variant: 'undo' });
+      return true;
     } catch (e) {
       toast({
         title: 'Не удалось отменить',
         description: getServerErrorMessage(e),
         variant: 'error',
       });
+      return false;
     } finally {
-      if (uid) await invalidateDebtRelated(queryClient, uid).catch(() => {});
+      if (uid) invalidateDebtRelated(queryClient, uid).catch(() => {});
     }
   }
 
@@ -84,18 +80,23 @@ export function useSettleDebts(userId: () => string | null) {
     const uid = userId();
     if (!uid || isSettling.value) return { ok: false, rejected: true };
     isSettling.value = true;
+    const shown = toast({ title: 'Записываем', variant: 'pending' });
     try {
       const result = await commitCloseAll(uid, input);
       trigger('success');
-      toast({
+      shown.update({
         ...describe(result),
         variant: 'undo',
-        duration: UNDO_WINDOW_MS,
-        action: { label: 'Отменить', onClick: () => undo(result.settlement_id) },
+        action: {
+          label: 'Отменить',
+          doneTitle: 'Отменили',
+          onClick: () => undo(result.settlement_id),
+        },
       });
       return { ok: true, result };
     } catch (e) {
-      toast({
+      // Без «Повторить»: запись могла пройти, а второй расчёт сервер от первого не отличит.
+      shown.update({
         title: 'Не удалось записать',
         description: getServerErrorMessage(e),
         variant: 'error',

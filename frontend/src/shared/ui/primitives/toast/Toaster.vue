@@ -17,17 +17,8 @@ import ToastViewport from './ToastViewport.vue';
 /** Быстрый ответ показываем одним кольцом; подпись нужна, только когда ждать пришлось. */
 const SLOW_AFTER_MS = 2500;
 
-const {
-  toasts,
-  current,
-  series,
-  isHeld: isClockHeld,
-  setPaused,
-  setAttached,
-  runAction,
-  dismiss,
-  elapsedOf,
-} = useToastStack();
+const { toasts, current, series, isHeld, setPaused, setAttached, runAction, dismiss, elapsedOf } =
+  useToastStack();
 
 setAttached(true);
 onScopeDispose(() => {
@@ -73,17 +64,17 @@ const undoable = computed(() => series.value.filter((t) => t.action));
 
 // --- Раскрытие ---------------------------------------------------------------
 const isExpanded = ref(false);
-const isHeld = ref(false);
+const isUnderPointer = ref(false);
 const canExpand = computed(
   () => isSeries.value && !!current.value && (series.value.length > 1 || !!shown.value?.balance),
 );
 watch(canExpand, (can) => {
   if (!can) isExpanded.value = false;
 });
-watch([isExpanded, isHeld], ([expanded, held]) => setPaused(expanded || held));
+watch([isExpanded, isUnderPointer], ([expanded, held]) => setPaused(expanded || held));
 // Плашка закрылась под пальцем: «отпустили» уже не придёт, и следующий тост застыл бы.
 watch(current, (t) => {
-  if (!t) isHeld.value = false;
+  if (!t) isUnderPointer.value = false;
 });
 
 const isSeriesOpen = computed(() => isExpanded.value && series.value.length > 1);
@@ -135,7 +126,7 @@ const size = computed(() =>
 // --- Жесты -------------------------------------------------------------------
 onClickOutside(content, () => (isExpanded.value = false));
 
-// Reka гасит клик после свайпа позже нашего обработчика, поэтому помним о нём сами.
+// Клик, которым заканчивается свайп, — не тап.
 const isAfterSwipe = ref(false);
 
 function close() {
@@ -180,11 +171,11 @@ function handleEscape(event: KeyboardEvent) {
       :duration="Infinity"
       data-testid="toast"
       :data-variant="shown.variant"
-      class="toast-pill pointer-events-auto relative shrink-0 cursor-default overflow-hidden rounded-[26px] bg-toast-light text-white shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-toast-dark"
+      class="toast-pill pointer-events-auto relative shrink-0 cursor-default overflow-clip rounded-[26px] bg-toast-light text-white shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-toast-dark"
       :style="size"
       @update:open="(open: boolean) => !open && close()"
-      @pause="isHeld = true"
-      @resume="isHeld = false"
+      @pause="isUnderPointer = true"
+      @resume="isUnderPointer = false"
       @pointerdown="isAfterSwipe = false"
       @swipe-start="isAfterSwipe = true"
       @swipe-end="handleSwipeEnd"
@@ -209,7 +200,7 @@ function handleEscape(event: KeyboardEvent) {
             :color="ringColor"
             :duration="shown.duration"
             :elapsed="elapsedOf(shown)"
-            :paused="isClockHeld(shown)"
+            :paused="isHeld(shown)"
           >
             <span v-if="isSeries && undoable.length > 1" data-testid="toast-count">
               {{ undoable.length }}
@@ -241,7 +232,7 @@ function handleEscape(event: KeyboardEvent) {
 
             <!-- Само не уйдёт — значит, нужен видимый способ убрать. -->
             <button
-              v-if="shown.action && shown.duration === Infinity"
+              v-if="shown.duration === Infinity && shown.variant !== 'pending'"
               type="button"
               aria-label="Закрыть"
               class="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-full text-white/62 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none active:text-white"
@@ -257,12 +248,12 @@ function handleEscape(event: KeyboardEvent) {
     </ToastRoot>
   </ToastViewport>
 
-  <!-- Reka читает тост один раз, при появлении, а у нас текст меняется в той же плашке. -->
+  <!-- Текст меняется в той же плашке, и новый надо произнести отдельно. -->
   <p class="sr-only" role="status">{{ isAlert ? '' : announcement }}</p>
   <p class="sr-only" role="alert">{{ isAlert ? announcement : '' }}</p>
 </template>
 
-<!-- Без scoped: `li` рисует Reka через Teleport, и метка области на него не попадает. -->
+<!-- Без scoped: до самой плашки такие стили не дотягиваются. -->
 <style>
 .toast-pill {
   transition:

@@ -13,23 +13,22 @@ import {
   removeTransactionsFromCaches,
   transactionToastText,
   accountBalanceChange,
+  operationToast,
   type TransactionToastText,
 } from '@/entities/transaction';
-import { accountQueryKeys } from '@/entities/account';
+import { accountQueryKeys, applyBalanceDelta } from '@/entities/account';
 import { debtsApi } from '@/entities/debt';
 import {
   invalidateTransactionRelated,
   invalidateAccountRelated,
   invalidateDebtRelated,
 } from '@/shared/api/invalidation';
-import { getServerErrorMessage, HttpError } from '@/shared/api/http';
-import { useToast } from '@/shared/ui';
-import type { ToastBalance, ToastHandle } from '@/shared/lib/composables/useToast';
+import { HttpError } from '@/shared/api/http';
+import { useToast, type ToastBalance, type ToastHandle } from '@/shared/ui';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS, categoryQueryKeys, getCategoryById } from '@/entities/category';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
-import { createClientId } from '@/shared/lib/utils';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
 import type { TransactionFormData } from './useTransactionForm';
 import { transferFee } from './transferFee';
@@ -57,8 +56,6 @@ interface SubmitPayload {
   formData: TransactionFormData;
   /** Pre-computed snapshots from synchronous submit() path */
   precomputedSnapshots?: OptimisticSnapshots;
-  /** Один на все попытки: если первая дошла, а ответ потерялся, сервер вернёт её же. */
-  id?: string;
   /** Тост, показанный в submit() до ухода с экрана. */
   notice?: OperationNotice;
   /** Без тостов: об итоге рассказывает вызывающий. */
@@ -247,49 +244,21 @@ function snapshotAndApplyOptimistic(
   }
 
   // 4. Update account balance
-  if (previousAccounts) {
-    queryClient.setQueryData<AccountWithBalances[]>(keys.accountsKey, (old) => {
-      if (!old) return old;
-      return old.map((account) => {
-        if (account.id === formData.accountId) {
-          // С второй частью первый счёт получает только свою долю итога.
-          let balanceChange = formData.type === 'income' ? apiPayload.amount : -apiPayload.amount;
-          balanceChange -= transferFee(formData);
-          return {
-            ...account,
-            balances: account.balances.map((b) =>
-              b.currency === formData.currency ? { ...b, balance: b.balance + balanceChange } : b,
-            ),
-          };
-        }
-        if (secondPart && account.id === secondPart.account_id) {
-          const balanceChange = formData.type === 'income' ? secondPart.amount : -secondPart.amount;
-          return {
-            ...account,
-            balances: account.balances.map((b) =>
-              b.currency === formData.currency ? { ...b, balance: b.balance + balanceChange } : b,
-            ),
-          };
-        }
-        if (
-          isTransfer &&
-          account.id === formData.toAccountId &&
-          account.id !== formData.accountId &&
-          formData.toAmount
-        ) {
-          return {
-            ...account,
-            balances: account.balances.map((b) =>
-              b.currency === formData.toCurrency
-                ? { ...b, balance: b.balance + formData.toAmount! }
-                : b,
-            ),
-          };
-        }
-        return account;
-      });
-    });
-  }
+  queryClient.setQueryData<AccountWithBalances[]>(keys.accountsKey, (old) => {
+    if (!old) return old;
+    const direction = formData.type === 'income' ? 1 : -1;
+    // С второй частью первый счёт получает только свою долю итога.
+    const own = direction * apiPayload.amount - transferFee(formData);
+    let next = applyBalanceDelta(old, formData.accountId, formData.currency, own);
+    if (secondPart) {
+      const share = direction * secondPart.amount;
+      next = applyBalanceDelta(next, secondPart.account_id, formData.currency, share);
+    }
+    if (isTransfer && formData.toAccountId !== formData.accountId && formData.toAmount) {
+      next = applyBalanceDelta(next, formData.toAccountId, formData.toCurrency, formData.toAmount);
+    }
+    return next;
+  });
 
   // 5. Update monthly stats (only for non-transfer). Криптовалюту сервер считает в USD по снимку —
   // корзину с её кодом не дорисовываем, итог приедет с рефетчем.
@@ -345,11 +314,6 @@ function rollbackFromSnapshots(queryClient: QueryClient, snapshots: OptimisticSn
   }
 }
 
-function failureReason(error: unknown): string {
-  const fallback = error instanceof HttpError ? 'Ошибка сервера' : 'Нет связи';
-  return getServerErrorMessage(error) ?? fallback;
-}
-
 export function useSubmitTransaction() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -397,22 +361,14 @@ export function useSubmitTransaction() {
             balanceIn(accounts),
             currency,
           );
-    const pending = {
-      variant: 'pending' as const,
-      title: text.amount,
-      description: 'Записываем',
-      mark: text.mark,
-      balance,
-      series: true,
-      action: undefined,
-    };
+    const pending = operationToast.pending(text, balance);
     shown?.update(pending);
     return { toast: shown ?? toast(pending), text };
   }
 
   const mutation = useMutation({
-    mutationFn: async ({ userId, formData, id }: SubmitPayload) => {
-      return transactionsApi.create({ ...buildApiPayload(userId, formData), id });
+    mutationFn: async ({ userId, formData }: SubmitPayload) => {
+      return transactionsApi.create(buildApiPayload(userId, formData));
     },
 
     onMutate: async (variables: SubmitPayload): Promise<SubmitContext> => {
@@ -434,22 +390,16 @@ export function useSubmitTransaction() {
       };
     },
 
-    onError: (error, { userId, formData, precomputedSnapshots, id }, context) => {
+    onError: (error, { userId, formData, precomputedSnapshots }, context) => {
       if (context) {
         rollbackFromSnapshots(queryClient, context);
       }
       if (!context?.notice) return;
 
       const { toast: shown, text } = context.notice;
-      shown.update({
-        variant: 'error',
-        title: 'Не записали',
-        description: `${text.amount}. ${failureReason(error)}`,
-        // Экран, который ждёт ответа, ещё открыт и хранит введённое: повтор — его кнопкой.
-        action: precomputedSnapshots
-          ? { label: 'Повторить', onClick: () => submit(userId, formData, { shown, id }) }
-          : undefined,
-      });
+      // Экран, который ждёт ответа, ещё открыт и хранит введённое: повтор — его кнопкой.
+      const retry = precomputedSnapshots ? () => submit(userId, formData, shown) : undefined;
+      shown.update(operationToast.failed(text, error, retry));
     },
 
     onSuccess: (data, { userId, formData }, context) => {
@@ -459,16 +409,8 @@ export function useSubmitTransaction() {
       if (!context?.notice) return;
 
       const { toast: shown, text } = context.notice;
-      shown.update({
-        variant: 'success',
-        title: text.amount,
-        description: text.details,
-        action: {
-          label: 'Отменить',
-          doneTitle: 'Отменили',
-          onClick: () => rollbackTransaction(data.id, userId, data.payment_sibling?.id),
-        },
-      });
+      const undo = () => rollbackTransaction(data.id, userId, data.payment_sibling?.id);
+      shown.update(operationToast.saved(text, undo));
     },
 
     onSettled: (_data, _error, { userId }) => {
@@ -480,18 +422,14 @@ export function useSubmitTransaction() {
   /**
    * Fire-and-forget submit: applies optimistic updates SYNCHRONOUSLY,
    * then fires API call in background. Safe to navigate immediately after.
-   * `retry` — прошлая попытка, когда это её «Повторить».
+   * `shown` — плашка неудачной попытки, когда это её «Повторить».
    */
-  function submit(
-    userId: string,
-    form: TransactionFormData,
-    { shown, id = createClientId() }: { shown?: ToastHandle; id?: string } = {},
-  ) {
+  function submit(userId: string, form: TransactionFormData, shown?: ToastHandle) {
     // Копия: повторить могут, когда форма уже закрыта или заполняется заново.
     const formData = { ...form, secondPart: form.secondPart && { ...form.secondPart } };
     const precomputedSnapshots = snapshotAndApplyOptimistic(queryClient, userId, formData);
     const notice = showPending(userId, formData, precomputedSnapshots.previousAccounts, shown);
-    mutation.mutate({ userId, formData, precomputedSnapshots, notice, id });
+    mutation.mutate({ userId, formData, precomputedSnapshots, notice });
   }
 
   /**

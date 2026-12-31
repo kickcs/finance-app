@@ -19,7 +19,7 @@ import {
   type MockDebtResponse,
 } from '@/test/mocks/handlers/debts';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
-import { useToast } from '@/shared/lib/composables/useToast';
+import { useToast, useToastStack } from '@/shared/lib/composables/useToast';
 
 /** Алексей taken debt — used when we need 2 groups for the same person */
 const mockAlexeiTakenDebtResponse = {
@@ -689,7 +689,7 @@ describe('DebtsListPage', () => {
 
       await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
-      openToast('undo')!.action!.onClick();
+      await useToastStack().runAction(openToast('undo')!.id);
       await flushPromises();
       await flushPromises();
 

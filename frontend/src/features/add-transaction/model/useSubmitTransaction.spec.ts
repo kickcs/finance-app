@@ -204,6 +204,27 @@ describe('useSubmitTransaction', () => {
     });
   });
 
+  it('повтор без ответа идёт с тем же id, а новая такая же операция — с новым', async () => {
+    const ids: string[] = [];
+    let isLost = true;
+    server.use(
+      http.post('*/api/transactions', async ({ request }) => {
+        ids.push(((await request.json()) as { id: string }).id);
+        return isLost ? HttpResponse.error() : HttpResponse.json(mockTransactionResponse);
+      }),
+    );
+    const { submitAndWait } = mountComposable();
+    const form = makeFormData();
+
+    expect(await submitAndWait(USER_ID, form)).toBeNull();
+    isLost = false;
+    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
+    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
+
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
+  });
+
   it('does not leak the optimistic row into an unrelated account infinite list', async () => {
     queryClient.setQueryData(transactionQueryKeys.infiniteByAccount('acc-1'), {
       pages: [{ data: [], nextCursor: null, hasMore: false }],

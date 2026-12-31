@@ -29,6 +29,7 @@ export { isExchange } from './lib/exchange';
 export {
   transactionToastText,
   accountBalanceChange,
+  operationToast,
   type TransactionToastText,
 } from './lib/transactionToast';
 

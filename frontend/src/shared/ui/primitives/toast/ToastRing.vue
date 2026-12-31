@@ -4,6 +4,8 @@ export type RingState = 'spin' | 'drain' | 'closed' | 'broken' | 'unwind';
 </script>
 
 <script setup lang="ts">
+import { pillTint } from './pillTint';
+
 /** Кольцо из логотипа: одно на все состояния, поэтому переход между ними читается без слов. */
 const props = defineProps<{
   state: RingState;
@@ -21,7 +23,7 @@ const startOffset = `${-(props.elapsed ?? 0)}ms`;
   <span
     class="toast-ring relative grid size-9 shrink-0 place-items-center text-body-sm font-bold"
     :data-ring="state"
-    :style="{ '--ring-base': color }"
+    :style="{ '--ring': pillTint(color) }"
   >
     <svg viewBox="0 0 36 36" class="absolute inset-0 size-9" aria-hidden="true">
       <circle class="ring-track" cx="18" cy="18" r="15.5" />
@@ -47,9 +49,7 @@ const startOffset = `${-(props.elapsed ?? 0)}ms`;
 </template>
 
 <style scoped>
-/* Цвета категорий рассчитаны на светлый фон — на тёмной плашке их надо высветлить. */
 .toast-ring {
-  --ring: color-mix(in srgb, var(--ring-base) 68%, white);
   color: var(--ring);
 }
 

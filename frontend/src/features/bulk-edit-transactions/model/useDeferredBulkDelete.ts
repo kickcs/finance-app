@@ -1,5 +1,5 @@
 import { effectScope, toValue, type EffectScope, type MaybeRefOrGetter } from 'vue';
-import { useEventListener, useTimeoutFn } from '@vueuse/core';
+import { useEventListener } from '@vueuse/core';
 import {
   transactionsApi,
   bulkRequestBytes,
@@ -11,7 +11,9 @@ import {
   type TransactionFilters,
 } from '@/entities/transaction';
 import { queryClient } from '@/shared/api/queryClient';
-import { getServerErrorMessage } from '@/shared/api/http';
+import { getServerErrorMessage, HttpError } from '@/shared/api/http';
+import { onBeforeSignOut } from '@/shared/api/signOutHook';
+import { detachedTimeout } from '@/shared/lib/composables/detachedTimeout';
 import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
 import { useToast } from '@/shared/ui';
 import { actionTexts } from './bulkTexts';
@@ -90,15 +92,24 @@ async function submit(entry: PendingDelete, keepalive: boolean) {
   } catch (e) {
     console.error('Failed to delete transactions:', e);
     rollback(entry);
+    // Отказ сервера повтором не исправить: выборка изменилась, её надо собрать заново.
+    const isRejected = e instanceof HttpError && e.status < 500;
     showToast({
       title: getServerErrorMessage(e) ?? 'Не удалось удалить операции',
       variant: 'error',
+      action: isRejected ? undefined : { label: 'Повторить', onClick: () => resubmit(entry) },
     });
   }
-  await Promise.all([
+  void Promise.all([
     invalidateTransactionRelated(queryClient, entry.userId),
     invalidateAccountRelated(queryClient, entry.userId),
   ]);
+}
+
+function resubmit(entry: PendingDelete) {
+  const next = { ...entry, snapshot: snapshotTransactionCaches(queryClient, entry.userId) };
+  hide(next);
+  return submit(next, false);
 }
 
 /** Окно отмены истекло: страница жива, обычного запроса достаточно. */
@@ -119,8 +130,9 @@ function undo(id: number) {
  * бюджет keepalive — с ним; остальное одним обычным запросом: на `visibilitychange` страница
  * ещё жива и довезёт его, а куски из выгруженной уйдут не все — частичное удаление хуже никакого.
  */
-function flushAll() {
+async function flushAll() {
   let budget = KEEPALIVE_BODY_BYTES;
+  const sent: Promise<void>[] = [];
   for (const id of [...pending.keys()]) {
     const entry = take(id);
     if (!entry) continue;
@@ -129,8 +141,9 @@ function flushAll() {
     const bytes = bulkRequestBytes({ selection: entry.selection, action: DELETE_ACTION });
     const keepalive = bytes <= budget;
     if (keepalive) budget -= bytes;
-    void submit(entry, keepalive);
+    sent.push(submit(entry, keepalive));
   }
+  await Promise.all(sent);
 }
 
 function ensureListeners() {
@@ -138,17 +151,11 @@ function ensureListeners() {
   listenersScope = effectScope(true);
   listenersScope.run(() => {
     useEventListener(document, 'visibilitychange', () => {
-      if (document.visibilityState === 'hidden') flushAll();
+      if (document.visibilityState === 'hidden') void flushAll();
     });
-    useEventListener(window, 'pagehide', flushAll);
+    useEventListener(window, 'pagehide', () => void flushAll());
+    onBeforeSignOut(flushAll);
   });
-}
-
-/** Таймер в своём отвязанном scope: остановить его можно откуда угодно, страница его не снимет. */
-function startTimer(id: number): () => void {
-  const scope = effectScope(true);
-  scope.run(() => useTimeoutFn(() => send(id), UNDO_WINDOW_MS));
-  return () => scope.stop();
 }
 
 /**
@@ -172,7 +179,7 @@ export function useDeferredBulkDelete(userId: MaybeRefOrGetter<string | null>) {
       id,
       userId: currentUserId,
       snapshot,
-      stopTimer: startTimer(id),
+      stopTimer: detachedTimeout(() => send(id), UNDO_WINDOW_MS),
       toast: showToast({
         title: actionTexts(DELETE_ACTION, count).applied,
         variant: 'undo',

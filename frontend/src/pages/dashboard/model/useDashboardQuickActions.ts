@@ -4,10 +4,8 @@ import { useLocalStorage } from '@vueuse/core';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
-import { useToast } from '@/shared/ui';
-import type { ToastHandle } from '@/shared/lib/composables/useToast';
+import { useToast, type ToastHandle } from '@/shared/ui';
 import type { AccountWithBalances } from '@/shared/api/database.types';
-import { createClientId } from '@/shared/lib/utils';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import {
   transactionsApi,
@@ -15,8 +13,9 @@ import {
   removeTransactionFromCaches,
   transactionToastText,
   accountBalanceChange,
+  operationToast,
 } from '@/entities/transaction';
-import { accountQueryKeys, useAccounts } from '@/entities/account';
+import { accountQueryKeys, applyBalanceDelta, useAccounts } from '@/entities/account';
 import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
 
 export function useDashboardQuickActions(
@@ -32,7 +31,8 @@ export function useDashboardQuickActions(
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
-      id: string | undefined;
+      date: string;
+      isRetry: boolean;
       accountId: string;
       categoryId: string;
       amount: number;
@@ -40,7 +40,6 @@ export function useDashboardQuickActions(
       description: string;
     }) =>
       transactionsApi.create({
-        id: params.id,
         user_id: toValue(userId)!,
         account_id: params.accountId,
         category_id: params.categoryId,
@@ -48,30 +47,19 @@ export function useDashboardQuickActions(
         currency: params.currency,
         type: 'expense',
         description: params.description,
-        // Full timestamp, like the regular form: a bare YYYY-MM-DD date is
-        // parsed as UTC midnight on the backend and lands on the wrong local
-        // day for non-UTC users.
-        date: new Date().toISOString(),
+        date: params.date,
       }),
     // Операцию и остаток правим сразу по ответу, не дожидаясь перезапроса: следующий тап
     // считает «до и после» от этого остатка.
-    onSuccess: (created) => {
+    onSuccess: (created, { isRetry }) => {
       const uid = toValue(userId);
-      if (!uid) return;
+      // Первая попытка могла дойти, и тогда перезапрос уже принёс её в кэш.
+      if (!uid || isRetry) return;
       prependTransactionToRecent(queryClient, uid, created);
-      queryClient.setQueryData<AccountWithBalances[]>(accountQueryKeys.list(uid), (old) =>
-        old?.map((account) =>
-          account.id === created.account_id
-            ? {
-                ...account,
-                balances: account.balances.map((b) =>
-                  b.currency === created.currency
-                    ? { ...b, balance: b.balance - created.amount }
-                    : b,
-                ),
-              }
-            : account,
-        ),
+      queryClient.setQueryData<AccountWithBalances[]>(
+        accountQueryKeys.list(uid),
+        (old) =>
+          old && applyBalanceDelta(old, created.account_id, created.currency, -created.amount),
       );
     },
     onSettled: () => {
@@ -104,11 +92,15 @@ export function useDashboardQuickActions(
     return map;
   });
 
-  /** `retry` — прошлая попытка, когда это её «Повторить». Без счёта тап ничего не пишет. */
+  /**
+   * `shown` и `date` — от прошлой попытки, когда это её «Повторить»: по той же дате запрос
+   * узнаётся как повтор.
+   */
   async function createOneTap(
     action: QuickAction,
     amount: number,
-    { shown, id = createClientId() }: { shown?: ToastHandle; id?: string } = {},
+    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
+    { shown, date = new Date().toISOString() }: { shown?: ToastHandle; date?: string } = {},
   ): Promise<void> {
     const account = getAccountById(action.accountId);
     if (!account) {
@@ -130,56 +122,30 @@ export function useDashboardQuickActions(
       fallbackName: action.label,
       accountName: account.name,
     });
-    const pending = {
-      variant: 'pending' as const,
-      title: text.amount,
-      description: 'Записываем',
-      mark: text.mark,
-      // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
-      balance:
-        isBalanceHidden.value || shown
-          ? undefined
-          : accountBalanceChange(
-              account.name,
-              balance,
-              balance === undefined ? undefined : balance - amount,
-              currency,
-            ),
-      series: true,
-      action: undefined,
-    };
+    const after = balance === undefined ? undefined : balance - amount;
+    // При повторе остаток не показываем: первая попытка могла дойти и уже его изменить.
+    const change =
+      isBalanceHidden.value || shown
+        ? undefined
+        : accountBalanceChange(account.name, balance, after, currency);
+    const pending = operationToast.pending(text, change);
     shown?.update(pending);
     const notice = shown ?? toast(pending);
 
     try {
       const created = await oneTapMutation.mutateAsync({
-        id,
+        date,
+        isRetry: !!shown,
         accountId: action.accountId,
         categoryId: action.categoryId,
         amount,
         currency,
         description: action.label,
       });
-      notice.update({
-        variant: 'success',
-        title: text.amount,
-        description: text.details,
-        action: {
-          label: 'Отменить',
-          doneTitle: 'Отменили',
-          onClick: () => undoOneTap(created.id),
-        },
-      });
-    } catch {
-      notice.update({
-        variant: 'error',
-        title: 'Не записали',
-        description: text.amount,
-        action: {
-          label: 'Повторить',
-          onClick: () => createOneTap(action, amount, { shown: notice, id }),
-        },
-      });
+      notice.update(operationToast.saved(text, () => undoOneTap(created.id)));
+    } catch (e) {
+      const retry = () => createOneTap(action, amount, { shown: notice, date });
+      notice.update(operationToast.failed(text, e, retry));
     }
   }
 

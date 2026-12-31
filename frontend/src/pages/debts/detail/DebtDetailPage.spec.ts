@@ -24,7 +24,7 @@ import {
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { queryClient as appQueryClient } from '@/shared/api/queryClient';
-import { useToast } from '@/shared/lib/composables/useToast';
+import { useToast, useToastStack } from '@/shared/lib/composables/useToast';
 
 // Mock app router — vi.hoisted runs before vi.mock hoisting
 const { goBackOrMock } = vi.hoisted(() => ({
@@ -746,7 +746,7 @@ describe('DebtDetailPage', () => {
       await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
 
-      openToast('undo')!.action!.onClick();
+      await useToastStack().runAction(openToast('undo')!.id);
       await flushPromises();
       await flushPromises();
 

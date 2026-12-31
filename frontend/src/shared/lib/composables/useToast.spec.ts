@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useToast, useToastStack } from './useToast';
 
 const { toast, toasts, dismissAll } = useToast();
-const { runAction, setPaused, setAttached, elapsedOf, isPaused } = useToastStack();
+const { runAction, setPaused, setAttached, elapsedOf } = useToastStack();
 
 const titles = () => toasts.value.map((t) => t.title);
 const action = (onClick: () => unknown = vi.fn(), doneTitle?: string) => ({
@@ -55,7 +55,7 @@ describe('useToast: плохие новости', () => {
     toast({ title: 'Скопировано' });
     expect(titles()).toEqual(['Скопировано', 'Не удалось удалить']);
 
-    vi.advanceTimersByTime(1500);
+    vi.advanceTimersByTime(2500 + 1500);
     toast({ title: 'Контакт добавлен', variant: 'success' });
     expect(titles()).toEqual(['Контакт добавлен']);
   });
@@ -106,7 +106,6 @@ describe('useToast: срок', () => {
   it('срок, который держит вызывающий, пауза не продлевает', () => {
     toast({ title: 'Удалено', action: action(), duration: 6000, fixed: true });
     setPaused(true);
-    expect(isPaused.value).toBe(true);
 
     vi.advanceTimersByTime(6000);
     expect(titles()).toEqual([]);
@@ -166,7 +165,67 @@ describe('useToast: одна плашка на операцию', () => {
   });
 });
 
+describe('useToast: под другим тостом', () => {
+  it('отмена не истекает, пока её не видно', () => {
+    toast({ title: 'Долг закрыт', variant: 'undo', action: action() });
+    vi.advanceTimersByTime(3000);
+    operation('−85 000');
+    vi.advanceTimersByTime(6000);
+    expect(titles()).toEqual(['Долг закрыт']);
+
+    vi.advanceTimersByTime(2999);
+    expect(titles()).toEqual(['Долг закрыт']);
+    vi.advanceTimersByTime(1);
+    expect(titles()).toEqual([]);
+  });
+
+  it('срок, который держит вызывающий, идёт и под другим тостом', () => {
+    toast({ title: 'Удалено', action: action(), duration: 6000, fixed: true });
+    toast({ title: 'Не записали', variant: 'error', action: action() });
+
+    vi.advanceTimersByTime(6000);
+    expect(titles()).toEqual(['Не записали']);
+  });
+
+  it('провал записи, за которой следили, не уходит сам и без «Повторить»', () => {
+    const handle = toast({ title: '−85 000', variant: 'pending', series: true });
+    handle.update({ variant: 'error', title: 'Не записали' });
+
+    vi.advanceTimersByTime(60_000);
+    expect(titles()).toEqual(['Не записали']);
+  });
+});
+
 describe('useToast: действие', () => {
+  it('две отмены подряд: вторая не зависает после ответа на первую', async () => {
+    const finish: (() => void)[] = [];
+    const slow = () => new Promise<void>((resolve) => finish.push(resolve));
+    const balance = { account: 'Основной', before: '100', after: '85' };
+    toast({
+      title: '−15',
+      variant: 'success',
+      series: true,
+      balance,
+      action: action(slow, 'Отменили'),
+    });
+    operation('−27', slow);
+
+    const [second, first] = toasts.value.map((t) => runAction(t.id));
+    finish[0]!();
+    await second;
+    finish[1]!();
+    await first;
+    expect(titles()).toEqual(['Отменили']);
+  });
+
+  it('«Отменили» показываем и тогда, когда под операцией лежит чужая ошибка', async () => {
+    toast({ title: 'Не записали', variant: 'error', series: true, action: action() });
+    operation('−85 000');
+
+    await runAction(toasts.value[0]!.id);
+    expect(titles()[0]).toBe('Отменили');
+  });
+
   it('«Отменили» появляется только после ответа сервера', async () => {
     let finish!: () => void;
     operation('−85 000', () => new Promise<void>((resolve) => (finish = resolve)));

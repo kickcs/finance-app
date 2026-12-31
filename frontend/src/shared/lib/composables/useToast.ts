@@ -1,5 +1,6 @@
-import { computed, readonly, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import { trigger } from '../haptics';
+import { detachedTimeout } from './detachedTimeout';
 
 export type ToastVariant = 'default' | 'success' | 'error' | 'warning' | 'undo' | 'pending';
 
@@ -60,7 +61,7 @@ const DONE_DURATION = 1500;
 /** Столько плохая новость держится на экране, прежде чем её сможет сменить свежий тост. */
 const READ_MS = 1500;
 
-/** Незакрытая ошибка и обновление ждут решения; остальное уходит само. */
+/** Ошибка с «Повторить» ждёт решения, остальное уходит само. */
 function defaultDuration({ variant, action, description }: ToastOptions): number {
   if (variant === 'pending') return Infinity;
   if (action) return variant === 'error' ? Infinity : 6000;
@@ -71,10 +72,10 @@ function defaultDuration({ variant, action, description }: ToastOptions): number
 interface Clock {
   left: number;
   since: number | null;
-  timer?: ReturnType<typeof setTimeout>;
+  stop?: () => void;
 }
 
-// Свежий — первый, он и на экране. Остальные ждут под ним: их часы идут, даже пока их не видно.
+// Свежий — первый, он и на экране. Остальные ждут под ним, и их часы стоят.
 const toasts = shallowRef<ToastEntry[]>([]);
 const isPaused = ref(false);
 const clocks = new Map<string, Clock>();
@@ -93,7 +94,7 @@ function replace(entry: ToastEntry) {
 function stopClock(id: string) {
   const clock = clocks.get(id);
   if (!clock || clock.since === null) return;
-  clearTimeout(clock.timer);
+  clock.stop?.();
   clock.left -= Date.now() - clock.since;
   clock.since = null;
 }
@@ -102,11 +103,20 @@ function startClock(entry: ToastEntry) {
   const clock = clocks.get(entry.id);
   if (!clock || clock.since !== null || !Number.isFinite(clock.left)) return;
   clock.since = Date.now();
-  clock.timer = setTimeout(() => dismiss(entry.id), clock.left);
+  clock.stop = detachedTimeout(() => dismiss(entry.id), clock.left);
+}
+
+const isOperation = (t: ToastEntry) => !!t.series && t.variant !== 'error';
+
+/** На экране верхний тост, а если это операция — то и вся её серия. */
+function isOnScreen(entry: ToastEntry): boolean {
+  const top = toasts.value[0];
+  return !!top && (top.id === entry.id || (isOperation(top) && isOperation(entry)));
 }
 
 function isHeld(entry: ToastEntry): boolean {
-  if (!isAttached || entry.busy || (isPaused.value && !entry.fixed)) return true;
+  if (!isAttached || entry.busy) return true;
+  if (!entry.fixed && (isPaused.value || !isOnScreen(entry))) return true;
   // Пока серия дописывается, прежние операции ждут: их срок начнётся заново вместе с новой.
   return !!entry.series && toasts.value.some((t) => t.series && t.variant === 'pending');
 }
@@ -163,11 +173,11 @@ function canBeReplaced(t: ToastEntry, by: ToastEntry): boolean {
 function show(id: string, options: ToastOptions) {
   const entry = toEntry(id, options);
   toasts.value = [entry, ...toasts.value];
-  settle(entry);
+  replaceAndArm(entry);
 }
 
-/** Взвести часы. Новая операция продлевает и прежние: серию отменяют целиком, а не остатки. */
-function settle(entry: ToastEntry) {
+/** Сменить отжившие тосты и взвести часы. Новая операция продлевает и прежние в серии. */
+function replaceAndArm(entry: ToastEntry) {
   for (const t of toasts.value) if (canBeReplaced(t, entry)) dismiss(t.id);
   arm(entry);
   if (entry.series && entry.variant === 'success') {
@@ -186,8 +196,10 @@ function dropBalances(exceptId: string) {
   );
 }
 
-function apply(id: string, options: ToastOptions) {
+function apply(id: string, given: ToastOptions) {
   const existing = find(id);
+  // За этой записью следили: её провал не уйдёт сам, даже если повторить предлагает экран.
+  const options = given.variant === 'error' ? { duration: Infinity, ...given } : given;
   if (!existing) {
     // Плашку «записываем» успели смахнуть — о провале всё равно надо сказать.
     if (options.variant === 'error') {
@@ -203,7 +215,7 @@ function apply(id: string, options: ToastOptions) {
   } else {
     replace(entry);
   }
-  settle(entry);
+  replaceAndArm(entry);
 }
 
 function createToast(initial: ToastOptions): ToastHandle {
@@ -249,10 +261,11 @@ async function runAction(id: string) {
 
   if (isDone && entry.series && entry.variant === 'success') dropBalances(id);
   // Действие само обновило тост («Повторить» снова пишет) — он уже живёт дальше.
-  if (find(id) !== busy) return;
+  if (!find(id)?.busy) return;
   const { doneTitle } = entry.action;
-  const isLastOfSeries = !toasts.value.some((t) => t.series && t.id !== id);
-  if (!isDone || !doneTitle || !isLastOfSeries) {
+  // Под отменённой операцией открывается предыдущая — это и есть ответ.
+  const hasPrevious = isOperation(entry) && toasts.value.some((t) => isOperation(t) && t.id !== id);
+  if (!isDone || !doneTitle || hasPrevious) {
     dismiss(id);
     return;
   }
@@ -284,8 +297,7 @@ export function useToastStack() {
   return {
     toasts: computed(() => toasts.value),
     current: computed<ToastEntry | undefined>(() => toasts.value[0]),
-    series: computed(() => toasts.value.filter((t) => t.series && t.variant !== 'error')),
-    isPaused: readonly(isPaused),
+    series: computed(() => toasts.value.filter(isOperation)),
     isHeld,
     setPaused,
     setAttached,

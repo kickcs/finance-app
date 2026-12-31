@@ -32,11 +32,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-/** Без https (dev по локальной сети) `randomUUID` нет — тогда id выдаст сервер. */
-export function createClientId(): string | undefined {
-  return crypto.randomUUID?.();
-}
-
 export function isNonEmpty(val: unknown): boolean {
   return val !== null && val !== undefined && val !== '';
 }

@@ -1,5 +1,6 @@
 import { watch, type Ref, ref } from 'vue';
 import { useRegisterSW } from 'virtual:pwa-register/vue';
+import { onBeforeSignOut } from '@/shared/api/signOutHook';
 import { useToast } from './useToast';
 
 const UPDATE_CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
@@ -10,6 +11,9 @@ const updateServiceWorker = ref<(reloadPage?: boolean) => Promise<void>>();
 let swRegistration: ServiceWorkerRegistration | undefined;
 
 let initialized = false;
+
+/** Предлагаем обновиться один раз за сессию пользователя. */
+let toastShown = false;
 
 export function usePwaUpdate() {
   if (!initialized) {
@@ -26,6 +30,10 @@ export function usePwaUpdate() {
     // Sync singleton refs with SW state
     watch(sw.needRefresh, (v) => (needRefresh.value = v), { immediate: true });
     updateServiceWorker.value = sw.updateServiceWorker;
+    // Выход убирает все тосты, и этот тоже: следующему пользователю его надо показать снова.
+    onBeforeSignOut(() => {
+      toastShown = false;
+    });
     initialized = true;
   }
 
@@ -50,9 +58,6 @@ export function usePwaUpdate() {
     checkForUpdate,
   };
 }
-
-/** Singleton guard — toast shown at most once per app session */
-let toastShown = false;
 
 /** Show update toast when available — call from dashboard page */
 export function usePwaUpdateToast() {

@@ -47,9 +47,6 @@ export interface BulkEditFlowOptions {
   onFinished?: () => void;
 }
 
-/** Дольше обычного тоста: пользователь успевает прочитать итог и понять, что хочет откатить. */
-const UNDO_TOAST_MS = 8000;
-
 /**
  * Шторки массовой правки как последовательность шагов: охват и действия → цель → сводка.
  * Выборка фиксируется при открытии, поэтому предпросмотр и применение видят одно и то же.
@@ -175,11 +172,11 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
     ]);
   }
 
-  async function undo(token: string) {
+  async function undo(token: string): Promise<boolean> {
     try {
       await transactionsApi.undoBulk(token);
       await refreshCaches();
-      toast({ title: 'Изменение отменено', variant: 'undo' });
+      return true;
     } catch (e) {
       const conflict = e instanceof HttpError && e.status === 409;
       toast({
@@ -188,6 +185,7 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
           : (getServerErrorMessage(e) ?? 'Не удалось отменить изменение'),
         variant: 'error',
       });
+      return false;
     }
   }
 
@@ -250,9 +248,12 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
       toast({
         title: actionTexts(chosen, result.changed, name).applied,
         variant: 'success',
-        duration: UNDO_TOAST_MS,
         action: result.undo_token
-          ? { label: 'Отменить', onClick: () => undo(result.undo_token!) }
+          ? {
+              label: 'Отменить',
+              doneTitle: 'Изменение отменено',
+              onClick: () => undo(result.undo_token!),
+            }
           : undefined,
       });
       options.onApplied?.(chosen);

@@ -9,6 +9,7 @@ import {
   refreshTokensWithReason,
 } from '../http';
 import { queryClient, clearPersistedCache } from '../queryClient';
+import { runBeforeSignOut } from '../signOutHook';
 import { resetOnboardingVerified } from '@/app/router';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
@@ -272,6 +273,8 @@ export function useAuth() {
     try {
       isLoading.value = true;
       error.value = null;
+
+      await runBeforeSignOut().catch(() => {});
 
       // Call logout endpoint to clear httpOnly cookie
       try {

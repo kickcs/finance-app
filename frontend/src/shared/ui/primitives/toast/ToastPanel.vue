@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import type { ToastEntry } from '@/shared/lib/composables/useToast';
 import { cn } from '@/shared/lib/utils';
+import { pillTint } from './pillTint';
 
 /** Раскрытая плашка: одна операция показывает остаток счёта, серия — список с отменой каждой. */
 const props = defineProps<{ entries: ToastEntry[] }>();
@@ -51,7 +52,7 @@ function handlePointerDown(event: PointerEvent) {
     >
       <span
         class="h-5 w-0.5 shrink-0 rounded-full"
-        :style="{ backgroundColor: `color-mix(in srgb, ${entry.mark?.color} 68%, white)` }"
+        :style="{ backgroundColor: entry.mark?.color && pillTint(entry.mark.color) }"
       />
       <span class="min-w-0 flex-1 truncate text-white/62">{{ entry.description }}</span>
       <span class="font-semibold tabular-nums whitespace-nowrap">{{ entry.title }}</span>
