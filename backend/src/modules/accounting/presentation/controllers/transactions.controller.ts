@@ -296,6 +296,8 @@ export class TransactionsController {
         undefined,
         dto.isInformational ?? false,
         dto.secondPart,
+        undefined,
+        dto.id,
       ),
     );
   }

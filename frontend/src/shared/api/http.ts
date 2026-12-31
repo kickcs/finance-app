@@ -148,6 +148,11 @@ export class HttpError extends Error {
   }
 }
 
+/** Отказ — только 4xx: после 5xx и обрыва сети запись могла пройти, и повтор её задвоит. */
+export function wasRejected(e: unknown): boolean {
+  return e instanceof HttpError && e.status >= 400 && e.status < 500;
+}
+
 // Текст показываем только у отказов по правилам (400, 409, 404) и только русский: английский
 // у прочих отказов служебный, пользователю он ничего не объясняет.
 const USER_FACING_STATUSES = new Set([400, 404, 409]);

@@ -1,4 +1,4 @@
-import { http } from '@/shared/api/http';
+import { http, wasRejected } from '@/shared/api/http';
 import type {
   Transaction,
   TransactionInsert,
@@ -363,6 +363,27 @@ function transformBulkResult(data: BulkResultResponse): BulkResult {
 import type { Hashtag } from '../model/types';
 export type { Hashtag };
 
+/** Запросы, о которых неизвестно, дошли ли они, и id, с которым они ушли. */
+const unanswered = new Map<string, string | undefined>();
+
+/**
+ * Запись могла пройти, даже если ответ потерялся. Повтор того же запроса идёт с тем же id,
+ * и сервер вернёт уже записанное, а не запишет второй раз.
+ */
+async function postOnce(body: Record<string, unknown>): Promise<TransactionResponse> {
+  const key = JSON.stringify(body);
+  // Без https (dev по локальной сети) `randomUUID` нет — тогда id выдаст сервер.
+  const id = unanswered.get(key) ?? crypto.randomUUID?.();
+  // На время запроса забираем: такая же операция, посланная рядом, — уже другая.
+  unanswered.delete(key);
+  try {
+    return await http.post<TransactionResponse>('/transactions', { id, ...body });
+  } catch (e) {
+    if (!wasRejected(e)) unanswered.set(key, id);
+    throw e;
+  }
+}
+
 export const transactionsApi = {
   async getAll(_userId: string, limit?: number): Promise<Transaction[]> {
     // Backend gets userId from JWT token
@@ -408,7 +429,7 @@ export const transactionsApi = {
 
   async create(transaction: TransactionInsert): Promise<Transaction> {
     // Backend gets userId from JWT token
-    const data = await http.post<TransactionResponse>('/transactions', {
+    const data = await postOnce({
       accountId: transaction.account_id,
       categoryId: transaction.category_id,
       amount: transaction.amount,

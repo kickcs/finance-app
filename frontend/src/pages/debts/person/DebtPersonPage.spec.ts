@@ -20,7 +20,13 @@ import DebtPersonPage from './DebtPersonPage.vue';
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
 vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useToast: () => ({ toast: toastSpy }),
+  useToast: () => ({
+    // Правка плашки — тот же вызов: спеке важен итог, а не то, сколько было шагов.
+    toast: (options: object) => {
+      toastSpy(options);
+      return { id: 't', dismiss: vi.fn(), update: (patch: object) => toastSpy(patch) };
+    },
+  }),
 }));
 
 /** Шторки не открываются в этих тестах — заглушка держит их пустыми. */
@@ -229,7 +235,8 @@ describe('DebtPersonPage', () => {
     const undoToast = toastSpy.mock.calls
       .map(([arg]) => arg)
       .find((arg) => arg.action?.label === 'Отменить');
-    expect(undoToast.title.replace(/\s/g, ' ')).toBe('Долги закрыты, 2 900 000 на «Основной»');
+    expect(undoToast.title).toBe('Долги закрыты');
+    expect(undoToast.description.replace(/\s/g, ' ')).toBe('2 900 000 на «Основной»');
 
     await undoToast.action.onClick();
     await flushPromises();

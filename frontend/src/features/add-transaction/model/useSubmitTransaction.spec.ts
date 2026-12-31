@@ -7,19 +7,14 @@ import { http, HttpResponse } from 'msw';
 import { useSubmitTransaction } from './useSubmitTransaction';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { queryClient } from '@/shared/api/queryClient';
+import { useToast } from '@/shared/lib/composables/useToast';
+import { categoryQueryKeys } from '@/entities/category';
 import { transactionQueryKeys } from '@/entities/transaction';
 import { accountQueryKeys } from '@/entities/account';
 import type { Transaction, AccountWithBalances } from '@/shared/api/database.types';
 import type { TransactionFormData } from './useTransactionForm';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
-
-const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
-
-vi.mock('@/shared/ui', async (importOriginal) => {
-  const orig = await importOriginal<Record<string, unknown>>();
-  return { ...orig, useToast: () => ({ toast: toastMock }) };
-});
 
 vi.mock('@/shared/api/invalidation', () => ({
   invalidateTransactionRelated: vi.fn().mockResolvedValue(undefined),
@@ -32,6 +27,8 @@ vi.mock('@/shared/api/invalidation', () => ({
 const USER_ID = mockUser.id;
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
+
+const { toasts, dismissAll } = useToast();
 
 function mountComposable() {
   let result!: ReturnType<typeof useSubmitTransaction>;
@@ -97,6 +94,7 @@ async function captureCreateBody(run: () => void | Promise<void>) {
 describe('useSubmitTransaction', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    dismissAll();
     queryClient.clear();
     server.use(http.post('*/api/transactions', () => HttpResponse.json(mockTransactionResponse)));
   });
@@ -121,7 +119,110 @@ describe('useSubmitTransaction', () => {
       ),
     );
     await expect(c.submitQuietly(USER_ID, makeFormData())).rejects.toThrow();
-    expect(toastMock).not.toHaveBeenCalled();
+    expect(toasts.value).toEqual([]);
+  });
+
+  describe('тост операции', () => {
+    const seedAccount = () =>
+      queryClient.setQueryData(accountQueryKeys.list(USER_ID), [makeAccount()]);
+    const failOnce = (body: object, status: number) =>
+      server.use(
+        http.post('*/api/transactions', () => HttpResponse.json(body, { status }), { once: true }),
+      );
+
+    it('одна плашка от «Записываем» до «Отменить»', async () => {
+      seedAccount();
+      queryClient.setQueryData(categoryQueryKeys.list(USER_ID), [
+        { id: 'cat-groceries', name: 'Продукты', color: '#059669' },
+      ]);
+      mountComposable().submit(USER_ID, makeFormData());
+
+      const { id } = toasts.value[0]!;
+      expect(toasts.value[0]).toMatchObject({ variant: 'pending', description: 'Записываем' });
+
+      await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('success'));
+      expect(toasts.value).toHaveLength(1);
+      expect(toasts.value[0]).toMatchObject({
+        id,
+        description: 'Продукты, Карта',
+        mark: { label: 'П', color: '#059669' },
+        action: { label: 'Отменить' },
+      });
+      expect(toasts.value[0]!.balance?.before.replace(/\s/g, '')).toBe('100000');
+      expect(toasts.value[0]!.balance?.after.replace(/\s/g, '')).toBe('85000');
+    });
+
+    it('скрытые суммы не показывают остаток счёта', async () => {
+      localStorage.setItem('balance_hidden', 'true');
+      seedAccount();
+      mountComposable().submit(USER_ID, makeFormData());
+
+      expect(toasts.value[0]!.balance).toBeUndefined();
+      await flushPromises();
+      localStorage.removeItem('balance_hidden');
+    });
+
+    it('«Повторить» пишет ту же операцию, даже если экран уже закрыт, а форму очистили', async () => {
+      const bodies: { id: string; amount: number }[] = [];
+      server.use(
+        http.post('*/api/transactions', async ({ request }) => {
+          bodies.push((await request.json()) as (typeof bodies)[number]);
+          return HttpResponse.json({ message: 'Error' }, { status: 500 });
+        }),
+      );
+      const form = makeFormData();
+      mountComposable().submit(USER_ID, form);
+      await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('error'));
+
+      currentWrapper?.unmount();
+      currentWrapper = null;
+      form.amount = 0;
+      server.use(
+        http.post('*/api/transactions', async ({ request }) => {
+          bodies.push((await request.json()) as (typeof bodies)[number]);
+          return HttpResponse.json(mockTransactionResponse);
+        }),
+      );
+      toasts.value[0]!.action!.onClick();
+
+      await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('success'));
+      expect(bodies.map((b) => b.amount)).toEqual([15000, 15000]);
+      // Первый ответ мог потеряться уже после записи: по тому же id сервер не запишет дважды.
+      expect(bodies[0]!.id).toBeTruthy();
+      expect(bodies[1]!.id).toBe(bodies[0]!.id);
+      expect(toasts.value).toHaveLength(1);
+    });
+
+    it('экран, который ждёт ответа, повторяет своей кнопкой — в тосте её нет', async () => {
+      failOnce({ message: 'Недостаточно средств' }, 400);
+      const created = await mountComposable().submitAndWait(USER_ID, makeFormData());
+
+      expect(created).toBeNull();
+      expect(toasts.value[0]).toMatchObject({ variant: 'error', title: 'Не записали' });
+      expect(toasts.value[0]!.description).toContain('Недостаточно средств');
+      expect(toasts.value[0]!.action).toBeUndefined();
+    });
+  });
+
+  it('повтор без ответа идёт с тем же id, а новая такая же операция — с новым', async () => {
+    const ids: string[] = [];
+    let isLost = true;
+    server.use(
+      http.post('*/api/transactions', async ({ request }) => {
+        ids.push(((await request.json()) as { id: string }).id);
+        return isLost ? HttpResponse.error() : HttpResponse.json(mockTransactionResponse);
+      }),
+    );
+    const { submitAndWait } = mountComposable();
+    const form = makeFormData();
+
+    expect(await submitAndWait(USER_ID, form)).toBeNull();
+    isLost = false;
+    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
+    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
+
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
   });
 
   it('does not leak the optimistic row into an unrelated account infinite list', async () => {
@@ -412,7 +513,7 @@ describe('useSubmitTransaction', () => {
       queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
       const c = mountComposable();
       c.submit(USER_ID, groupForm());
-      await vi.waitFor(() => expect(toastMock).toHaveBeenCalled());
+      await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('error'));
 
       expect(balances()).toEqual([100000, 70000]);
       expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID))).toEqual([]);

@@ -1,9 +1,7 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick } from 'vue';
-import { mount, type VueWrapper } from '@vue/test-utils';
-import { createRouter, createMemoryHistory, type Router } from 'vue-router';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { useToast } from '@/shared/lib/composables/useToast';
-import type { ToastPosition } from './useToastPosition';
 import ToastProvider from './ToastProvider.vue';
 import Toaster from './Toaster.vue';
 
@@ -13,144 +11,152 @@ const Host = defineComponent({
   setup: () => () => h(ToastProvider, null, { default: () => h(Toaster) }),
 });
 
-const mounted: VueWrapper[] = [];
+let wrapper: VueWrapper;
 
-/**
- * Позиция тостов читается из route meta, поэтому даже юнит-тест на тостер
- * поднимает роутер: без него useToastPosition падает на route.meta.
- */
-async function mountToaster(toastPosition: ToastPosition = 'top') {
-  const router: Router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/', component: { template: '<div />' }, meta: { toastPosition } }],
-  });
-  await router.push('/');
-  await router.isReady();
-  const wrapper = mount(Host, { global: { plugins: [router] } });
-  mounted.push(wrapper);
+async function mountToaster() {
+  wrapper = mount(Host, { attachTo: document.body });
   await nextTick();
-  return wrapper;
 }
 
-function transactionData(overrides: Partial<{ amount: string; onUndo: () => Promise<void> }> = {}) {
-  return {
-    amount: '−45 000',
-    categoryName: 'Такси',
-    accountName: 'Humo',
-    onUndo: vi.fn().mockResolvedValue(undefined),
-    ...overrides,
-  };
+const pill = () => wrapper.find('[data-testid="toast"]');
+const ring = () => pill().find('[data-ring]').attributes('data-ring');
+const buttons = (text: string) => wrapper.findAll('button').filter((b) => b.text() === text);
+
+function operation(title: string, description: string, onClick: () => unknown = vi.fn()) {
+  return toast({
+    title,
+    description,
+    variant: 'success',
+    series: true,
+    mark: { label: description.charAt(0), color: '#ea580c' },
+    balance: { account: 'Humo', before: '8 140 000', after: '8 055 000' },
+    action: { label: 'Отменить', doneTitle: 'Отменили', onClick },
+  });
 }
 
-function buttonByText(wrapper: VueWrapper, text: string) {
-  const found = wrapper.findAll('button').find((b) => b.text() === text);
-  if (!found) throw new Error(`Кнопка «${text}» не найдена`);
-  return found;
-}
-
-// Стор тостов — модульный синглтон: без жёсткой очистки хвост одного теста
-// оказывается первым элементом в следующем. Тостеры прошлых тестов подписаны на
-// тот же стор, поэтому их тоже снимаем.
+// Стор — модульный синглтон: хвост одного теста оказался бы первым в следующем.
 afterEach(() => {
-  vi.useFakeTimers();
   dismissAll();
-  vi.advanceTimersByTime(400);
+  wrapper.unmount();
   vi.useRealTimers();
-  mounted.splice(0).forEach((w) => w.unmount());
 });
 
 describe('Toaster', () => {
-  it('закрывает тост по тапу в любое место карточки', async () => {
-    const wrapper = await mountToaster();
-    toast({ title: 'Платёж проведён', variant: 'success' });
-    await nextTick();
-
-    const card = wrapper.find('li');
-    expect(card.exists()).toBe(true);
-
-    await card.trigger('click');
-
-    expect(toasts.value[0]?.open).toBe(false);
-  });
-
-  // Исходная жалоба: success-карточка вставала поверх экрана подтверждения
-  // импорта, и убрать её было нечем — кроме кнопки, удаляющей транзакцию.
-  it('закрывает success-карточку тапом, не трогая саму транзакцию', async () => {
-    const wrapper = await mountToaster();
-    const data = transactionData();
-    toast({ variant: 'transaction-success', transactionData: data });
-    await nextTick();
-
-    await wrapper.find('li').trigger('click');
-
-    expect(toasts.value[0]?.open).toBe(false);
-    expect(data.onUndo).not.toHaveBeenCalled();
-  });
-
-  it('не закрывает тапом тост с действием — промах мимо кнопки не должен его стоить', async () => {
-    const wrapper = await mountToaster();
-    toast({
-      title: 'Доступно обновление',
-      variant: 'success',
-      action: { label: 'Обновить', onClick: vi.fn() },
-    });
-    await nextTick();
-
-    await wrapper.find('li').trigger('click');
-
-    expect(toasts.value[0]?.open).toBe(true);
-  });
-
-  it('на тапе «Отменить» откатывает транзакцию, а не просто закрывает тост', async () => {
-    const wrapper = await mountToaster();
-    const data = transactionData();
-    toast({ variant: 'transaction-success', transactionData: data });
-    await nextTick();
-
-    await buttonByText(wrapper, 'Отменить').trigger('click');
-
-    expect(data.onUndo).toHaveBeenCalledTimes(1);
-  });
-
-  it('показывает крестик без наведения — на тач-устройствах hover не наступает', async () => {
-    const wrapper = await mountToaster();
-    toast({ title: 'Платёж проведён', variant: 'success' });
-    await nextTick();
-
-    const close = wrapper.find('[aria-label="Закрыть"]');
-    expect(close.exists()).toBe(true);
-    expect(close.classes()).not.toContain('opacity-0');
-  });
-
-  it('вытесняет предыдущую success-карточку вместо того чтобы копить стопку', async () => {
+  it('закрывает тост тапом в любое место плашки', async () => {
     await mountToaster();
-    toast({ variant: 'transaction-success', transactionData: transactionData() });
+    toast({ title: 'Платёж проведён', variant: 'success' });
+    await nextTick();
+
+    await pill().trigger('click');
+    expect(toasts.value).toHaveLength(0);
+  });
+
+  it('не закрывает тапом тост с кнопкой — промах не должен её стоить', async () => {
+    await mountToaster();
+    toast({ title: 'Новая версия', action: { label: 'Обновить', onClick: vi.fn() } });
+    await nextTick();
+
+    await pill().trigger('click');
+    expect(toasts.value).toHaveLength(1);
+  });
+
+  it('тост, который сам не уйдёт, можно закрыть кнопкой', async () => {
+    await mountToaster();
     toast({
-      variant: 'transaction-success',
-      transactionData: transactionData({ amount: '−12 000' }),
+      title: 'Не записали',
+      variant: 'error',
+      action: { label: 'Повторить', onClick: vi.fn() },
     });
     await nextTick();
+    expect(ring()).toBe('broken');
 
-    const visible = toasts.value.filter((t) => t.variant === 'transaction-success' && t.open);
-    expect(visible).toHaveLength(1);
-    expect(visible[0]?.transactionData?.amount).toBe('−12 000');
+    await wrapper.find('[aria-label="Закрыть"]').trigger('click');
+    expect(toasts.value).toHaveLength(0);
   });
 
-  it('в верхней позиции прячет строку «категория · счёт» — она уже на экране под тостом', async () => {
-    const wrapper = await mountToaster('top');
-    toast({ variant: 'transaction-success', transactionData: transactionData() });
+  it('пока ответ быстрый, показывает одно кольцо; подпись — когда ждать пришлось', async () => {
+    vi.useFakeTimers();
+    await mountToaster();
+    toast({ title: '−85 000', description: 'Записываем', variant: 'pending' });
     await nextTick();
+    expect(ring()).toBe('spin');
+    expect(pill().text()).not.toContain('−85 000');
 
-    expect(wrapper.text()).toContain('−45 000');
-    expect(wrapper.text()).not.toContain('Такси');
+    vi.advanceTimersByTime(2500);
+    await nextTick();
+    expect(pill().text()).toContain('−85 000');
+    expect(pill().text()).toContain('Записываем');
   });
 
-  it('в нижней позиции оставляет строку «категория · счёт» — экран под ней уже сменился', async () => {
-    const wrapper = await mountToaster('bottom');
-    toast({ variant: 'transaction-success', transactionData: transactionData() });
+  it('тап по операции раскрывает остаток счёта до и после', async () => {
+    await mountToaster();
+    operation('−85 000', 'Обед, Humo');
+    await nextTick();
+    expect(ring()).toBe('drain');
+
+    await pill().trigger('click');
+    expect(wrapper.find('[data-testid="toast-balance"]').text()).toContain('8 055 000');
+
+    await pill().trigger('click');
+    expect(wrapper.find('[data-testid="toast-balance"]').exists()).toBe(false);
+    expect(toasts.value).toHaveLength(1);
+  });
+
+  it('серия считает операции в кольце, а раскрытая отменяет любую из них', async () => {
+    await mountToaster();
+    const undoFirst = vi.fn();
+    const undoSecond = vi.fn();
+    operation('−85 000', 'Обед, Humo', undoFirst);
+    operation('−27 000', 'Такси, Uzcard', undoSecond);
+    await nextTick();
+    expect(wrapper.find('[data-testid="toast-count"]').text()).toBe('2');
+
+    await pill().trigger('click');
+    expect(pill().text()).toContain('2 операции');
+    await buttons('Отменить')[1]!.trigger('click');
+    await flushPromises();
+
+    expect(undoFirst).toHaveBeenCalledTimes(1);
+    expect(undoSecond).not.toHaveBeenCalled();
+    expect(toasts.value.map((t) => t.title)).toEqual(['−27 000']);
+  });
+
+  it('в длинной серии отменить можно и самую старую операцию', async () => {
+    await mountToaster();
+    const undoOldest = vi.fn();
+    operation('−1 000', 'Чай, Humo', undoOldest);
+    for (let n = 2; n <= 8; n++) operation(`−${n} 000`, 'Обед, Humo', vi.fn());
     await nextTick();
 
-    expect(wrapper.text()).toContain('Такси');
-    expect(wrapper.text()).toContain('Humo');
+    await pill().trigger('click');
+    await buttons('Отменить').at(-1)!.trigger('click');
+    await flushPromises();
+    expect(undoOldest).toHaveBeenCalledTimes(1);
+  });
+
+  it('пока отмена не подтверждена, кольцо крутится и кнопка не нажимается', async () => {
+    await mountToaster();
+    let finish!: () => void;
+    operation('−85 000', 'Обед, Humo', () => new Promise<void>((r) => (finish = r)));
+    await nextTick();
+
+    await buttons('Отменить')[0]!.trigger('click');
+    expect(ring()).toBe('spin');
+    expect(buttons('Отменить')[0]!.attributes('disabled')).toBeDefined();
+
+    finish();
+    await flushPromises();
+    expect(pill().text()).toContain('Отменили');
+  });
+
+  it('произносит каждый новый текст, хотя плашка одна', async () => {
+    await mountToaster();
+    toast({ title: 'Контакт добавлен', variant: 'success' });
+    await nextTick();
+    expect(wrapper.find('[role="status"].sr-only').text()).toBe('Контакт добавлен');
+
+    toast({ title: 'Не удалось сохранить', variant: 'error' });
+    await nextTick();
+    expect(wrapper.find('[role="alert"].sr-only').text()).toBe('Не удалось сохранить');
   });
 });

@@ -14,18 +14,8 @@ export { PullToRefresh } from './pull-to-refresh';
 export { UColorPicker } from './color-picker';
 export { UIconSelector } from './icon-selector';
 
-// Toast exports
-export {
-  Toast,
-  ToastAction,
-  ToastClose,
-  ToastDescription,
-  ToastProvider,
-  ToastTitle,
-  ToastViewport,
-  Toaster,
-  useToast,
-} from './primitives/toast';
+export { useToast } from '@/shared/lib/composables/useToast';
+export type { ToastBalance, ToastHandle, ToastOptions } from '@/shared/lib/composables/useToast';
 
 export { SectionHeader } from './section-header';
 export { IconBadge } from './icon-badge';

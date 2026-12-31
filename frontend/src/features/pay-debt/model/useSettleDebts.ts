@@ -11,15 +11,12 @@ import {
 } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { getServerErrorMessage, HttpError } from '@/shared/api/http';
+import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
 import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
-import { useToast } from '@/shared/ui';
+import { useToast, type ToastOptions } from '@/shared/ui';
 import { commitCloseAll } from './commitCloseAll';
-
-/** Сколько живёт тост с «Отменить»: дольше обычного, чтобы успеть передумать. */
-const UNDO_WINDOW_MS = 6000;
 
 /** Что набрано в шторке: сумма обязательна, переплата и отработка — по случаю. */
 export interface SettlePartSubmit
@@ -31,11 +28,6 @@ export interface SettlePartSubmit
  * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано.
  */
 export type SettleOutcome = { ok: true; result: CloseAllResult } | { ok: false; rejected: boolean };
-
-/** Отказ — только 4xx: после 5xx и обрыва сети запись могла пройти, повтор задвоит платёж. */
-export function wasRejected(e: unknown): boolean {
-  return e instanceof HttpError && e.status >= 400 && e.status < 500;
-}
 
 /** Набранное в шторке вместе с долгами, которые оно гасит. */
 export type SettleRequest = { debts: Debt[] } & SettlePartSubmit;
@@ -59,42 +51,47 @@ export function useSettleDebts(userId: () => string | null) {
   const { trigger } = useHaptics();
   const isSettling = ref(false);
 
-  async function undo(settlementId: string) {
+  async function undo(settlementId: string): Promise<boolean> {
     const uid = userId();
     try {
       await debtsApi.reverseSettlement(settlementId);
-      trigger('success');
-      toast({ title: 'Отменили', variant: 'success' });
+      return true;
     } catch (e) {
       toast({
         title: 'Не удалось отменить',
         description: getServerErrorMessage(e),
         variant: 'error',
       });
+      return false;
     } finally {
-      if (uid) await invalidateDebtRelated(queryClient, uid).catch(() => {});
+      if (uid) invalidateDebtRelated(queryClient, uid).catch(() => {});
     }
   }
 
   async function run(
     input: CloseAllInput,
-    describe: (result: CloseAllResult) => string,
+    describe: (result: CloseAllResult) => Pick<ToastOptions, 'title' | 'description'>,
   ): Promise<SettleOutcome> {
     const uid = userId();
     if (!uid || isSettling.value) return { ok: false, rejected: true };
     isSettling.value = true;
+    const shown = toast({ title: 'Записываем', variant: 'pending' });
     try {
       const result = await commitCloseAll(uid, input);
       trigger('success');
-      toast({
-        title: describe(result),
+      shown.update({
+        ...describe(result),
         variant: 'undo',
-        duration: UNDO_WINDOW_MS,
-        action: { label: 'Отменить', onClick: () => void undo(result.settlement_id) },
+        action: {
+          label: 'Отменить',
+          doneTitle: 'Отменили',
+          onClick: () => undo(result.settlement_id),
+        },
       });
       return { ok: true, result };
     } catch (e) {
-      toast({
+      // Без «Повторить»: запись могла пройти, а второй расчёт сервер от первого не отличит.
+      shown.update({
         title: 'Не удалось записать',
         description: getServerErrorMessage(e),
         variant: 'error',
@@ -113,10 +110,10 @@ export function useSettleDebts(userId: () => string | null) {
     const amounts = formatSettledAmounts(sumByCurrency(debts), isHidden(debts));
     const where = debts[0]?.debt_type === 'taken' ? 'со счёта' : 'на';
     const head = debts.length === 1 ? 'Долг закрыт' : 'Долги закрыты';
-    return run(
-      { debt_ids: debts.map((d) => d.id), account_id: accountId },
-      () => `${head}, ${amounts} ${where} «${accountName}»`,
-    );
+    return run({ debt_ids: debts.map((d) => d.id), account_id: accountId }, () => ({
+      title: head,
+      description: `${amounts} ${where} «${accountName}»`,
+    }));
   }
 
   /** Часть суммы, старые долги первыми; переплата — доходом или расходом, отработка — без счёта. */
@@ -125,7 +122,7 @@ export function useSettleDebts(userId: () => string | null) {
     const amountText = isHidden(debts)
       ? MASKED_AMOUNT
       : formatCurrency(submit.payment_amount, currency, { showSymbol: false });
-    return run({ debt_ids: debts.map((d) => d.id), ...submit }, (result) => {
+    const titleOf = (result: CloseAllResult) => {
       const closed = closedOnly(result);
       if (closed.length === result.debts.length && closed.length > 1) return 'Долги закрыты';
       if (closed.length === 1) return `Закрыли ${quoteDebtTitle(closed[0])}`;
@@ -133,7 +130,10 @@ export function useSettleDebts(userId: () => string | null) {
       return submit.settle_with_work
         ? `Засчитали отработку ${amountText}`
         : `Записали платёж ${amountText}`;
-    });
+    };
+    return run({ debt_ids: debts.map((d) => d.id), ...submit }, (result) => ({
+      title: titleOf(result),
+    }));
   }
 
   /** Прощение всего остатка без денег: нулевая сумма с `forgive_remainder`. */
@@ -148,7 +148,7 @@ export function useSettleDebts(userId: () => string | null) {
         payment_amount: 0,
         forgive_remainder: true,
       },
-      () => title,
+      () => ({ title }),
     );
   }
 

@@ -189,7 +189,6 @@ export function useCreateAccount() {
           name: formData.value.name,
         }),
         variant: 'success',
-        duration: 2500,
       });
 
       return account.id;
@@ -197,9 +196,7 @@ export function useCreateAccount() {
       error.value = t('features.createAccount.errorValue');
       toast({
         title: t('features.createAccount.errorToastTitle'),
-        description: t('features.createAccount.errorToastDescription'),
         variant: 'error',
-        duration: 4000,
       });
       console.error('Failed to create account:', e);
       return null;

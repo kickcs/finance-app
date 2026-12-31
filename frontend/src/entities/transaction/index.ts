@@ -26,6 +26,12 @@ export { stripHash, normalizeTagInput } from './lib/hashtag';
 export { formatTransactionAmount } from './lib/formatAmount';
 export { transactionTitle, transactionAmountClass, transactionIcon } from './lib/display';
 export { isExchange } from './lib/exchange';
+export {
+  transactionToastText,
+  accountBalanceChange,
+  useOperationToast,
+  type OperationToast,
+} from './lib/transactionToast';
 
 // API
 export * from './api';

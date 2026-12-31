@@ -5,6 +5,7 @@ import type { BulkResult, Transaction, TransactionsSummary } from '@/entities/tr
 import { HttpError } from '@/shared/api/http';
 import { queryClient } from '@/shared/api/queryClient';
 import { useToast } from '@/shared/ui';
+import { useToastStack } from '@/shared/lib/composables/useToast';
 import { useBulkEditFlow } from './useBulkEditFlow';
 
 const summary: TransactionsSummary = {
@@ -162,8 +163,7 @@ describe('useBulkEditFlow', () => {
     await flushPromises();
     await flow.apply();
 
-    useToast().toasts.value[0].action!.onClick();
-    await flushPromises();
+    await useToastStack().runAction(useToast().toasts.value[0].id);
 
     expect(undo).toHaveBeenCalledWith('tok-1');
     expect(useToast().toasts.value[0].title).toBe('Изменение отменено');

@@ -1,134 +1,319 @@
 <script setup lang="ts">
-import { useToast, type ToasterToast, type ToastVariant } from '@/shared/lib/composables/useToast';
+import { computed, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue';
+import { ToastRoot } from 'reka-ui';
+import { onClickOutside, useElementSize, useOnline, useTimeoutFn } from '@vueuse/core';
+import {
+  isOperation,
+  useToastStack,
+  type ToastEntry,
+  type ToastVariant,
+} from '@/shared/lib/composables/useToast';
+import { pluralize } from '@/shared/lib/format/pluralize';
+import { cn } from '@/shared/lib/utils';
 import { UIcon } from '@/shared/ui/icon';
-import Toast from './Toast.vue';
-import ToastClose from './ToastClose.vue';
-import ToastDescription from './ToastDescription.vue';
-import ToastTitle from './ToastTitle.vue';
-import ToastAction from './ToastAction.vue';
+import ToastPanel from './ToastPanel.vue';
+import ToastRing, { type RingState } from './ToastRing.vue';
 import ToastViewport from './ToastViewport.vue';
-import TransactionSuccessToast from './TransactionSuccessToast.vue';
-import { useToastPosition } from './useToastPosition';
 
-const { toasts, dismiss, toast: showToast } = useToast();
-const position = useToastPosition();
+/** Быстрый ответ показываем одним кольцом; подпись нужна, только когда ждать пришлось. */
+const SLOW_AFTER_MS = 2500;
 
-const variantIcons: Record<string, string> = {
-  default: 'info',
-  success: 'check_circle',
-  error: 'error',
-  warning: 'warning',
-  undo: 'undo',
+const { toasts, current, series, isHeld, setPaused, setAttached, runAction, dismiss, elapsedOf } =
+  useToastStack();
+
+setAttached(true);
+onScopeDispose(() => {
+  setPaused(false);
+  setAttached(false);
+});
+
+// Плашка уезжает вместе с последним текстом, а не пустой.
+const shown = computed<ToastEntry | undefined>((previous) => current.value ?? previous);
+
+const VARIANT_LOOK: Record<ToastVariant, { icon?: string; color: string }> = {
+  default: { icon: 'check', color: 'var(--color-primary)' },
+  success: { icon: 'check', color: 'var(--color-success)' },
+  error: { icon: 'close', color: 'var(--color-danger)' },
+  warning: { icon: 'warning', color: 'var(--color-warning)' },
+  undo: { icon: 'undo', color: 'var(--color-primary)' },
+  pending: { color: 'var(--color-primary)' },
 };
 
-const variantIconClasses: Record<string, string> = {
-  success: 'bg-success-light text-success',
-  error: 'bg-danger-light text-danger',
-  warning: 'bg-warning-light text-warning',
-  undo: 'bg-primary-light text-primary dark:text-primary-hover',
-};
+const ringColor = computed(() => {
+  const t = shown.value;
+  if (!t) return '';
+  // Разорванное кольцо всегда красное, какого бы цвета ни была категория.
+  if (t.variant === 'error') return VARIANT_LOOK.error.color;
+  return t.mark?.color ?? VARIANT_LOOK[t.variant].color;
+});
 
-const variantProgressClasses: Record<ToastVariant, string> = {
-  default: 'bg-primary',
-  success: 'bg-success',
-  error: 'bg-danger',
-  warning: 'bg-warning',
-  undo: 'bg-primary',
-  'transaction-success': 'bg-success',
-};
+const ringIcon = computed(
+  () => shown.value && (shown.value.mark?.icon ?? VARIANT_LOOK[shown.value.variant].icon),
+);
 
-// Тост с действием тапом не закрываем: попадание мимо кнопки — промах, а не
-// намерение. Обновление PWA предлагается один раз за сессию, и случайный тап
-// по карточке лишил бы пользователя единственной кнопки «Обновить».
-function handleCardClick(t: ToasterToast) {
-  if (t.action) return;
-  dismiss(t.id);
+const ringState = computed<RingState>(() => {
+  const t = shown.value;
+  if (!t) return 'closed';
+  if (t.busy || t.variant === 'pending') return 'spin';
+  if (t.variant === 'error') return 'broken';
+  if (t.variant === 'undo' && !t.action) return 'unwind';
+  return t.action && Number.isFinite(t.duration) ? 'drain' : 'closed';
+});
+
+const isSeries = computed(() => !!shown.value && isOperation(shown.value));
+const undoable = computed(() => series.value.filter((t) => t.action));
+
+// --- Раскрытие ---------------------------------------------------------------
+const isExpanded = ref(false);
+const isUnderPointer = ref(false);
+const canExpand = computed(
+  () => isSeries.value && !!current.value && (series.value.length > 1 || !!shown.value?.balance),
+);
+watch(canExpand, (can) => {
+  if (!can) isExpanded.value = false;
+});
+watch([isExpanded, isUnderPointer], ([expanded, held]) => setPaused(expanded || held));
+// Плашка закрылась под пальцем: «отпустили» уже не придёт, и следующий тост застыл бы.
+watch(current, (t) => {
+  if (!t) isUnderPointer.value = false;
+});
+
+const isSeriesOpen = computed(() => isExpanded.value && series.value.length > 1);
+
+// --- Ожидание ----------------------------------------------------------------
+const isOnline = useOnline();
+const isSlow = ref(false);
+const slowTimer = useTimeoutFn(() => (isSlow.value = true), SLOW_AFTER_MS, { immediate: false });
+watch(
+  () => shown.value?.variant === 'pending' && shown.value.id,
+  (pendingId) => {
+    isSlow.value = false;
+    if (pendingId) slowTimer.start();
+    else slowTimer.stop();
+  },
+  { immediate: true },
+);
+const isRingOnly = computed(
+  () => shown.value?.variant === 'pending' && toasts.value.length <= 1 && !isSlow.value,
+);
+
+const title = computed(() =>
+  isSeriesOpen.value
+    ? `${series.value.length} ${pluralize(series.value.length, 'операция', 'операции', 'операций')}`
+    : shown.value?.title,
+);
+const description = computed(() => {
+  if (isSeriesOpen.value) return undefined;
+  if (shown.value?.variant === 'pending' && !isOnline.value) return 'Ждём сеть';
+  return shown.value?.description;
+});
+
+const announcement = computed(() => {
+  const t = current.value;
+  if (!t || t.variant === 'pending') return '';
+  return [t.title, t.description].filter(Boolean).join('. ');
+});
+const isAlert = computed(() => current.value?.variant === 'error');
+
+// --- Размер: плашка тянется за содержимым ------------------------------------
+const content = useTemplateRef<HTMLElement>('content');
+const { width, height } = useElementSize(content, undefined, { box: 'border-box' });
+const size = computed(() =>
+  width.value && height.value
+    ? { width: `${width.value}px`, height: `${height.value}px` }
+    : undefined,
+);
+
+// --- Жесты -------------------------------------------------------------------
+onClickOutside(content, () => (isExpanded.value = false));
+
+// Клик, которым заканчивается свайп, — не тап.
+const isAfterSwipe = ref(false);
+
+function close() {
+  const t = current.value;
+  if (!t) return;
+  isExpanded.value = false;
+  const closing = isSeries.value ? series.value : [t];
+  for (const { id } of closing) dismiss(id);
 }
 
-function handleTransactionUndo(t: ToasterToast) {
-  dismiss(t.id);
-  if (t.transactionData?.onUndo) {
-    t.transactionData.onUndo();
-  }
-  showToast({
-    title: 'Отменено',
-    description: 'Транзакция удалена',
-    variant: 'undo',
-    duration: 2000,
+// Под смахнутой плашкой мог ждать другой тост — он встаёт на место, а не там, где отпустили палец.
+function handleSwipeEnd(event: Event) {
+  const pill = event.currentTarget as HTMLElement;
+  void nextTick(() => {
+    if (!current.value) return;
+    pill.removeAttribute('data-swipe');
+    pill.style.removeProperty('--reka-toast-swipe-end-y');
   });
+}
+
+function handleClick() {
+  const t = current.value;
+  if (!t || isAfterSwipe.value) return;
+  if (canExpand.value) isExpanded.value = !isExpanded.value;
+  // Тост с кнопкой тапом не закрываем: попадание мимо неё — промах, а не намерение.
+  else if (!t.action && t.variant !== 'pending') dismiss(t.id);
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (!isExpanded.value) return;
+  event.preventDefault();
+  isExpanded.value = false;
 }
 </script>
 
 <template>
-  <ToastViewport :position="position">
-    <!-- Тап в любое место карточки закрывает её: крестик — подсказка, а не
-         единственная мишень. Кнопки внутри гасят всплытие сами. -->
-    <Toast
-      v-for="t in toasts"
-      :key="t.id"
-      :variant="t.variant ?? 'default'"
-      :open="t.open"
-      :duration="t.duration"
-      :position="position"
-      class="group relative overflow-hidden"
-      @click="handleCardClick(t)"
-      @update:open="(open: boolean) => !open && dismiss(t.id)"
+  <ToastViewport>
+    <!-- `mousedown.prevent`: тап не уводит фокус из поля под плашкой и не ставит её на паузу. -->
+    <ToastRoot
+      v-if="shown"
+      :open="!!current"
+      :duration="Infinity"
+      data-testid="toast"
+      :data-variant="shown.variant"
+      class="toast-pill pointer-events-auto relative shrink-0 cursor-default overflow-clip rounded-[26px] bg-toast-light text-white shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-toast-dark"
+      :style="size"
+      @update:open="(open: boolean) => !open && close()"
+      @pause="isUnderPointer = true"
+      @resume="isUnderPointer = false"
+      @pointerdown="isAfterSwipe = false"
+      @swipe-start="isAfterSwipe = true"
+      @swipe-end="handleSwipeEnd"
+      @escape-key-down="handleEscape"
+      @mousedown.prevent
+      @click="handleClick"
     >
-      <TransactionSuccessToast
-        v-if="t.variant === 'transaction-success' && t.transactionData"
-        :data="t.transactionData"
-        :compact="position === 'top'"
-        @undo="handleTransactionUndo(t)"
-      />
-
-      <template v-else>
-        <!-- Icon in tinted badge -->
-        <div
-          v-if="t.variant && t.variant in variantIconClasses"
-          class="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full"
-          :class="variantIconClasses[t.variant]"
-        >
-          <UIcon :name="variantIcons[t.variant]" size="xs" filled />
-        </div>
-
-        <div class="min-w-0 flex-1">
-          <ToastTitle v-if="t.title" class="text-[0.8125rem] font-medium leading-tight">
-            {{ t.title }}
-          </ToastTitle>
-          <ToastDescription
-            v-if="t.description"
-            class="text-[0.75rem] opacity-80 leading-tight mt-0.5"
+      <div
+        ref="content"
+        data-reka-toast-announce-exclude
+        :class="
+          cn(
+            'w-max max-w-[min(calc(100vw-24px),26rem)]',
+            isExpanded && 'min-w-[min(calc(100vw-24px),20rem)]',
+          )
+        "
+      >
+        <div class="flex min-h-13 items-center gap-2.5 px-2 py-1.5">
+          <ToastRing
+            :key="`${shown.id}:${shown.armed}:${ringState}`"
+            :state="ringState"
+            :color="ringColor"
+            :duration="shown.duration"
+            :elapsed="elapsedOf(shown)"
+            :paused="isHeld(shown)"
           >
-            {{ t.description }}
-          </ToastDescription>
+            <span v-if="isSeries && undoable.length > 1" data-testid="toast-count">
+              {{ undoable.length }}
+            </span>
+            <span v-else-if="shown.mark?.label">{{ shown.mark.label }}</span>
+            <UIcon v-else-if="ringIcon" :name="ringIcon" size="sm" filled />
+          </ToastRing>
+
+          <template v-if="!isRingOnly">
+            <div
+              :key="shown.id + shown.variant"
+              :class="cn('toast-text min-w-0 flex-1', (!shown.action || isSeriesOpen) && 'pr-3')"
+            >
+              <p class="text-body leading-tight font-semibold tabular-nums">{{ title }}</p>
+              <p v-if="description" class="mt-0.5 text-body-sm leading-tight text-white/62">
+                {{ description }}
+              </p>
+            </div>
+
+            <button
+              v-if="shown.action && !isSeriesOpen"
+              type="button"
+              class="relative h-9 shrink-0 rounded-full bg-white/14 px-3.5 text-body-sm font-semibold whitespace-nowrap transition-opacity before:absolute before:-inset-y-2 before:inset-x-0 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none active:bg-white/22 disabled:opacity-50"
+              :disabled="shown.busy"
+              @click.stop="runAction(shown.id)"
+            >
+              {{ shown.action.label }}
+            </button>
+
+            <!-- Само не уйдёт — значит, нужен видимый способ убрать. -->
+            <button
+              v-if="shown.duration === Infinity && shown.variant !== 'pending'"
+              type="button"
+              aria-label="Закрыть"
+              class="-ml-1.5 grid size-9 shrink-0 place-items-center rounded-full text-white/62 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none active:text-white"
+              @click.stop="close"
+            >
+              <UIcon name="close" size="sm" />
+            </button>
+          </template>
         </div>
 
-        <ToastAction v-if="t.action" :alt-text="t.action.label" @click.stop="t.action.onClick">
-          {{ t.action.label }}
-        </ToastAction>
-      </template>
-
-      <ToastClose @click.stop />
-
-      <!-- Progress bar -->
-      <div class="absolute bottom-0 left-0 h-[2px] w-full bg-black/5 dark:bg-white/10">
-        <div
-          class="h-full w-full origin-left"
-          :class="variantProgressClasses[t.variant ?? 'default']"
-          :style="{ animation: `shrink ${t.duration}ms linear forwards` }"
-        />
+        <ToastPanel v-if="isExpanded" :entries="series" @action="runAction" />
       </div>
-    </Toast>
+    </ToastRoot>
   </ToastViewport>
+
+  <!-- Текст меняется в той же плашке, и новый надо произнести отдельно. -->
+  <p class="sr-only" role="status">{{ isAlert ? '' : announcement }}</p>
+  <p class="sr-only" role="alert">{{ isAlert ? announcement : '' }}</p>
 </template>
 
+<!-- Без scoped: до самой плашки такие стили не дотягиваются. -->
 <style>
-@keyframes shrink {
+.toast-pill {
+  transition:
+    width 0.46s var(--ease-out-quint),
+    height 0.4s var(--ease-out-quint),
+    transform 0.3s var(--ease-out-quint);
+}
+
+.toast-pill[data-swipe='move'] {
+  transition: none;
+  transform: translateY(var(--reka-toast-swipe-move-y));
+}
+
+.toast-pill[data-state='open'] {
+  animation: toast-pill-in 0.36s var(--ease-out-quint);
+}
+
+.toast-pill[data-state='closed'] {
+  animation: toast-pill-out 0.22s ease-in forwards;
+}
+
+.toast-text {
+  animation: toast-text-in 0.26s ease-out 0.06s backwards;
+}
+
+@keyframes toast-pill-in {
   from {
-    transform: scaleX(1);
+    transform: translateY(-140%) scale(0.6);
+    opacity: 0;
+  }
+}
+
+@keyframes toast-pill-out {
+  from {
+    transform: translateY(var(--reka-toast-swipe-end-y, 0));
   }
   to {
-    transform: scaleX(0);
+    transform: translateY(-140%) scale(0.8);
+    opacity: 0;
+  }
+}
+
+@keyframes toast-text-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-pill {
+    transition: none;
+  }
+
+  .toast-pill[data-state] {
+    animation-name: toast-text-in;
+  }
+
+  .toast-pill[data-state='closed'] {
+    animation-direction: reverse;
   }
 }
 </style>

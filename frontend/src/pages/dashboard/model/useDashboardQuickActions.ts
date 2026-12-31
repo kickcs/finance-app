@@ -3,15 +3,17 @@ import { useRouter } from 'vue-router';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
-import { useHaptics } from '@/shared/lib/haptics';
-import { useToast } from '@/shared/ui';
+import { useToast, type ToastHandle } from '@/shared/ui';
+import type { AccountWithBalances } from '@/shared/api/database.types';
 import {
   transactionsApi,
   prependTransactionToRecent,
   removeTransactionFromCaches,
+  transactionToastText,
+  accountBalanceChange,
+  useOperationToast,
 } from '@/entities/transaction';
-import { useAccounts } from '@/entities/account';
-import { formatCurrency } from '@/shared/lib/format/currency';
+import { accountQueryKeys, applyBalanceDelta, useAccounts } from '@/entities/account';
 import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
 
 export function useDashboardQuickActions(
@@ -21,12 +23,14 @@ export function useDashboardQuickActions(
   const router = useRouter();
   const queryClient = useQueryClient();
   const { trigger: triggerKeyboard } = useKeyboardTrigger();
-  const { trigger: triggerHaptic } = useHaptics();
   const { toast } = useToast();
+  const operationToast = useOperationToast();
   const { getAccountById } = useAccounts(userId);
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
+      date: string;
+      isRetry: boolean;
       accountId: string;
       categoryId: string;
       amount: number;
@@ -41,17 +45,20 @@ export function useDashboardQuickActions(
         currency: params.currency,
         type: 'expense',
         description: params.description,
-        // Full timestamp, like the regular form: a bare YYYY-MM-DD date is
-        // parsed as UTC midnight on the backend and lands on the wrong local
-        // day for non-UTC users.
-        date: new Date().toISOString(),
+        date: params.date,
       }),
-    // Balance is server-computed (pessimistic), but the created transaction itself
-    // is known once the response lands — show it immediately instead of waiting
-    // for the settle-time invalidation to refetch.
-    onSuccess: (created) => {
+    // Операцию и остаток правим сразу по ответу, не дожидаясь перезапроса: следующий тап
+    // считает «до и после» от этого остатка.
+    onSuccess: (created, { isRetry }) => {
       const uid = toValue(userId);
-      if (uid) prependTransactionToRecent(queryClient, uid, created);
+      // Первая попытка могла дойти, и тогда перезапрос уже принёс её в кэш.
+      if (!uid || isRetry) return;
+      prependTransactionToRecent(queryClient, uid, created);
+      queryClient.setQueryData<AccountWithBalances[]>(
+        accountQueryKeys.list(uid),
+        (old) =>
+          old && applyBalanceDelta(old, created.account_id, created.currency, -created.amount),
+      );
     },
     onSettled: () => {
       const uid = toValue(userId);
@@ -83,6 +90,76 @@ export function useDashboardQuickActions(
     return map;
   });
 
+  /**
+   * `shown` и `date` — от прошлой попытки, когда это её «Повторить»: по той же дате запрос
+   * узнаётся как повтор.
+   */
+  async function createOneTap(
+    action: QuickAction,
+    amount: number,
+    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
+    { shown, date = new Date().toISOString() }: { shown?: ToastHandle; date?: string } = {},
+  ): Promise<void> {
+    const account = getAccountById(action.accountId);
+    if (!account) {
+      shown?.dismiss();
+      toast({
+        title: 'Счёт не найден',
+        description: 'Счёт этого быстрого действия удалён. Настройте действие заново.',
+        variant: 'error',
+      });
+      return;
+    }
+
+    const { currency, balance } = account.balances[0] ?? { currency: 'USD', balance: undefined };
+    const text = transactionToastText({
+      type: 'expense',
+      amount,
+      currency,
+      category: categoryMap.value.get(action.categoryId),
+      fallbackName: action.label,
+      accountName: account.name,
+    });
+    const after = balance === undefined ? undefined : balance - amount;
+    const change = accountBalanceChange(account.name, balance, after, currency);
+    const notice = operationToast.start(text, change, shown);
+
+    try {
+      const created = await oneTapMutation.mutateAsync({
+        date,
+        isRetry: !!shown,
+        accountId: action.accountId,
+        categoryId: action.categoryId,
+        amount,
+        currency,
+        description: action.label,
+      });
+      notice.saved(() => undoOneTap(created.id));
+    } catch (e) {
+      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date }));
+    }
+  }
+
+  async function undoOneTap(transactionId: string): Promise<boolean> {
+    const uid = toValue(userId);
+    if (!uid) return false;
+    removeTransactionFromCaches(queryClient, uid, transactionId);
+    try {
+      await transactionsApi.delete(transactionId);
+      void Promise.all([
+        invalidateTransactionRelated(queryClient, uid),
+        invalidateAccountRelated(queryClient, uid),
+      ]);
+      return true;
+    } catch (e) {
+      console.error('Failed to undo quick action transaction:', e);
+      // Undo failed server-side — resync so the optimistically removed row comes back.
+      void invalidateTransactionRelated(queryClient, uid);
+      operationToast.undoFailed();
+      return false;
+    }
+  }
+
   async function handleClick(action: QuickAction | null) {
     if (!action) {
       editingAction.value = null;
@@ -96,74 +173,7 @@ export function useDashboardQuickActions(
       // would create a duplicate transaction.
       if (oneTapMutation.isPending.value) return;
 
-      const account = getAccountById(action.accountId);
-      if (!account) {
-        toast({
-          title: 'Счёт не найден',
-          description: 'Счёт этого быстрого действия удалён. Настройте действие заново.',
-          variant: 'error',
-        });
-        return;
-      }
-
-      const currency = account.balances[0]?.currency ?? 'USD';
-
-      try {
-        const created = await oneTapMutation.mutateAsync({
-          accountId: action.accountId,
-          categoryId: action.categoryId,
-          amount: action.amount,
-          currency,
-          description: action.label,
-        });
-
-        triggerHaptic('success');
-
-        const categoryName = categoryMap.value.get(action.categoryId)?.name ?? action.label;
-        const accountName = account.name;
-        const amount = formatCurrency(-action.amount, currency, {
-          showSymbol: false,
-          showSign: true,
-        });
-
-        toast({
-          variant: 'transaction-success',
-          transactionData: {
-            amount,
-            categoryName,
-            accountName,
-            onUndo: async () => {
-              const uid = toValue(userId);
-              if (!uid) return;
-              removeTransactionFromCaches(queryClient, uid, created.id);
-              try {
-                await transactionsApi.delete(created.id);
-                await Promise.all([
-                  invalidateTransactionRelated(queryClient, uid),
-                  invalidateAccountRelated(queryClient, uid),
-                ]);
-              } catch (e) {
-                console.error('Failed to undo quick action transaction:', e);
-                // Undo failed server-side — resync so the optimistically removed row comes back.
-                await invalidateTransactionRelated(queryClient, uid);
-                toast({
-                  title: 'Ошибка отмены',
-                  description: 'Не удалось отменить транзакцию',
-                  variant: 'error',
-                  duration: 5000,
-                });
-              }
-            },
-          },
-        });
-      } catch {
-        triggerHaptic('error');
-        toast({
-          title: 'Ошибка',
-          description: 'Не удалось создать транзакцию',
-          variant: 'error',
-        });
-      }
+      await createOneTap(action, action.amount);
       return;
     }
 

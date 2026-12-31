@@ -43,11 +43,10 @@ async function handleCheck() {
       trigger('success');
       toast({ title: 'Telegram подключён', variant: 'success' });
     } else {
-      trigger('warning');
       toast({
         title: 'Пока не подключено',
-        description: 'Открой бота и нажми Start, затем проверь снова.',
-        variant: 'default',
+        description: 'Откройте бота, нажмите Start и проверьте снова',
+        variant: 'warning',
       });
     }
   } finally {

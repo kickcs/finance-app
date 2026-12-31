@@ -70,7 +70,7 @@ async function save() {
     model.value = false;
   } catch {
     trigger('error');
-    toast({ title: 'Ошибка сохранения', variant: 'error' });
+    toast({ title: 'Не удалось сохранить', variant: 'error' });
   } finally {
     isSaving.value = false;
   }

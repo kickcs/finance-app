@@ -13,7 +13,7 @@ async function copyValue(method: { label: string; value: string }) {
   try {
     await navigator.clipboard.writeText(method.value);
     trigger('success');
-    toast({ title: 'Скопировано', description: method.label });
+    toast({ title: 'Скопировано' });
   } catch {
     toast({ title: 'Не удалось скопировать', variant: 'error' });
   }

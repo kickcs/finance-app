@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { effectScope } from 'vue';
 import { queryClient } from '@/shared/api/queryClient';
 import { HttpError } from '@/shared/api/http';
+import { runBeforeSignOut } from '@/shared/api/signOutHook';
 import { transactionQueryKeys, transactionsApi, type BulkResult } from '@/entities/transaction';
 import type { Transaction } from '@/shared/api/database.types';
 import {
@@ -595,11 +596,59 @@ describe('useDeferredBulkDelete', () => {
 
       await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
 
-      expect(toastMock).toHaveBeenLastCalledWith({
-        title: 'Не удалось удалить операции',
-        variant: 'error',
-      });
+      expect(toastMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: 'Не удалось удалить операции', variant: 'error' }),
+      );
     });
+
+    it('«Повторить» прячет строки снова и шлёт то же удаление; после отказа сервера её нет', async () => {
+      seedCaches();
+      bulkSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const { scheduleDelete } = useDeferredBulkDelete(USER_ID);
+      scheduleDelete({
+        filter: NO_FILTER,
+        selection: { ids: ['tx-1'] },
+        hideIds: ['tx-1'],
+        count: 1,
+        filterCount: 1,
+      });
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+      expect(listedIds()).toContain('tx-1');
+
+      bulkSpy.mockRejectedValueOnce(new HttpError(409, 'Conflict'));
+      const [{ action }] = toastMock.mock.calls.at(-1)!;
+      expect(action.label).toBe('Повторить');
+      const repeated = action.onClick();
+      expect(listedIds()).not.toContain('tx-1');
+      await repeated;
+
+      expect(bulkSpy).toHaveBeenCalledTimes(2);
+      expect(listedIds()).toContain('tx-1');
+      expect(toastMock.mock.calls.at(-1)![0].action).toBeUndefined();
+    });
+  });
+
+  it('выход из аккаунта дожидается отложенного удаления', async () => {
+    seedCaches();
+    let finish!: () => void;
+    bulkSpy.mockReturnValue(new Promise((resolve) => (finish = () => resolve(RESULT))));
+    useDeferredBulkDelete(USER_ID).scheduleDelete({
+      filter: NO_FILTER,
+      selection: { ids: ['tx-1'] },
+      hideIds: ['tx-1'],
+      count: 1,
+      filterCount: 1,
+    });
+
+    let isReady = false;
+    const signOut = runBeforeSignOut().then(() => (isReady = true));
+    await settle();
+    expect(bulkSpy).toHaveBeenCalledTimes(1);
+    expect(isReady).toBe(false);
+
+    finish();
+    await signOut;
+    expect(isReady).toBe(true);
   });
 
   describe('module-level state', () => {

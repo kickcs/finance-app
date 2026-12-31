@@ -19,7 +19,7 @@ import {
   type MockDebtResponse,
 } from '@/test/mocks/handlers/debts';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
-import { useToast } from '@/shared/lib/composables/useToast';
+import { useToast, useToastStack } from '@/shared/lib/composables/useToast';
 
 /** Алексей taken debt — used when we need 2 groups for the same person */
 const mockAlexeiTakenDebtResponse = {
@@ -86,7 +86,7 @@ async function renderPage(queryParams: Record<string, string> = {}, queryClient?
 
 /** Тосты живут в общем сторе: «Отменить» берём оттуда, без рендера тостера. */
 const { toasts, dismissAll } = useToast();
-const openToast = (variant: string) => toasts.value.find((t) => t.open && t.variant === variant);
+const openToast = (variant: string) => toasts.value.find((t) => t.variant === variant);
 
 /**
  * Список долгов и `close-all`, которые помнят расчёт: после него список отдаёт уже
@@ -689,12 +689,12 @@ describe('DebtsListPage', () => {
 
       await wrapper.find('[data-testid="settle-all-btn"]').trigger('click');
       await flushPromises();
-      openToast('undo')!.action!.onClick();
+      await useToastStack().runAction(openToast('undo')!.id);
       await flushPromises();
       await flushPromises();
 
       expect(reversed).toEqual(['settlement-42']);
-      expect(openToast('success')?.title).toBe('Отменили');
+      expect(openToast('undo')?.title).toBe('Отменили');
     });
 
     it('«Вернул часть» opens the settle sheet; the amount goes to close-all oldest-first', async () => {

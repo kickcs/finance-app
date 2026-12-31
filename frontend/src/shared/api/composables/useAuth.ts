@@ -9,10 +9,12 @@ import {
   refreshTokensWithReason,
 } from '../http';
 import { queryClient, clearPersistedCache } from '../queryClient';
+import { runBeforeSignOut } from '../signOutHook';
 import { resetOnboardingVerified } from '@/app/router';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
+import { useToast } from '@/shared/lib/composables/useToast';
 
 // User type matching Profile entity from backend
 export interface User {
@@ -209,6 +211,7 @@ export function useAuth() {
     if (previousUserId && previousUserId !== sessionUser.id) {
       queryClient.clear();
       clearPersistedCache();
+      useToast().dismissAll();
     }
     setTokens(accessToken);
     user.value = sessionUser;
@@ -271,6 +274,8 @@ export function useAuth() {
       isLoading.value = true;
       error.value = null;
 
+      await runBeforeSignOut().catch(() => {});
+
       // Call logout endpoint to clear httpOnly cookie
       try {
         await http.post('/auth/logout', {});
@@ -284,6 +289,8 @@ export function useAuth() {
 
       // Clear all cached queries
       queryClient.clear();
+      // В тостах остались суммы и «Повторить» прежнего пользователя.
+      useToast().dismissAll();
 
       // Clear persisted query cache from localStorage
       clearPersistedCache();

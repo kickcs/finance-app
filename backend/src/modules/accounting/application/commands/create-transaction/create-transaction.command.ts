@@ -33,5 +33,6 @@ export class CreateTransactionCommand {
     public readonly secondPart?: PaymentSecondPart,
     /** Общий id записей одного расчёта по долгу; ставится записи при создании. */
     public readonly settlementId?: string,
+    public readonly id?: string,
   ) {}
 }

@@ -186,6 +186,9 @@ export function useConversionForm(
     receivedTouched.value = false;
   }
 
+  // Держим до успеха: по той же дате повтор узнаётся и не записывается второй раз.
+  let attemptDate: string | undefined;
+
   async function submit(): Promise<boolean> {
     const current = toValue(account);
     const uid = toValue(userId);
@@ -207,9 +210,10 @@ export function useConversionForm(
           toAccountId: current.id,
           toAmount: quantity,
           toCurrency: got.code,
-          date: new Date().toISOString(),
+          date: (attemptDate ??= new Date().toISOString()),
         }),
       );
+      attemptDate = undefined;
       await refreshAfterCryptoRecord(queryClient, uid);
       toast({
         title: 'Обмен записан',
@@ -219,7 +223,7 @@ export function useConversionForm(
       return true;
     } catch (error) {
       console.error('Failed to record conversion:', error);
-      toast({ title: 'Ошибка', description: 'Не удалось записать обмен', variant: 'error' });
+      toast({ title: 'Не удалось записать обмен', variant: 'error' });
       return false;
     } finally {
       isSubmitting.value = false;
