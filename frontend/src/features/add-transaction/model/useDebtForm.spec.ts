@@ -6,6 +6,7 @@ import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useDebtForm } from './useDebtForm';
 import { CATEGORY_IDS } from '@/entities/category';
+import { operationDay } from '@/shared/lib/date';
 import { buildMockDebtResponse } from '@/test/mocks/handlers/debts';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 
@@ -189,10 +190,8 @@ describe('useDebtForm', () => {
       await c.createDebt(USER_ID);
       await flushPromises();
 
-      // Полдень UTC, а не полночь: западнее Гринвича полночь читается как
-      // предыдущие сутки.
-      expect(debtBody?.createdAt).toBe('2024-11-03T12:00:00.000Z');
-      expect(txBody?.date).toBe('2024-11-03T12:00:00.000Z');
+      expect(operationDay(debtBody.createdAt)).toBe('2024-11-03');
+      expect(txBody.date).toBe(debtBody.createdAt);
     });
 
     it('invalidates cache and shows success toast', async () => {

@@ -6,7 +6,7 @@ import { spendableBalance } from '@/entities/transaction/lib/operationBalance';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
-import { calendarDateToIso, getTodayISO, toLocalISODate } from '@/shared/lib/date';
+import { getTodayISO, operationDay, operationMoment } from '@/shared/lib/date';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import { useToast } from '@/shared/lib/composables/useToast';
 import {
@@ -157,7 +157,7 @@ export function useAddCryptoForm(
 
   /** Связано — дата уведомления, со временем списания. */
   const linkedDate = computed(() =>
-    linkedImport.value ? toLocalISODate(new Date(importMoment(linkedImport.value))) : null,
+    linkedImport.value ? operationDay(importMoment(linkedImport.value)) : null,
   );
 
   const check = computed(() => {
@@ -217,10 +217,9 @@ export function useAddCryptoForm(
   // Держим до успеха: по той же дате повтор узнаётся и не записывается второй раз.
   let attemptDate: string | undefined;
 
-  /** Сегодня — текущий момент, а не полдень: иначе операция встала бы в будущее. */
   function transactionDate(): string {
-    if (date.value !== getTodayISO()) return calendarDateToIso(date.value);
-    return (attemptDate ??= new Date().toISOString());
+    if (date.value !== getTodayISO()) return operationMoment(date.value);
+    return (attemptDate ??= operationMoment(date.value));
   }
 
   function recordRequest() {

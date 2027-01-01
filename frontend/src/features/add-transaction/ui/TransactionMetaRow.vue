@@ -11,7 +11,9 @@ import { computed, nextTick, ref } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
-import { CalendarDate, type DateValue } from '@internationalized/date';
+import type { DateValue } from '@internationalized/date';
+import { operationDay, operationMoment } from '@/shared/lib/date';
+import { dateValueToISO, isoToCalendarDate } from '@/shared/lib/date/calendar';
 
 const props = defineProps<{
   description: string;
@@ -39,14 +41,11 @@ const commentInput = ref<HTMLInputElement | null>(null);
 
 const displayDate = computed(() => formatDate(props.date, { format: 'short' }));
 
-const calendarValue = computed(() => {
-  const d = new Date(props.date);
-  return new CalendarDate(d.getFullYear(), d.getMonth() + 1, d.getDate());
-});
+const calendarValue = computed(() => isoToCalendarDate(operationDay(props.date)));
 
 function onCalendarSelect(value: DateValue | undefined) {
   if (!value) return;
-  emit('update:date', new Date(value.year, value.month - 1, value.day).getTime());
+  emit('update:date', Date.parse(operationMoment(dateValueToISO(value), props.date)));
   calendarOpen.value = false;
 }
 

@@ -5,7 +5,7 @@ import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useEditDebt } from './useEditDebt';
-import { toLocalISODate } from '@/shared/lib/date';
+import { operationDay } from '@/shared/lib/date';
 import { CATEGORY_IDS } from '@/entities/category';
 import type { Debt } from '@/shared/api/database.types';
 import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
@@ -107,7 +107,7 @@ describe('useEditDebt', () => {
     it('initializes created_at as a local calendar date', () => {
       const debt = makeDebt();
       const { result } = mountComposable(debt);
-      expect(result.formData.value.date).toBe(toLocalISODate(new Date(debt.created_at)));
+      expect(result.formData.value.date).toBe(operationDay(new Date(debt.created_at)));
     });
 
     it('handles null debt', () => {
@@ -436,29 +436,34 @@ describe('useEditDebt', () => {
 
       const sent = new Date(patchBody.createdAt as string);
       const original = new Date(debt.created_at);
-      expect(toLocalISODate(sent)).toBe('2024-11-03');
+      expect(operationDay(sent)).toBe('2024-11-03');
       expect(sent.getHours()).toBe(original.getHours());
       expect(sent.getMinutes()).toBe(original.getMinutes());
     });
 
     it('moves the linked transaction date along with the debt date', async () => {
       let txPatchBody: Record<string, unknown> = {};
+      let debtPatchBody: Record<string, unknown> = {};
       server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
+        http.patch('*/api/debts/:id', async ({ request }) => {
+          debtPatchBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(mockGivenDebtResponse);
+        }),
         http.patch('*/api/transactions/:id', async ({ request }) => {
           txPatchBody = (await request.json()) as Record<string, unknown>;
           return HttpResponse.json({});
         }),
       );
 
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
+      const { result } = mountComposable(
+        makeDebt({ transaction_id: 'tx-debt-1', created_at: '2025-01-15T04:20:07.000Z' }),
+      );
       result.updateField('date', '2024-11-03');
       await result.submit();
       await flushPromises();
 
-      // Полдень UTC, а не голая дата: полночь UTC отъезжает на сутки назад
-      // в зонах западнее Гринвича.
-      expect(txPatchBody).toHaveProperty('date', '2024-11-03T12:00:00.000Z');
+      expect(operationDay(txPatchBody.date as string)).toBe('2024-11-03');
+      expect(txPatchBody.date).toBe(debtPatchBody.createdAt);
     });
 
     it('patches the transaction once when amount and date change together', async () => {
@@ -480,7 +485,7 @@ describe('useEditDebt', () => {
       await flushPromises();
 
       expect(txPatchSpy).toHaveBeenCalledTimes(1);
-      expect(txPatchBody).toMatchObject({ amount: 75000, date: '2024-11-03T12:00:00.000Z' });
+      expect(txPatchBody).toMatchObject({ amount: 75000, date: expect.any(String) });
     });
 
     it('flips the debt, its name and its transaction together', async () => {

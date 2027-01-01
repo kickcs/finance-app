@@ -230,6 +230,38 @@ describe('EditTransactionModal', () => {
     });
   });
 
+  describe('день операции', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    // В Ташкенте операция, записанная в ночь на 25-е, в UTC ещё 24-е.
+    const nightTx = () => makeTx({ date: '2026-12-24T19:30:00.000Z' });
+    const dateInput = (w: Mounted) => w.find<HTMLInputElement>('input[type="date"]');
+
+    it('показывает местный день и без правки его не отправляет', async () => {
+      vi.stubEnv('TZ', 'Asia/Tashkent');
+      const onSave = vi.fn().mockResolvedValue(true);
+      const w = await mountModal(nightTx(), onSave);
+
+      expect(dateInput(w).element.value).toBe('2026-12-25');
+
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+      expect(onSave.mock.calls[0][0]).not.toHaveProperty('date');
+    });
+
+    it('смена дня сохраняет время записи', async () => {
+      vi.stubEnv('TZ', 'Asia/Tashkent');
+      const onSave = vi.fn().mockResolvedValue(true);
+      const w = await mountModal(nightTx(), onSave);
+
+      await dateInput(w).setValue('2026-12-20');
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+
+      expect(onSave.mock.calls[0][0].date).toBe('2026-12-19T19:30:00.000Z');
+    });
+  });
+
   // Три вида долговых записей открываются по-разному: что можно сделать с записью,
   // решает связка с расчётом, а не флаг is_debt_related.
   describe('долговые записи по тапу', () => {

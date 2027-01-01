@@ -11,7 +11,7 @@ import {
   type DebtUpdate,
 } from '@/entities/debt';
 import { transactionsApi } from '@/entities/transaction';
-import { toLocalISODate, calendarDateToIso } from '@/shared/lib/date';
+import { operationDay, operationMoment } from '@/shared/lib/date';
 import type { Transaction } from '@/shared/api/database.types';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
@@ -27,7 +27,7 @@ function toFormFields(d: Debt | null): Partial<DebtFormFields> | null {
     amount: d.total_amount,
     currency: d.currency,
     account_id: d.account_id,
-    date: toLocalISODate(new Date(d.created_at)),
+    date: operationDay(d.created_at),
     due_date: d.next_payment_date,
     description: d.description ?? '',
     is_private: d.is_private,
@@ -35,24 +35,6 @@ function toFormFields(d: Debt | null): Partial<DebtFormFields> | null {
     // Долг без операции создания деньгами не двигал — комиссии у него нет.
     skip_transaction: !d.transaction_id,
   };
-}
-
-/**
- * Собирает метку времени из выбранной даты и времени исходной записи. Время
- * сохраняется, потому что долги одного дня выстраиваются в списке по нему.
- */
-function withPickedDate(originalIso: string, picked: string): string {
-  const [year, month, day] = picked.split('-').map(Number);
-  const base = new Date(originalIso);
-  return new Date(
-    year,
-    month - 1,
-    day,
-    base.getHours(),
-    base.getMinutes(),
-    base.getSeconds(),
-    base.getMilliseconds(),
-  ).toISOString();
 }
 
 export function useEditDebt(
@@ -132,7 +114,7 @@ export function useEditDebt(
       if (c.description !== undefined) updates.description = f.description || null;
       if (c.is_private !== undefined) updates.is_private = f.is_private;
       if (c.date !== undefined && f.date) {
-        updates.created_at = withPickedDate(d.created_at, f.date);
+        updates.created_at = operationMoment(f.date, d.created_at);
       }
       if (c.due_date !== undefined) updates.next_payment_date = f.due_date;
       if (c.account_id !== undefined) updates.account_id = f.account_id;
@@ -143,7 +125,7 @@ export function useEditDebt(
       // за одно редактирование могли изменить и сумму, и счёт, и направление.
       const transactionPatch: Partial<Transaction> = {};
       if (updates.total_amount !== undefined) transactionPatch.amount = updates.total_amount;
-      if (c.date !== undefined && f.date) transactionPatch.date = calendarDateToIso(f.date);
+      if (updates.created_at !== undefined) transactionPatch.date = updates.created_at;
       if (c.account_id !== undefined && f.account_id) transactionPatch.account_id = f.account_id;
       if (directionChanged) {
         // «Дал» — деньги ушли со счёта, «взял» — пришли. Категория идёт следом:

@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { usePreferredReducedMotion, watchDebounced } from '@vueuse/core';
+import { operationMoment } from '@/shared/lib/date';
 import { useHaptics } from '@/shared/lib/haptics';
 import { DEVELOP_MS, usePhotoStep, type OcrResult } from './usePhotoStep';
 import { isBlankItem, useItemsStep, type ExpectedOperation } from './useItemsStep';
@@ -220,8 +221,9 @@ export function useReceiptWizard(
     } else if (result.storeName) {
       formData.value.description = `#${result.storeName.replace(/[^a-zа-яёA-ZА-ЯЁ0-9]/g, '').toLowerCase()}`;
     }
-    if (result.date) {
-      formData.value.date = new Date(result.date).getTime();
+    const day = result.date?.slice(0, 10);
+    if (day && !Number.isNaN(Date.parse(day))) {
+      formData.value.date = Date.parse(operationMoment(day));
     }
   }
 

@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
+import { operationDay } from '@/shared/lib/date';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
@@ -759,6 +760,7 @@ describe('useReceiptWizard', () => {
     expect(wizard.currency.value).toBe('UZS');
     expect(wizard.storeName.value).toBe('Korzinka');
     expect(wizard.formData.value.description).toBe('#korzinka');
+    expect(operationDay(wizard.formData.value.date)).toBe('2026-03-20');
   });
 
   it('OCR result with serviceChargePercent adds a percent charge', async () => {

@@ -5,7 +5,7 @@ import { debtsApi } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { useToast } from '@/shared/ui';
-import { calendarDateToIso } from '@/shared/lib/date';
+import { operationMoment } from '@/shared/lib/date';
 import {
   useDebtFormModel,
   debtCategoryId,
@@ -31,6 +31,7 @@ export function useDebtForm() {
       const accountId = f.account_id;
       if (!accountId) throw new Error('account_id is required');
 
+      const moment = operationMoment(f.date);
       let transactionId: string | null = null;
 
       try {
@@ -45,7 +46,7 @@ export function useDebtForm() {
             description:
               f.description ||
               `${f.debt_type === 'given' ? 'Дал в долг' : 'Взял в долг'}: ${f.person_name}`,
-            date: calendarDateToIso(f.date),
+            date: moment,
             is_debt_related: true,
           });
           transactionId = transaction.id;
@@ -70,7 +71,7 @@ export function useDebtForm() {
           fee_amount: f.skip_transaction ? 0 : f.fee,
           // Выбранная дата — дата самого долга, а не только его транзакции:
           // без неё долг, заведённый задним числом, штампуется сегодняшним днём.
-          created_at: calendarDateToIso(f.date),
+          created_at: moment,
         });
 
         if (transactionId) {

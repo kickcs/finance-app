@@ -21,6 +21,7 @@ import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { SplitParticipantList, useSplitTransactionEdit } from '@/features/split-expense';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { CATEGORY_IDS } from '@/shared/config/categoryIds';
+import { operationDay, operationMoment } from '@/shared/lib/date';
 import {
   PaymentPartsEditor,
   buildSecondPartPayload,
@@ -105,7 +106,7 @@ watch(
       // Категория перевода служебная: расходом или доходом его делают с новой.
       categoryId.value = t.type === 'transfer' ? '' : t.category_id;
       description.value = t.description || '';
-      date.value = t.date ? t.date.split('T')[0] : '';
+      date.value = operationDay(t.date);
       dateBeforeEdit.value = date.value;
       amountBeforeEdit.value = amount.value;
     }
@@ -262,9 +263,10 @@ async function confirm() {
         category_id: categoryId.value,
       }),
       description: description.value || null,
-      // Only send date if user changed it — sending date-only string
-      // to a timestamptz column resets the time component to UTC midnight
-      ...(date.value !== dateBeforeEdit.value && { date: date.value }),
+      ...(date.value &&
+        date.value !== dateBeforeEdit.value && {
+          date: operationMoment(date.value, props.transaction?.date),
+        }),
     };
 
     const txSuccess = await props.onSave(updates);
