@@ -2,18 +2,13 @@ import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { Inject } from '@nestjs/common';
 import { GetBudgetForMonthQuery } from './get-budget-for-month.query';
 import { IBudgetRepository, BUDGET_REPOSITORY } from '../../../domain/repositories';
-import {
-  ITransactionRepository,
-  TRANSACTION_REPOSITORY,
-} from '../../../../accounting/domain/repositories';
+import { PeriodTotals } from '../../../../accounting/application/period-totals';
 import {
   IExchangeRateCache,
   EXCHANGE_RATE_CACHE,
 } from '../../../../exchange/application/services/exchange-rate-cache.service';
 import { BudgetResponseMapper } from '../../mappers';
 import { convertExpensesToCurrency, calcBudgetPercentage } from '../convert-expenses';
-import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
-import { valueMonthlyInUsd } from '../../../../accounting/application/helpers/value-stats-in-usd';
 import { roundToCurrency } from '../../../../../shared/domain/value-objects';
 
 @QueryHandler(GetBudgetForMonthQuery)
@@ -21,11 +16,9 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
   constructor(
     @Inject(BUDGET_REPOSITORY)
     private readonly budgetRepository: IBudgetRepository,
-    @Inject(TRANSACTION_REPOSITORY)
-    private readonly transactionRepository: ITransactionRepository,
+    private readonly periodTotals: PeriodTotals,
     @Inject(EXCHANGE_RATE_CACHE)
     private readonly exchangeRateCache: IExchangeRateCache,
-    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(query: GetBudgetForMonthQuery) {
@@ -39,16 +32,8 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
       return null;
     }
 
-    const stats = valueMonthlyInUsd(
-      await this.transactionRepository.getMonthlyStats(
-        query.userId,
-        query.year,
-        query.month,
-        query.startDay,
-        query.timezone,
-      ),
-      this.usdValuation,
-    );
+    const { userId, ...month } = query;
+    const stats = await this.periodTotals.forMonth(userId, month);
 
     const spent = convertExpensesToCurrency(
       stats.expenseByCurrency,

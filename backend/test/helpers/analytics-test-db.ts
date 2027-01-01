@@ -6,15 +6,14 @@ import { TransactionOrmEntity } from '../../src/modules/accounting/infrastructur
 import { AccountOrmEntity } from '../../src/modules/accounting/infrastructure/persistence/typeorm/account.orm-entity';
 import { DebtOrmEntity } from '../../src/modules/debt/infrastructure/persistence/typeorm/debt.orm-entity';
 import { ProfileOrmEntity } from '../../src/modules/identity/infrastructure/persistence/typeorm';
-import { TRANSACTION_REPOSITORY } from '../../src/modules/accounting/domain/repositories/transaction.repository.interface';
-import type { ITransactionRepository } from '../../src/modules/accounting/domain/repositories/transaction.repository.interface';
+import { PeriodTotals } from '../../src/modules/accounting/application/period-totals';
 import { DEBT_CATEGORY_IDS } from '../../src/modules/accounting/domain/constants/default-categories';
 import { randomUUID } from 'crypto';
 
 export interface AnalyticsTestContext {
   app: INestApplication;
   dataSource: DataSource;
-  repository: ITransactionRepository;
+  totals: PeriodTotals;
   userId: string;
   accountId: string;
   closeAndCleanup: () => Promise<void>;
@@ -29,7 +28,7 @@ export async function setupAnalyticsTestContext(): Promise<AnalyticsTestContext>
   await app.init();
 
   const dataSource = app.get(DataSource);
-  const repository = app.get<ITransactionRepository>(TRANSACTION_REPOSITORY);
+  const totals = app.get(PeriodTotals);
 
   const userId = randomUUID();
   const accountId = randomUUID();
@@ -63,11 +62,14 @@ export async function setupAnalyticsTestContext(): Promise<AnalyticsTestContext>
     await app.close();
   };
 
-  return { app, dataSource, repository, userId, accountId, closeAndCleanup };
+  return { app, dataSource, totals, userId, accountId, closeAndCleanup };
 }
 
+/** Сидам хватает базы и владельца: контекст подходит любой. */
+type SeedContext = Pick<AnalyticsTestContext, 'dataSource' | 'userId' | 'accountId'>;
+
 export interface SeedExpenseInput {
-  ctx: AnalyticsTestContext;
+  ctx: SeedContext;
   amount: number;
   categoryId: string;
   date: Date;
@@ -75,6 +77,8 @@ export interface SeedExpenseInput {
   isDebtRelated?: boolean;
   debtId?: string | null;
   accountId?: string;
+  type?: 'expense' | 'income';
+  paymentGroupId?: string;
 }
 
 export async function seedExpense(input: SeedExpenseInput): Promise<string> {
@@ -95,9 +99,10 @@ export async function seedExpense(input: SeedExpenseInput): Promise<string> {
     categoryId,
     amount,
     currency,
-    type: 'expense',
+    type: input.type ?? 'expense',
     description: null,
     date,
+    paymentGroupId: input.paymentGroupId ?? null,
     isDebtRelated,
     debtId,
     toAccountId: null,
@@ -108,7 +113,7 @@ export async function seedExpense(input: SeedExpenseInput): Promise<string> {
 }
 
 export interface SeedDebtInput {
-  ctx: AnalyticsTestContext;
+  ctx: SeedContext;
   totalAmount: number;
   remainingAmount: number;
   debtType: 'given' | 'taken';
@@ -145,19 +150,25 @@ export async function seedDebt(input: SeedDebtInput): Promise<string> {
 }
 
 export interface SeedDebtReturnInput {
-  ctx: AnalyticsTestContext;
+  ctx: SeedContext;
   amount: number;
   date: Date;
   debtId: string;
   currency?: string;
   accountId?: string;
+  /** Сторона Долга: вернули мне (по умолчанию) или вернул я. */
+  debtType?: 'given' | 'taken';
 }
 
 export async function seedDebtReturn(input: SeedDebtReturnInput): Promise<string> {
   return seedExpense({
     ctx: input.ctx,
     amount: input.amount,
-    categoryId: DEBT_CATEGORY_IDS.RETURN_TO_ME,
+    categoryId:
+      input.debtType === 'taken'
+        ? DEBT_CATEGORY_IDS.RETURN_FROM_ME
+        : DEBT_CATEGORY_IDS.RETURN_TO_ME,
+    type: input.debtType === 'taken' ? 'expense' : 'income',
     date: input.date,
     currency: input.currency,
     isDebtRelated: true,
@@ -167,7 +178,7 @@ export async function seedDebtReturn(input: SeedDebtReturnInput): Promise<string
 }
 
 export interface SeedExtraAccountInput {
-  ctx: AnalyticsTestContext;
+  ctx: SeedContext;
   currency?: string;
 }
 

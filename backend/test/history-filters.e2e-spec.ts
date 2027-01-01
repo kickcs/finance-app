@@ -393,7 +393,7 @@ describe('История: фильтры, предикат участия и и�
       expect(all[2].netAmount).toBe(60);
     });
 
-    it('пара оплаты: отсев совпадает с долей возвратов, которую считает paymentPartReturnedAmount', async () => {
+    it('пара оплаты: отсев совпадает с долей возвратов в ленте', async () => {
       const group = (name: string) => ({ group: randomUUID(), name });
       // Пары: возврат на первую половину 100 / 70 / 30 при половинах 60 + 40.
       const scenarios = [

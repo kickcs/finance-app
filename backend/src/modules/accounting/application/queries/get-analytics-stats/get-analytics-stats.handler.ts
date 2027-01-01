@@ -1,27 +1,12 @@
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { Inject } from '@nestjs/common';
 import { GetAnalyticsStatsQuery } from './get-analytics-stats.query';
-import {
-  ITransactionRepository,
-  TRANSACTION_REPOSITORY,
-} from '../../../domain/repositories/transaction.repository.interface';
-import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
-import { valueAnalyticsInUsd } from '../../helpers/value-stats-in-usd';
+import { PeriodTotals, type CategoryTotals } from '../../period-totals';
 
 @QueryHandler(GetAnalyticsStatsQuery)
 export class GetAnalyticsStatsHandler implements IQueryHandler<GetAnalyticsStatsQuery> {
-  constructor(
-    @Inject(TRANSACTION_REPOSITORY)
-    private readonly transactionRepository: ITransactionRepository,
-    private readonly usdValuation: UsdValuationService,
-  ) {}
+  constructor(private readonly periodTotals: PeriodTotals) {}
 
-  async execute(query: GetAnalyticsStatsQuery) {
-    const stats = await this.transactionRepository.getAnalyticsStats(query.userId, {
-      startDate: query.startDate,
-      endDate: query.endDate,
-      accountIds: query.accountIds,
-    });
-    return valueAnalyticsInUsd(stats, this.usdValuation);
+  execute({ userId, ...period }: GetAnalyticsStatsQuery): Promise<CategoryTotals> {
+    return this.periodTotals.byCategory(userId, period);
   }
 }

@@ -82,48 +82,32 @@ export interface BulkSelectionResult {
   overLimit: boolean;
 }
 
-export interface MonthlyStats {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
+export type PeriodUnit = 'day' | 'week' | 'month';
+
+export interface PeriodRowsOptions {
+  startDate: Date;
+  endDate: Date;
+  /** Операции этих счетов; возвраты считаются тоже только на них. */
+  accountIds?: string[];
+  /** Разложить по суткам, неделям или месяцам в поясе пользователя. */
+  bucket?: { unit: PeriodUnit; timezone: string };
 }
 
-export interface CategoryBreakdown {
-  categoryId: string;
-  categoryName: string;
-  categoryIcon: string;
-  categoryColor: string;
+/**
+ * Обычные траты и доходы и выдача Долгов (`debt_given`, `debt_taken`) за период, сложенные по
+ * категории и валюте. Сумма — после возвратов; операция со снимком — в USD по снимку (ADR 0003).
+ */
+export interface PeriodRow {
+  /** Первый день корзины `YYYY-MM-DD`; без `bucket` — `null`. */
+  bucket: string | null;
   type: 'income' | 'expense';
+  categoryId: string;
+  /** Категория пользователя; у встроенных имени в базе нет. */
+  categoryName: string | null;
+  categoryIcon: string | null;
+  categoryColor: string | null;
+  currency: string;
   amount: number;
-  amountByCurrency: Record<string, number>;
-}
-
-export interface AnalyticsStats {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
-  categoryBreakdown: CategoryBreakdown[];
-}
-
-export interface AnalyticsOptions {
-  startDate: Date;
-  endDate: Date;
-  accountIds?: string[];
-}
-
-export interface DailyStatsOptions {
-  startDate: Date;
-  endDate: Date;
-  accountIds?: string[];
-  groupBy?: 'day' | 'week' | 'month';
-}
-
-export interface DailyStatsEntry {
-  date: string;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
 }
 
 export interface HashtagResult {
@@ -207,18 +191,8 @@ export interface ITransactionRepository {
     cursor?: { date: string; createdAt: string; id?: string },
   ): Promise<PaginatedResult<Transaction>>;
 
-  // Statistics
-  getMonthlyStats(
-    userId: string,
-    year: number,
-    month: number,
-    startDay?: number,
-    timezone?: string,
-  ): Promise<MonthlyStats>;
-
-  getAnalyticsStats(userId: string, options: AnalyticsOptions): Promise<AnalyticsStats>;
-
-  getDailyStats(userId: string, options: DailyStatsOptions): Promise<DailyStatsEntry[]>;
+  /** Строки для итогов периода. Сами итоги считает `PeriodTotals`. */
+  getPeriodRows(userId: string, options: PeriodRowsOptions): Promise<PeriodRow[]>;
 
   getHashtags(userId: string): Promise<HashtagResult[]>;
 }
