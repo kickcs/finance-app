@@ -97,7 +97,7 @@ export function useReceiptWizard(
       participants: participants.value,
       payerId: submitStep.payerId.value,
       formData: formData.value,
-      recordKey: recordKey.value,
+      ...submitStep.attemptDraft(),
       manualMode: manualMode.value,
     });
   }
@@ -124,7 +124,7 @@ export function useReceiptWizard(
     submitStep.payerId.value = importedId() ? null : draft.payerId;
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
-    submitStep.startOver(draft.recordKey);
+    submitStep.resumeAttempt(draft);
     manualMode.value = draft.manualMode;
     currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment) as ReceiptStep;
     trigger('selection');

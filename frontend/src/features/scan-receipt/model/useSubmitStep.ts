@@ -2,7 +2,7 @@ import { ref, computed, type Ref, type ComputedRef } from 'vue';
 import { useIssueDebt } from '@/entities/debt';
 import type { Transaction } from '@/shared/api/database.types';
 import { getServerErrorMessage } from '@/shared/api/http';
-import type { RecordAttempt, RecordKey } from '@/shared/api/recordOnce';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
@@ -16,6 +16,7 @@ import { splitEvenly } from '@/shared/lib/splitEvenly';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { findMissingPayment } from './missingPayment';
 import { otherPayers } from './personName';
+import type { ReceiptDraft } from './useReceiptDraft';
 import type {
   ReceiptItem,
   Participant,
@@ -67,9 +68,24 @@ export function useSubmitStep(
   const linkedImport = importedId();
   const recordKey: RecordKey = linkedImport ? importRecordKey(linkedImport) : ref(null);
 
+  /** К какой операции импорта относится чек на экране: без импорта помним это из черновика. */
+  let receiptImport = linkedImport;
+
   /** Другой чек — другая запись, если это не чек к той же операции импорта. */
-  function startOver(restored: RecordAttempt | null = null) {
-    if (!linkedImport) recordKey.value = restored;
+  function startOver() {
+    receiptImport = linkedImport;
+    if (!linkedImport) recordKey.value = null;
+  }
+
+  const attemptDraft = () => ({ importedId: receiptImport, recordKey: recordKey.value });
+
+  /** Черновик продолжает свою запись, если он не от другой операции импорта. */
+  function resumeAttempt(draft: Pick<ReceiptDraft, 'importedId' | 'recordKey'>) {
+    const draftImport = draft.importedId ?? null;
+    const attempt = draft.recordKey ?? null;
+    receiptImport = linkedImport ?? draftImport;
+    if (!linkedImport) recordKey.value = attempt;
+    else if (!draftImport || draftImport === linkedImport) recordKey.value ??= attempt;
   }
   /** Деньги записаны; до `isSuccess` остаётся закрыть импорт. */
   const isRecorded = ref(false);
@@ -270,6 +286,8 @@ export function useSubmitStep(
     isRecorded,
     recordKey,
     startOver,
+    attemptDraft,
+    resumeAttempt,
     missingPayment,
     isFormValid,
     handleSubmit,
