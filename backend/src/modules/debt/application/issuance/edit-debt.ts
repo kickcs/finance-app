@@ -2,12 +2,12 @@ import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import { UpdateTransactionCommand } from '../../../accounting/application/commands/update-transaction/update-transaction.command';
-import { changeDirection } from '../change-direction';
+import { changeAmount, changeDirection } from '../change-debt';
 import type { UpdateDebtCommand } from '../commands/update-debt/update-debt.command';
 import { lockRecordsWithAccounts } from '../record-locks';
 import { loadOwnedDebt, lockDebts } from '../debt-lock';
 import { changeFee } from './debt-fee';
-import { assertOwnRecords } from './issue-debt';
+import { assertOwnAccount, assertOwnRecords } from './issue-debt';
 import { issueRecordOf } from './issue-record';
 import type { IssuanceDeps } from './issuance-deps';
 
@@ -20,6 +20,9 @@ export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promis
     const known = await lockDebts(debtRepository, manager, userId, [id]);
     const debt = await loadOwnedDebt(debtRepository, userId, id, { manager, known });
     await assertNewLinks(manager, debt, data);
+    if (data.accountId && data.accountId !== debt.accountId) {
+      await assertOwnAccount(manager, userId, data.accountId);
+    }
 
     const records = await lockRecordsWithAccounts(
       manager,
@@ -92,8 +95,7 @@ function applyChanges(debt: Debt, data: UpdateDebtCommand['data']): void {
   const { totalAmount, feeAmount: _fee, debtType, ...rest } = data;
   if (debtType !== undefined) changeDirection(debt, debtType);
   debt.update(rest);
-  // Возвращённое остаётся возвращённым: остаток сдвигает сам агрегат.
-  if (totalAmount !== undefined) debt.changeTotalAmount(totalAmount);
+  if (totalAmount !== undefined) changeAmount(debt, totalAmount);
 }
 
 async function assertNewLinks(

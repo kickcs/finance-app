@@ -271,6 +271,28 @@ describe('Запись, за которой стоит Долг', () => {
       expect((await debtOf(debtId)).debtType).toBe('given');
     });
 
+    it('сумма закрытого долга и сумма не больше возвращённой — 409, операция не меняется', async () => {
+      const partly = await issue();
+      await ctx.post(`/debts/${partly.debtId}/payments`, { amount: 400, accountId: ctx.accountId });
+      const closed = await issue();
+      await ctx.post(`/debts/${closed.debtId}/payments`, {
+        amount: 1000,
+        accountId: ctx.accountId,
+      });
+
+      for (const [id, amount] of [
+        [partly.recordId, 300],
+        [partly.recordId, 400],
+        [closed.recordId, 1500],
+      ] as const) {
+        expect((await edit(id, { amount })).status).toBe(409);
+      }
+      expect((await edit(partly.recordId, { amount: 500 })).status).toBe(200);
+      expect(Number((await debtOf(partly.debtId)).remainingAmount)).toBe(100);
+      expect((await edit(closed.recordId, { amount: 1000, description: 'Да' })).status).toBe(200);
+      expect(await debtOf(closed.debtId)).toMatchObject({ isClosed: true });
+    });
+
     it('открытого долга не удаляется ни поодиночке, ни пачкой', async () => {
       const { recordId } = await issue();
 

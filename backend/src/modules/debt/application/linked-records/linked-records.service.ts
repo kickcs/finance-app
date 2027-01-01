@@ -9,7 +9,7 @@ import {
   DEBT_CATEGORY_IDS,
   INFORMATIONAL_ONLY_CATEGORY_IDS,
 } from '../../../accounting/domain/constants/default-categories';
-import { changeDirection } from '../change-direction';
+import { changeAmount, changeDirection } from '../change-debt';
 import { DEBTS_OF_RECORDS_SQL } from './debt-links';
 import { assertSharesFit, sumOf } from './shares';
 
@@ -219,7 +219,7 @@ function editIssue(debt: Debt, record: Transaction, data: RecordChanges): void {
   }
 
   if (data.amount !== undefined && data.amount !== record.amountValue) {
-    debt.changeTotalAmount(data.amount);
+    changeAmount(debt, data.amount);
   }
   debt.update({
     ...(differs(data.accountId, record.accountId) ? { accountId: data.accountId } : {}),

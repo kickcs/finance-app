@@ -740,6 +740,7 @@ describe('Выдача и правка Долга', () => {
 
       await pay(debt.id, 100);
       expect((await editDebt(debt.id, { debtType: 'taken' })).status).toBe(409);
+      expect((await editDebt(debt.id, { totalAmount: 100 })).status).toBe(409);
       expect((await editDebt(debt.id, { debtType: 'given', description: 'Да' })).status).toBe(200);
       expect(await balance()).toBe(START - 900);
     });
@@ -863,6 +864,16 @@ describe('Выдача и правка Долга', () => {
         sourceTransactionId: transaction.id,
       });
       expect(await balance()).toBe(START - 1005);
+    });
+
+    it('чужой счёт долгу не назначить ни при записи, ни при правке', async () => {
+      const { accountId } = await createOtherUser(ctx);
+      const { debt } = await issue({ transactionId: null });
+
+      expect((await ctx.post('/debts', body({ accountId }))).status).toBe(403);
+      expect((await editDebt(debt.id, { accountId })).status).toBe(403);
+      expect((await debtOf(debt.id)).accountId).toBe(ctx.accountId);
+      expect(await debts()).toHaveLength(1);
     });
 
     it('операции, на которую ссылаются, нет или она чужая — 404 вместо висячего долга', async () => {

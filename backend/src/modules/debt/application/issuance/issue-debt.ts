@@ -80,6 +80,7 @@ export async function recordDebt(deps: IssuanceDeps, command: CreateDebtCommand)
 
   return deps.dataSource.transaction(async (manager) => {
     await assertOwnRecords(manager, userId, [transactionId, sourceTransactionId]);
+    if (command.accountId) await assertOwnAccount(manager, userId, command.accountId);
     if (command.feeAmount) await chargeFee(deps.commandBus, debt, command.feeAmount, manager);
     await deps.debtRepository.save(debt, manager);
     return debt;
@@ -150,7 +151,7 @@ async function writeIssueRecord(
   debt.setTransactionId(id);
 }
 
-async function assertOwnAccount(
+export async function assertOwnAccount(
   manager: EntityManager,
   userId: string,
   accountId: string,
