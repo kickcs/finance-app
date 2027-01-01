@@ -62,6 +62,8 @@ export interface TransactionsSummary {
 export interface BulkRow {
   transaction: Transaction;
   locked: boolean;
+  /** Комиссия Долга: правится и удаляется, но переводом стать не может. */
+  debtFee: boolean;
 }
 
 /** Что правит массовая операция: все строки фильтра на момент `asOf` или перечисленные id. */

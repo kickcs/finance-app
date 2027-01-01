@@ -35,6 +35,7 @@ import {
   ICategoryRepository,
   CATEGORY_REPOSITORY,
 } from '../../../domain/repositories/category.repository.interface';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { DomainEventPublisher } from '../../../../../shared';
 import type { AggregateRoot } from '../../../../../shared/domain/base';
 
@@ -50,6 +51,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     private readonly accountRepository: IAccountRepository,
     @Inject(CATEGORY_REPOSITORY)
     private readonly categoryRepository: ICategoryRepository,
+    private readonly linkedRecords: LinkedRecordsService,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
@@ -68,12 +70,18 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
       }
       const context: BulkContext = { targetCategory: await this.resolveTargetCategory(command) };
 
+      // Долги запираются раньше операций, как во всех операциях с Долгом.
+      const fees =
+        action.kind === 'delete' && !dryRun
+          ? await this.linkedRecords.lockFees(userId, manager)
+          : null;
       const loaded = await this.loadSelection(command, manager);
       const items = this.toItems(loaded);
       const plan = planBulk(items, action, context);
       if (dryRun) return toResult(plan);
 
       const written = await this.writePlan(plan, items, manager);
+      await fees?.removed(plan.writes.map((write) => write.id));
       const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
       await accounts.apply(plan.balanceDeltas);
       changed.push(...(await accounts.saveChanged()), ...written.aggregates);
@@ -177,6 +185,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
           .map((member) => member.transaction.id)
           .filter((id) => selectedIds.has(id)),
         locked: ordered.some((member) => member.locked),
+        debtFee: ordered.some((member) => member.debtFee),
       });
     }
     return items;

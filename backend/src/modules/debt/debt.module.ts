@@ -9,6 +9,7 @@ import { SharedDebtsService } from './application/services/shared-debts.service'
 import { DebtsOgImageService } from './application/services/debts-og-image.service';
 import { DebtFeeService } from './application/services/debt-fee.service';
 import { DebtSettlementService } from './application/settlement';
+import { LinkedRecordsService } from './application/linked-records';
 import { DebtOrmEntity, SharedDebtsOrmEntity } from './infrastructure/persistence/typeorm';
 import { DebtRepository } from './infrastructure/persistence/repositories';
 import {
@@ -26,9 +27,10 @@ import {
     DebtsOgImageService,
     DebtFeeService,
     DebtSettlementService,
+    LinkedRecordsService,
     ...CommandHandlers,
     ...QueryHandlers,
   ],
-  exports: [DEBT_REPOSITORY],
+  exports: [DEBT_REPOSITORY, LinkedRecordsService],
 })
 export class DebtModule {}

@@ -81,19 +81,6 @@ export class DebtRepository implements IDebtRepository {
     return ormEntities.map((entity) => DebtMapper.toDomain(entity));
   }
 
-  async hasOpenDebtsForTransaction(
-    transactionId: string,
-    manager?: EntityManager,
-  ): Promise<boolean> {
-    const count = await this.repo(manager).count({
-      where: [
-        { sourceTransactionId: transactionId, isClosed: false },
-        { transactionId: transactionId, isClosed: false },
-      ],
-    });
-    return count > 0;
-  }
-
   async relinkSourceTransaction(
     fromTransactionId: string,
     toTransactionId: string,

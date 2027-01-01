@@ -39,7 +39,9 @@ export class DebtFeeService {
 
     if (next === 0) {
       if (existing) {
-        await this.commandBus.execute(new DeleteTransactionCommand(existing, debt.userId, true));
+        await this.commandBus.execute(
+          new DeleteTransactionCommand(existing, debt.userId, true, manager),
+        );
       }
       debt.setFee(0, null);
       return;
@@ -47,7 +49,7 @@ export class DebtFeeService {
 
     if (existing) {
       await this.commandBus.execute(
-        new UpdateTransactionCommand(existing, debt.userId, { amount: next }),
+        new UpdateTransactionCommand(existing, debt.userId, { amount: next }, true, manager),
       );
       debt.setFee(next, existing);
       return;

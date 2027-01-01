@@ -1,5 +1,5 @@
 import { CommandBus, CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { Inject, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { DeleteTransactionCommand } from './delete-transaction.command';
 import {
@@ -10,7 +10,7 @@ import {
   IAccountRepository,
   ACCOUNT_REPOSITORY,
 } from '../../../domain/repositories/account.repository.interface';
-import { IDebtRepository, DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { ReverseSettlementCommand } from '../../../../debt/application/commands/reverse-settlement/reverse-settlement.command';
 import { DomainEventPublisher } from '../../../../../shared';
 import type { AggregateRoot } from '../../../../../shared/domain/base';
@@ -18,23 +18,6 @@ import { runInTransaction } from '../../../../../shared/infrastructure/run-in-tr
 import { lockTransactionWithSibling } from '../../helpers/lock-transaction';
 import { BalanceCalculationService, TransferDomainService } from '../../../domain/services';
 import type { Transaction } from '../../../domain/aggregates/transaction';
-import { DEBT_CATEGORY_IDS } from '../../../domain/constants/default-categories';
-
-/** Страховка: информационная запись расчёта без `settlement_id` не удаляется из ленты — снять расчёт целиком нечем. */
-const ORPHAN_SETTLEMENT_GUARDS = new Map<string, string>([
-  [
-    DEBT_CATEGORY_IDS.OFFSET,
-    'Запись о взаимозачёте нельзя удалить — отмените зачёт со стороны долга.',
-  ],
-  [
-    DEBT_CATEGORY_IDS.WORKED_OFF,
-    'Запись об отработке нельзя удалить — отмените закрытие со стороны долга.',
-  ],
-  [
-    DEBT_CATEGORY_IDS.FORGIVEN,
-    'Запись о прощении нельзя удалить — отмените закрытие со стороны долга.',
-  ],
-]);
 
 @CommandHandler(DeleteTransactionCommand)
 export class DeleteTransactionHandler implements ICommandHandler<DeleteTransactionCommand> {
@@ -43,8 +26,7 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
     private readonly transactionRepository: ITransactionRepository,
     @Inject(ACCOUNT_REPOSITORY)
     private readonly accountRepository: IAccountRepository,
-    @Inject(DEBT_REPOSITORY)
-    private readonly debtRepository: IDebtRepository,
+    private readonly linkedRecords: LinkedRecordsService,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly commandBus: CommandBus,
     private readonly dataSource: DataSource,
@@ -68,16 +50,12 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
     // записи снимаются по одной, а остатки долгов правит вызывающий.
     if (!command.skipDebtCheck) {
       // Запись расчёта не живёт отдельно: уходит расчёт целиком, с проверкой порядка и остатков.
-      if (found.settlementId) {
+      const settlementId = this.linkedRecords.settlementToReverse(found);
+      if (settlementId) {
         await this.commandBus.execute(
-          new ReverseSettlementCommand(found.settlementId, command.userId, outerManager),
+          new ReverseSettlementCommand(settlementId, command.userId, outerManager),
         );
         return;
-      }
-
-      const orphanGuard = ORPHAN_SETTLEMENT_GUARDS.get(found.categoryId);
-      if (orphanGuard) {
-        throw new BadRequestException(orphanGuard);
       }
     }
 
@@ -97,6 +75,10 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
     found: Transaction,
     manager: EntityManager,
   ): Promise<AggregateRoot[]> {
+    // Долги запираются раньше операции, как во всех операциях с Долгом.
+    const debts = command.skipDebtCheck
+      ? null
+      : await this.linkedRecords.lock(found, command.userId, manager);
     // Вторая часть оплаты с двух счетов удаляется вместе со строкой: операция одна.
     const { transaction, sibling } = await lockTransactionWithSibling(
       this.transactionRepository,
@@ -104,19 +86,7 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
       manager,
     );
 
-    // Prevent deletion if transaction is linked to open debts (as source or direct transaction).
-    // Долги участников чека привязаны к одной из частей — проверяются обе.
-    if (!command.skipDebtCheck) {
-      const hasOpenDebts =
-        (await this.debtRepository.hasOpenDebtsForTransaction(command.id, manager)) ||
-        (sibling !== null &&
-          (await this.debtRepository.hasOpenDebtsForTransaction(sibling.id, manager)));
-      if (hasOpenDebts) {
-        throw new BadRequestException(
-          'Нельзя удалить транзакцию, пока есть связанные открытые долги. Сначала закройте долги.',
-        );
-      }
-    }
+    await debts?.remove();
 
     // Informational transactions never modified the account balance, so we skip
     // the reversal step entirely. Loading the account is also unnecessary.
