@@ -22,6 +22,8 @@ export interface HistoryTestContext {
   get: (path: string) => request.Test;
   /** POST с JSON-телом от имени пользователя стенда. */
   post: (path: string, body: object) => request.Test;
+  patch: (path: string, body: object) => request.Test;
+  delete: (path: string) => request.Test;
   /** Токен доступа любого пользователя: так проверяется чужой доступ. */
   tokenFor: (userId: string) => string;
   /** Пользователи, созданные `createOtherUser`: убираются вместе со стендом. */
@@ -95,6 +97,15 @@ export async function setupHistoryTestContext(timezone?: string): Promise<Histor
         .post(path)
         .set('Authorization', `Bearer ${token}`)
         .send(body),
+    patch: (path, body) =>
+      request(app.getHttpServer() as App)
+        .patch(path)
+        .set('Authorization', `Bearer ${token}`)
+        .send(body),
+    delete: (path) =>
+      request(app.getHttpServer() as App)
+        .delete(path)
+        .set('Authorization', `Bearer ${token}`),
     closeAndCleanup: async () => {
       for (const id of [userId, ...extraUserIds]) {
         await dataSource.getRepository(TransactionOrmEntity).delete({ userId: id });

@@ -24,6 +24,7 @@ import {
 } from '../../../domain/constants/default-categories';
 import { TAG_BOUNDARY_CHARS } from '../../../domain/constants/hashtag';
 import { lockedForBulkSql } from './bulk-eligibility';
+import { debtFeeSql } from '../../../../debt/application/linked-records';
 import { returnedSql } from './debt-returns-sql';
 
 // created_at is stored with microseconds in Postgres, but cursors round-trip
@@ -416,11 +417,13 @@ export class TransactionRepository implements ITransactionRepository {
   ): Promise<BulkRow[]> {
     const { entities, raw } = await query
       .addSelect(lockedForBulkSql('t'), 'bulk_locked')
-      .getRawAndEntities<{ t_id: string; bulk_locked: boolean }>();
-    const lockedById = new Map(raw.map((row) => [row.t_id, row.bulk_locked === true]));
+      .addSelect(debtFeeSql('t'), 'debt_fee')
+      .getRawAndEntities<{ t_id: string; bulk_locked: boolean; debt_fee: boolean }>();
+    const rawById = new Map(raw.map((row) => [row.t_id, row]));
     return entities.map((entity) => ({
       transaction: TransactionMapper.toDomain(entity),
-      locked: lockedById.get(entity.id) ?? false,
+      locked: rawById.get(entity.id)?.bulk_locked ?? false,
+      debtFee: rawById.get(entity.id)?.debt_fee ?? false,
     }));
   }
 

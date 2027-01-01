@@ -54,7 +54,6 @@ export interface IDebtRepository {
     currency: string,
     manager?: EntityManager,
   ): Promise<Debt[]>;
-  hasOpenDebtsForTransaction(transactionId: string, manager?: EntityManager): Promise<boolean>;
   /** Переносит долги разделения с одной транзакции на другую — когда часть оплаты удаляется. */
   relinkSourceTransaction(
     fromTransactionId: string,

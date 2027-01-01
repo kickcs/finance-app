@@ -134,7 +134,7 @@ describe('История: фильтры, предикат участия и и�
         settlement: true,
         'loan-row': true,
         'receipt-source': true,
-        fee: true,
+        fee: false,
         'plain-expense': false,
         'plain-income': false,
         'plain-transfer': false,

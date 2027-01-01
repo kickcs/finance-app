@@ -223,6 +223,11 @@ export class Debt extends AggregateRoot<string> {
     return this._feeTransactionId;
   }
 
+  /** По долгу уже платили или его закрыли: направление и состав чека больше не меняются. */
+  get hasPayments(): boolean {
+    return this._isClosed || this._remainingAmount.amount !== this._totalAmount.amount;
+  }
+
   // Behaviors
   makePayment(amount: number): void {
     if (this._isClosed) {

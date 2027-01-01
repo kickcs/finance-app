@@ -13,7 +13,6 @@ describe('CreateDebtHandler', () => {
     findById: jest.fn(),
     findByUserId: jest.fn(),
     findByTransactionId: jest.fn(),
-    hasOpenDebtsForTransaction: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
     exists: jest.fn(),

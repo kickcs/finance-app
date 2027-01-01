@@ -1,12 +1,12 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import { NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { NotFoundException, ForbiddenException } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { DataSource, type EntityManager } from 'typeorm';
 import { DeleteTransactionHandler } from './delete-transaction.handler';
 import { DeleteTransactionCommand } from './delete-transaction.command';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
-import { DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { ReverseSettlementCommand } from '../../../../debt/application/commands/reverse-settlement/reverse-settlement.command';
 import { DomainEventPublisher } from '../../../../../shared';
 import { Account } from '../../../domain/aggregates/account';
@@ -52,14 +52,9 @@ describe('DeleteTransactionHandler', () => {
     updateOrder: jest.fn(),
   };
 
-  const mockDebtRepository = {
-    findById: jest.fn(),
-    findByUserId: jest.fn(),
-    findByTransactionId: jest.fn(),
-    hasOpenDebtsForTransaction: jest.fn(),
-    save: jest.fn(),
-    delete: jest.fn(),
-    exists: jest.fn(),
+  const mockLinkedRecords = {
+    settlementToReverse: jest.fn((record: Transaction) => record.settlementId),
+    lock: jest.fn(),
   };
 
   const mockEventPublisher = {
@@ -81,7 +76,7 @@ describe('DeleteTransactionHandler', () => {
         DeleteTransactionHandler,
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
-        { provide: DEBT_REPOSITORY, useValue: mockDebtRepository },
+        { provide: LinkedRecordsService, useValue: mockLinkedRecords },
         { provide: DomainEventPublisher, useValue: mockEventPublisher },
         { provide: CommandBus, useValue: mockCommandBus },
         { provide: DataSource, useValue: mockDataSource },
@@ -94,7 +89,7 @@ describe('DeleteTransactionHandler', () => {
     mockEventPublisher.publishEvents.mockResolvedValue(undefined);
     mockAccountRepository.save.mockImplementation((a) => Promise.resolve(a));
     mockTransactionRepository.delete.mockResolvedValue(undefined);
-    mockDebtRepository.hasOpenDebtsForTransaction.mockResolvedValue(false);
+    mockLinkedRecords.lock.mockResolvedValue({ remove: jest.fn() });
     mockCommandBus.execute.mockResolvedValue([]);
     mockTransactionRepository.findPaymentSibling.mockResolvedValue(null);
     // Под замком лежат те же строки, что видны обычному чтению.
@@ -169,7 +164,7 @@ describe('DeleteTransactionHandler', () => {
       );
       expect(mockTransactionRepository.delete).not.toHaveBeenCalled();
       expect(mockAccountRepository.findByIdForUpdate).not.toHaveBeenCalled();
-      expect(mockDebtRepository.hasOpenDebtsForTransaction).not.toHaveBeenCalled();
+      expect(mockLinkedRecords.lock).not.toHaveBeenCalled();
     });
 
     it('внешнюю транзакцию передаёт в отмену расчёта', async () => {
@@ -241,22 +236,7 @@ describe('DeleteTransactionHandler', () => {
 
         expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-info', undefined);
       }
-      expect(mockDebtRepository.save).not.toHaveBeenCalled();
-    });
-
-    // Страховка для записей, до которых не дошла миграция: без связки расчёт не собрать.
-    it.each([
-      [DEBT_CATEGORY_IDS.OFFSET],
-      [DEBT_CATEGORY_IDS.WORKED_OFF],
-      [DEBT_CATEGORY_IDS.FORGIVEN],
-    ])('запись %s без settlementId из ленты не удаляется — 400', async (categoryId) => {
-      mockTransactionRepository.findById.mockResolvedValue(informational(categoryId));
-
-      await expect(
-        handler.execute(new DeleteTransactionCommand('tx-info', 'user-1')),
-      ).rejects.toThrow(BadRequestException);
-      expect(mockTransactionRepository.delete).not.toHaveBeenCalled();
-      expect(mockCommandBus.execute).not.toHaveBeenCalled();
+      expect(mockLinkedRecords.lock).not.toHaveBeenCalled();
     });
 
     it('нога работы и возврат без settlementId удаляются как обычные записи', async () => {
@@ -446,18 +426,6 @@ describe('DeleteTransactionHandler', () => {
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('открытый долг на паре тоже запрещает удаление', async () => {
-      givenGroup();
-      mockDebtRepository.hasOpenDebtsForTransaction.mockImplementation((id: string) =>
-        Promise.resolve(id === 'tx-cash'),
-      );
-
-      await expect(
-        handler.execute(new DeleteTransactionCommand('tx-card', 'user-1')),
-      ).rejects.toThrow(BadRequestException);
-      expect(mockTransactionRepository.delete).not.toHaveBeenCalled();
-    });
-
     it('пара уже пропала — удаляется одна строка', async () => {
       const row = Transaction.createExpense(
         'tx-card',
@@ -509,7 +477,7 @@ describe('DeleteTransactionHandler', () => {
       expect(mockEventPublisher.publishEvents).toHaveBeenCalledTimes(2);
     });
 
-    it('парную часть оплаты и её счёт читает через менеджер, открытые долги проверяет им же', async () => {
+    it('парную часть оплаты и её счёт читает через менеджер, долги запирает им же', async () => {
       const row = Transaction.createExpense('tx-card', 'user-1', 'acc-card', 'f', 60, 'USD', now);
       const sibling = Transaction.createExpense(
         'tx-cash',
@@ -535,14 +503,7 @@ describe('DeleteTransactionHandler', () => {
       await handler.execute(new DeleteTransactionCommand('tx-card', 'user-1', false, manager));
 
       expect(mockTransactionRepository.findPaymentSibling).toHaveBeenCalledWith(row, manager);
-      expect(mockDebtRepository.hasOpenDebtsForTransaction).toHaveBeenCalledWith(
-        'tx-card',
-        manager,
-      );
-      expect(mockDebtRepository.hasOpenDebtsForTransaction).toHaveBeenCalledWith(
-        'tx-cash',
-        manager,
-      );
+      expect(mockLinkedRecords.lock).toHaveBeenCalledWith(row, 'user-1', manager);
       expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-card', manager);
       expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-cash', manager);
       expect(mockAccountRepository.save).toHaveBeenCalledWith(accounts['acc-card'], manager);
@@ -640,20 +601,9 @@ describe('DeleteTransactionHandler', () => {
       );
     });
 
-    it('should throw BadRequestException if transaction has open debts', async () => {
-      const tx = Transaction.createIncome('tx-1', 'user-1', 'acc-1', 'cat-1', 100, 'USD', now);
-      mockTransactionRepository.findById.mockResolvedValue(tx);
-      mockDebtRepository.hasOpenDebtsForTransaction.mockResolvedValue(true);
-
-      await expect(handler.execute(new DeleteTransactionCommand('tx-1', 'user-1'))).rejects.toThrow(
-        BadRequestException,
-      );
-    });
-
     it('should skip debt check if skipDebtCheck is true', async () => {
       const tx = Transaction.createExpense('tx-1', 'user-1', 'acc-1', 'cat-1', 100, 'USD', now);
       mockTransactionRepository.findById.mockResolvedValue(tx);
-      mockDebtRepository.hasOpenDebtsForTransaction.mockResolvedValue(true);
 
       const account = Account.create('acc-1', 'user-1', 'Test', 'wallet', '#000', 'basic', 0, [
         { currency: 'USD', balance: 0 },
@@ -662,8 +612,7 @@ describe('DeleteTransactionHandler', () => {
 
       await handler.execute(new DeleteTransactionCommand('tx-1', 'user-1', true));
 
-      // Should not throw, debt check was skipped
-      expect(mockDebtRepository.hasOpenDebtsForTransaction).not.toHaveBeenCalled();
+      expect(mockLinkedRecords.lock).not.toHaveBeenCalled();
       expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-1', undefined);
     });
   });
