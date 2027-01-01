@@ -16,7 +16,10 @@ import {
 } from '../commands/close-all-debts/close-all-debts.command';
 import { DEBT_REPOSITORY } from '../../domain/repositories';
 import { Debt } from '../../domain/aggregates/debt';
-import type { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
+import type {
+  CreateTransactionCommand,
+  CreateTransactionData,
+} from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
 
 // Правила суммы и переплаты проверяет settlement-plan.spec, расчёты на живой БД — e2e.
@@ -66,11 +69,13 @@ describe('DebtSettlementService', () => {
     mockDataSource.query.mockResolvedValue([{ id: 'acc-fallback' }]);
   });
 
-  /** Аргументы n-й созданной записи. */
-  function txArg(nth: number): CreateTransactionCommand {
+  /** Команда n-й созданной записи. */
+  function txCommand(nth: number): CreateTransactionCommand {
     const calls = mockCommandBus.execute.mock.calls as CreateTransactionCommand[][];
     return calls[nth][0];
   }
+
+  const txArg = (nth: number): CreateTransactionData => txCommand(nth).data;
 
   describe('платёж', () => {
     function createDebt(
@@ -417,7 +422,7 @@ describe('DebtSettlementService', () => {
 
         expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
         expect(mockRepository.save).toHaveBeenCalledWith(expect.any(Debt), mockManager);
-        expect(txArg(0).manager).toBe(mockManager);
+        expect(txCommand(0).manager).toBe(mockManager);
       });
 
       it('запирает долг и получает его свежим тем же запросом, раньше первой записи', async () => {
@@ -518,7 +523,7 @@ describe('DebtSettlementService', () => {
       expect(first.date).toEqual(second.date);
       expect(first.settlementId).toBe(result.settlementId);
       expect(second.settlementId).toBe(result.settlementId);
-      expect(first.manager).toBe(mockManager);
+      expect(txCommand(0).manager).toBe(mockManager);
     });
 
     it('гасит несколько долгов одной стороны, начиная со старых', async () => {

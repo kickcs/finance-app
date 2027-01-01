@@ -1,7 +1,7 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Inject, BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { CreateTransactionCommand } from './create-transaction.command';
+import { CreateTransactionCommand, type CreateTransactionData } from './create-transaction.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import {
   ITransactionRepository,
@@ -37,7 +37,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     private readonly dataSource: DataSource,
   ) {}
 
-  async execute(command: CreateTransactionCommand) {
+  async execute({ data, manager }: CreateTransactionCommand) {
     const {
       accountId,
       categoryId,
@@ -49,7 +49,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       feeAmount,
       isInformational,
       secondPart,
-    } = command;
+    } = data;
 
     // Cross-field guard: the informational flag is reserved for marker categories
     // (прощение, взаимозачёт), and those categories must be informational.
@@ -113,17 +113,17 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
 
     const { transaction, paymentSibling } = await runInTransaction(
       this.dataSource,
-      command.manager,
-      (manager) => this.write(command, manager),
+      manager,
+      (inner) => this.write(data, inner),
     );
     return toTransactionResponse(transaction, paymentSibling);
   }
 
   private async write(
-    command: CreateTransactionCommand,
+    data: CreateTransactionData,
     manager: EntityManager,
   ): Promise<WrittenRecords> {
-    const { id, userId, type, secondPart } = command;
+    const { id, userId, type, secondPart } = data;
     if (id) {
       // Повтор с тем же id ждёт здесь первую запись и находит её, а не пишет вторую.
       await lockRecordKeys(manager, [id]);
@@ -132,7 +132,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     }
 
     const transaction =
-      type === 'transfer' ? createTransfer(command) : createIncomeOrExpense(command, type);
+      type === 'transfer' ? createTransfer(data) : createIncomeOrExpense(data, type);
     // Вторая часть — та же операция на другом счёте: общий paymentGroupId, свой счёт и сумма.
     const paymentSibling = secondPart
       ? transaction.createPaymentSibling(
@@ -144,7 +144,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       : null;
 
     const posting = this.posting.open(userId, manager);
-    for (const record of [transaction, paymentSibling, createFee(command)]) {
+    for (const record of [transaction, paymentSibling, createFee(data)]) {
       if (record) posting.add(record);
     }
     await posting.commit();
@@ -173,12 +173,12 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
   }
 }
 
-function createTransfer(command: CreateTransactionCommand): Transaction {
-  const { accountId, toAccountId, amount, currency, toAmount } = command;
+function createTransfer(data: CreateTransactionData): Transaction {
+  const { accountId, toAccountId, amount, currency, toAmount } = data;
   if (!toAccountId) {
     throw new BadRequestException('toAccountId is required for transfers');
   }
-  const toCurrency = command.toCurrency ?? currency;
+  const toCurrency = data.toCurrency ?? currency;
 
   // Without an explicit toAmount a cross-currency transfer would silently
   // credit the destination 1:1 (100 USD -> 100 EUR).
@@ -191,37 +191,37 @@ function createTransfer(command: CreateTransactionCommand): Transaction {
   }
 
   return Transaction.createTransfer(
-    command.id ?? crypto.randomUUID(),
-    command.userId,
+    data.id ?? crypto.randomUUID(),
+    data.userId,
     accountId,
     toAccountId,
-    command.categoryId,
+    data.categoryId,
     amount,
     currency,
     toAmount ?? amount,
     toCurrency,
-    command.date,
-    command.description,
+    data.date,
+    data.description,
   );
 }
 
 function createIncomeOrExpense(
-  command: CreateTransactionCommand,
+  data: CreateTransactionData,
   type: 'income' | 'expense',
 ): Transaction {
   const fields: Parameters<typeof Transaction.createIncome> = [
-    command.id ?? crypto.randomUUID(),
-    command.userId,
-    command.accountId,
-    command.categoryId,
-    command.amount,
-    command.currency,
-    command.date,
-    command.description,
-    command.isDebtRelated,
-    command.debtId,
-    command.isInformational,
-    command.settlementId,
+    data.id ?? crypto.randomUUID(),
+    data.userId,
+    data.accountId,
+    data.categoryId,
+    data.amount,
+    data.currency,
+    data.date,
+    data.description,
+    data.isDebtRelated,
+    data.debtId,
+    data.isInformational,
+    data.settlementId,
   ];
   return type === 'income'
     ? Transaction.createIncome(...fields)
@@ -229,8 +229,8 @@ function createIncomeOrExpense(
 }
 
 /** Комиссия — отдельный расход без связи с Долгом: со связью она считалась бы платежом по нему. */
-function createFee(command: CreateTransactionCommand): Transaction | null {
-  const { userId, accountId, feeAmount, currency, date } = command;
+function createFee(data: CreateTransactionData): Transaction | null {
+  const { userId, accountId, feeAmount, currency, date } = data;
   if (!feeAmount || feeAmount <= 0) return null;
   return Transaction.createExpense(
     crypto.randomUUID(),

@@ -22,28 +22,21 @@ export async function chargeFee(
     throw new BadRequestException('Комиссию не с чего списать: у долга нет счёта');
   }
   const id = crypto.randomUUID();
+  // Без `debtId`: иначе комиссия попала бы в ленту платежей по долгу как возвращённые деньги.
   await commandBus.execute(
     new CreateTransactionCommand(
-      debt.userId,
-      debt.accountId,
-      FEE_CATEGORY_ID,
-      amount,
-      debt.currency,
-      'expense',
-      debt.createdAt,
-      FEE_DESCRIPTION,
-      // Без `debtId`: иначе комиссия попала бы в ленту платежей по долгу как возвращённые деньги.
-      false,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
+      {
+        userId: debt.userId,
+        accountId: debt.accountId,
+        categoryId: FEE_CATEGORY_ID,
+        amount,
+        currency: debt.currency,
+        type: 'expense',
+        date: debt.createdAt,
+        description: FEE_DESCRIPTION,
+        id,
+      },
       manager,
-      false,
-      undefined,
-      undefined,
-      id,
     ),
   );
   debt.setFee(roundToCurrency(amount, debt.currency), id);

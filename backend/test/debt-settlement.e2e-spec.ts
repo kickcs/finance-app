@@ -296,21 +296,18 @@ describe('Расчёт по долгу: отмена', () => {
   // Старый возврат без settlement_id: так выглядели записи до появления расчётов.
   const legacyReturn = (debtId: string, amount: number) =>
     ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-      new CreateTransactionCommand(
-        ctx.userId,
-        ctx.accountId,
-        DEBT_CATEGORY_IDS.RETURN_TO_ME,
+      new CreateTransactionCommand({
+        userId: ctx.userId,
+        accountId: ctx.accountId,
+        categoryId: DEBT_CATEGORY_IDS.RETURN_TO_ME,
         amount,
-        'UZS',
-        'income',
-        DATE,
-        'Частичный платёж',
-        true,
-        undefined,
-        undefined,
-        undefined,
+        currency: 'UZS',
+        type: 'income',
+        date: DATE,
+        description: 'Частичный платёж',
+        isDebtRelated: true,
         debtId,
-      ),
+      }),
     );
 
   describe('отмена закрытия', () => {
@@ -873,24 +870,18 @@ describe('Расчёт по долгу: удаление и правка зап�
     it('запись зачёта без settlement_id из ленты не удаляется — 400', async () => {
       const debtId = await createDebt(ctx, { debtType: 'given', amount: 300 });
       const legacy = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          DEBT_CATEGORY_IDS.OFFSET,
-          100,
-          'UZS',
-          'income',
-          DATE,
-          'Взаимозачёт: Friend',
-          false,
-          undefined,
-          undefined,
-          undefined,
+        new CreateTransactionCommand({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+          categoryId: DEBT_CATEGORY_IDS.OFFSET,
+          amount: 100,
+          currency: 'UZS',
+          type: 'income',
+          date: DATE,
+          description: 'Взаимозачёт: Friend',
           debtId,
-          undefined,
-          undefined,
-          true,
-        ),
+          isInformational: true,
+        }),
       );
 
       await expect(deleteRecord(legacy.id)).rejects.toBeInstanceOf(BadRequestException);
@@ -1189,16 +1180,16 @@ describe('Расчёт по долгу: удаление и правка зап�
       const excess = await recordOf(result.settlementId, 'other_income');
       const otherExcess = await recordOf(otherResult.settlementId, 'other_income');
       const unrelated = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          'other_income',
-          10,
-          'UZS',
-          'income',
-          DATE,
-          'Без долга',
-        ),
+        new CreateTransactionCommand({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+          categoryId: 'other_income',
+          amount: 10,
+          currency: 'UZS',
+          type: 'income',
+          date: DATE,
+          description: 'Без долга',
+        }),
       );
 
       const ids = await feed(debtId);

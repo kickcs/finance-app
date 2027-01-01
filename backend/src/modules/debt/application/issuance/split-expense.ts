@@ -38,25 +38,19 @@ export async function splitExpense(
 
     await deps.commandBus.execute(
       new CreateTransactionCommand(
-        userId,
-        expense.accountId,
-        expense.categoryId,
-        expense.amount,
-        expense.currency,
-        'expense',
-        expense.date,
-        expense.description,
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
+        {
+          userId,
+          accountId: expense.accountId,
+          categoryId: expense.categoryId,
+          amount: expense.amount,
+          currency: expense.currency,
+          type: 'expense',
+          date: expense.date,
+          description: expense.description,
+          secondPart: expense.secondPart,
+          id: expense.id,
+        },
         manager,
-        false,
-        expense.secondPart,
-        undefined,
-        expense.id,
       ),
     );
     const debts: Debt[] = [];

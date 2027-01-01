@@ -75,22 +75,18 @@ describe('CreateTransactionHandler', () => {
       ]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'debt_given',
-        1_000_000,
-        'UZS',
-        'expense',
-        now,
-        'Дал в долг: Азиз',
-        true,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        5_000,
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'debt_given',
+        amount: 1_000_000,
+        currency: 'UZS',
+        type: 'expense',
+        date: now,
+        description: 'Дал в долг: Азиз',
+        isDebtRelated: true,
+        feeAmount: 5_000,
+      });
 
       await handler.execute(command);
 
@@ -111,22 +107,16 @@ describe('CreateTransactionHandler', () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'UZS', balance: 1_000 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'salary',
-        1_000,
-        'UZS',
-        'income',
-        now,
-        undefined,
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        500,
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'salary',
+        amount: 1_000,
+        currency: 'UZS',
+        type: 'income',
+        date: now,
+        feeAmount: 500,
+      });
 
       await expect(handler.execute(command)).rejects.toThrow(BadRequestException);
     });
@@ -137,15 +127,15 @@ describe('CreateTransactionHandler', () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'transfer',
-        100,
-        'USD',
-        'transfer',
-        now,
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'transfer',
+        amount: 100,
+        currency: 'USD',
+        type: 'transfer',
+        date: now,
+      });
 
       await expect(handler.execute(command)).rejects.toThrow(BadRequestException);
     });
@@ -160,22 +150,19 @@ describe('CreateTransactionHandler', () => {
         .mockResolvedValueOnce(fromAccount)
         .mockResolvedValueOnce(toAccount);
 
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-from',
-        'transfer',
-        300,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-to',
-        300,
-        'USD',
-        undefined,
-        10,
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-from',
+        categoryId: 'transfer',
+        amount: 300,
+        currency: 'USD',
+        type: 'transfer',
+        date: now,
+        toAccountId: 'acc-to',
+        toAmount: 300,
+        toCurrency: 'USD',
+        feeAmount: 10,
+      });
 
       await handler.execute(command);
 
@@ -197,18 +184,16 @@ describe('CreateTransactionHandler', () => {
         .mockResolvedValueOnce(toAccount);
 
       // No toAmount or toCurrency provided
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'transfer',
-        200,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-2',
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'transfer',
+        amount: 200,
+        currency: 'USD',
+        type: 'transfer',
+        date: now,
+        toAccountId: 'acc-2',
+      });
 
       const result = await handler.execute(command);
 
@@ -227,20 +212,16 @@ describe('CreateTransactionHandler', () => {
       const manager = { getRepository: jest.fn() } as unknown as EntityManager;
 
       const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-1',
-        100,
-        'USD',
-        'expense',
-        now,
-        'Test',
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
+        {
+          userId: 'user-1',
+          accountId: 'acc-1',
+          categoryId: 'cat-1',
+          amount: 100,
+          currency: 'USD',
+          type: 'expense',
+          date: now,
+          description: 'Test',
+        },
         manager,
       );
 
@@ -267,25 +248,22 @@ describe('CreateTransactionHandler', () => {
         secondAccountId?: string;
       } = {},
     ) =>
-      new CreateTransactionCommand(
-        'user-1',
-        'acc-card',
-        overrides.categoryId ?? 'food',
-        60_000,
-        'UZS',
-        overrides.type ?? 'expense',
-        now,
-        'Ужин',
-        overrides.isDebtRelated ?? false,
-        overrides.type === 'transfer' ? 'acc-cash' : undefined,
-        undefined,
-        undefined,
-        overrides.debtId,
-        overrides.feeAmount,
-        undefined,
-        overrides.isInformational ?? false,
-        { accountId: overrides.secondAccountId ?? 'acc-cash', amount: 40_000 },
-      );
+      new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-card',
+        categoryId: overrides.categoryId ?? 'food',
+        amount: 60_000,
+        currency: 'UZS',
+        type: overrides.type ?? 'expense',
+        date: now,
+        description: 'Ужин',
+        isDebtRelated: overrides.isDebtRelated ?? false,
+        toAccountId: overrides.type === 'transfer' ? 'acc-cash' : undefined,
+        debtId: overrides.debtId,
+        feeAmount: overrides.feeAmount,
+        isInformational: overrides.isInformational ?? false,
+        secondPart: { accountId: overrides.secondAccountId ?? 'acc-cash', amount: 40_000 },
+      });
 
     beforeEach(() => {
       card = createMockAccount('acc-card', 'user-1', [{ currency: 'UZS', balance: 500_000 }]);
@@ -331,7 +309,15 @@ describe('CreateTransactionHandler', () => {
 
     it('обычная операция отдаётся без пары', async () => {
       const result = await handler.execute(
-        new CreateTransactionCommand('user-1', 'acc-card', 'food', 100, 'UZS', 'expense', now),
+        new CreateTransactionCommand({
+          userId: 'user-1',
+          accountId: 'acc-card',
+          categoryId: 'food',
+          amount: 100,
+          currency: 'UZS',
+          type: 'expense',
+          date: now,
+        }),
       );
 
       expect(result.paymentGroupId).toBeNull();
@@ -353,28 +339,7 @@ describe('CreateTransactionHandler', () => {
 
     it('второй счёт читается менеджером чужой транзакции', async () => {
       const manager = { getRepository: jest.fn() } as unknown as EntityManager;
-      const command = splitCommand();
-      await handler.execute(
-        new CreateTransactionCommand(
-          command.userId,
-          command.accountId,
-          command.categoryId,
-          command.amount,
-          command.currency,
-          command.type,
-          command.date,
-          command.description,
-          false,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          manager,
-          false,
-          command.secondPart,
-        ),
-      );
+      await handler.execute(new CreateTransactionCommand(splitCommand().data, manager));
 
       expect(mockAccountRepository.findByIdForUpdate).toHaveBeenCalledWith('acc-cash', manager);
       expect(mockDataSource.transaction).not.toHaveBeenCalled();
@@ -384,26 +349,19 @@ describe('CreateTransactionHandler', () => {
   // Записи одного расчёта по долгу несут общий settlementId; он пишется только при создании.
   describe('расчёт по долгу', () => {
     const buildCommand = (settlementId?: string) =>
-      new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-debt',
-        500,
-        'USD',
-        'income',
-        now,
-        'Debt repayment',
-        true,
-        undefined,
-        undefined,
-        undefined,
-        'debt-1',
-        undefined,
-        undefined,
-        false,
-        undefined,
+      new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'cat-debt',
+        amount: 500,
+        currency: 'USD',
+        type: 'income',
+        date: now,
+        description: 'Debt repayment',
+        isDebtRelated: true,
+        debtId: 'debt-1',
         settlementId,
-      );
+      });
 
     beforeEach(() => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 0 }]);
@@ -427,26 +385,18 @@ describe('CreateTransactionHandler', () => {
     });
 
     it('расход тоже получает settlementId', async () => {
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-debt',
-        500,
-        'USD',
-        'expense',
-        now,
-        undefined,
-        true,
-        undefined,
-        undefined,
-        undefined,
-        'debt-1',
-        undefined,
-        undefined,
-        false,
-        undefined,
-        'set-2',
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'cat-debt',
+        amount: 500,
+        currency: 'USD',
+        type: 'expense',
+        date: now,
+        isDebtRelated: true,
+        debtId: 'debt-1',
+        settlementId: 'set-2',
+      });
 
       await handler.execute(command);
 
@@ -458,27 +408,17 @@ describe('CreateTransactionHandler', () => {
   describe('client-supplied id', () => {
     const TX_ID = '3f0c1c1e-7a55-4d7e-9d57-0f6b0a7f2a10';
     const expenseWithId = (userId = 'user-1') =>
-      new CreateTransactionCommand(
+      new CreateTransactionCommand({
         userId,
-        'acc-1',
-        'cat-food',
-        50,
-        'USD',
-        'expense',
-        now,
-        'Lunch',
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        undefined,
-        TX_ID,
-      );
+        accountId: 'acc-1',
+        categoryId: 'cat-food',
+        amount: 50,
+        currency: 'USD',
+        type: 'expense',
+        date: now,
+        description: 'Lunch',
+        id: TX_ID,
+      });
     const recorded = (userId: string) =>
       TransactionAggregate.createExpense(TX_ID, userId, 'acc-1', 'cat-food', 50, 'USD', now);
 
@@ -522,21 +462,18 @@ describe('CreateTransactionHandler', () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 0 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
 
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-debt',
-        500,
-        'USD',
-        'income',
-        now,
-        'Debt repayment',
-        true,
-        undefined,
-        undefined,
-        undefined,
-        'debt-1',
-      );
+      const command = new CreateTransactionCommand({
+        userId: 'user-1',
+        accountId: 'acc-1',
+        categoryId: 'cat-debt',
+        amount: 500,
+        currency: 'USD',
+        type: 'income',
+        date: now,
+        description: 'Debt repayment',
+        isDebtRelated: true,
+        debtId: 'debt-1',
+      });
 
       const result = await handler.execute(command);
 

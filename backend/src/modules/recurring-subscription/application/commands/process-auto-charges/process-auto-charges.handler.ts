@@ -146,20 +146,16 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
           // transaction instead of opening its own. Rollback now covers both.
           await this.commandBus.execute(
             new CreateTransactionCommand(
-              userId,
-              subscription.accountId as string,
-              subscription.categoryId,
-              subscription.amount,
-              subscription.currency,
-              'expense',
-              new Date(Date.now() - (utcDay(today).getTime() - due.getTime())),
-              subscription.name,
-              false,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
+              {
+                userId,
+                accountId: subscription.accountId as string,
+                categoryId: subscription.categoryId,
+                amount: subscription.amount,
+                currency: subscription.currency,
+                type: 'expense',
+                date: new Date(Date.now() - (utcDay(today).getTime() - due.getTime())),
+                description: subscription.name,
+              },
               manager,
             ),
           );

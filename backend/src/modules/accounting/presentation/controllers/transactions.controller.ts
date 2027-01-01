@@ -278,27 +278,12 @@ export class TransactionsController {
     @Body() dto: CreateTransactionDto,
   ): Promise<unknown> {
     return this.commandBus.execute(
-      new CreateTransactionCommand(
+      new CreateTransactionCommand({
+        ...dto,
         userId,
-        dto.accountId,
-        dto.categoryId,
-        dto.amount,
-        dto.currency,
-        dto.type,
-        new Date(dto.date),
-        dto.description,
-        dto.isDebtRelated,
-        dto.toAccountId,
-        dto.toAmount,
-        dto.toCurrency,
-        dto.debtId,
-        dto.feeAmount,
-        undefined,
-        dto.isInformational ?? false,
-        dto.secondPart,
-        undefined,
-        dto.id,
-      ),
+        date: new Date(dto.date),
+        isInformational: dto.isInformational ?? false,
+      }),
     );
   }
 

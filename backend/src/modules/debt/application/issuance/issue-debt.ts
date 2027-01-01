@@ -129,25 +129,20 @@ async function writeIssueRecord(
   const { type, categoryId, defaultDescription } = issueRecordOf(debt);
   await deps.commandBus.execute(
     new CreateTransactionCommand(
-      debt.userId,
-      debt.accountId!,
-      categoryId,
-      debt.totalAmountValue,
-      debt.currency,
-      type,
-      debt.createdAt,
-      debt.description ?? defaultDescription,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      debt.id,
-      undefined,
+      {
+        userId: debt.userId,
+        accountId: debt.accountId!,
+        categoryId,
+        amount: debt.totalAmountValue,
+        currency: debt.currency,
+        type,
+        date: debt.createdAt,
+        description: debt.description ?? defaultDescription,
+        isDebtRelated: true,
+        debtId: debt.id,
+        id,
+      },
       manager,
-      false,
-      undefined,
-      undefined,
-      id,
     ),
   );
   debt.setTransactionId(id);

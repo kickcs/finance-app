@@ -5,34 +5,34 @@ export interface PaymentSecondPart {
   amount: number;
 }
 
+export interface CreateTransactionData {
+  /** Id от клиента: повтор с ним же возвращает первую запись, а не пишет вторую. */
+  id?: string;
+  userId: string;
+  accountId: string;
+  categoryId: string;
+  amount: number;
+  currency: string;
+  type: 'income' | 'expense' | 'transfer';
+  date: Date;
+  description?: string;
+  isDebtRelated?: boolean;
+  toAccountId?: string;
+  toAmount?: number;
+  toCurrency?: string;
+  debtId?: string;
+  feeAmount?: number;
+  isInformational?: boolean;
+  /** Вторая часть оплаты с другого счёта; `accountId` и `amount` — первая. */
+  secondPart?: PaymentSecondPart;
+  /** Общий id записей одного расчёта по долгу. */
+  settlementId?: string;
+}
+
 export class CreateTransactionCommand {
   constructor(
-    public readonly userId: string,
-    public readonly accountId: string,
-    public readonly categoryId: string,
-    public readonly amount: number,
-    public readonly currency: string,
-    public readonly type: 'income' | 'expense' | 'transfer',
-    public readonly date: Date,
-    public readonly description?: string,
-    public readonly isDebtRelated: boolean = false,
-    public readonly toAccountId?: string,
-    public readonly toAmount?: number,
-    public readonly toCurrency?: string,
-    public readonly debtId?: string,
-    public readonly feeAmount?: number,
-    /**
-     * Optional outer EntityManager. When provided, the handler reuses this
-     * manager instead of opening its own `dataSource.transaction(...)`. Lets
-     * callers (e.g. recurring auto-charge) compose this command into an
-     * outer transaction so failures roll back atomically.
-     */
+    public readonly data: CreateTransactionData,
+    /** Транзакция БД вызывающего: операция пишется в ней и откатывается вместе с ней. */
     public readonly manager?: EntityManager,
-    public readonly isInformational: boolean = false,
-    /** Вторая часть оплаты с другого счёта; `accountId`/`amount` выше — первая. */
-    public readonly secondPart?: PaymentSecondPart,
-    /** Общий id записей одного расчёта по долгу; ставится записи при создании. */
-    public readonly settlementId?: string,
-    public readonly id?: string,
   ) {}
 }

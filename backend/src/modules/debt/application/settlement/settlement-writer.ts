@@ -36,24 +36,13 @@ export class SettlementWriter {
   async record(input: SettlementRecordInput): Promise<string> {
     const created = await this.commandBus.execute<CreateTransactionCommand, { id: string }>(
       new CreateTransactionCommand(
-        this.userId,
-        input.accountId,
-        input.categoryId,
-        input.amount,
-        input.currency,
-        input.type,
-        input.date,
-        input.description,
-        input.isDebtRelated,
-        undefined,
-        undefined,
-        undefined,
-        input.debtId,
-        undefined,
+        {
+          ...input,
+          isInformational: input.isInformational ?? false,
+          userId: this.userId,
+          settlementId: this.settlementId,
+        },
         this.manager,
-        input.isInformational ?? false,
-        undefined,
-        this.settlementId,
       ),
     );
     return created.id;
