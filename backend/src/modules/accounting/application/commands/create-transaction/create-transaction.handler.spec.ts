@@ -455,15 +455,15 @@ describe('CreateTransactionHandler', () => {
       expect(mockAccountRepository.save).not.toHaveBeenCalled();
     });
 
-    it.each([['a settlement', recorded('debt_return_to_me', TX_ID)]])(
-      'refuses an id already taken by %s',
-      async (_, taken) => {
-        mockRecordKeys.claim.mockResolvedValue(taken);
+    it.each([
+      ['a settlement', recorded('debt_return_to_me', TX_ID)],
+      ['an opening position', recorded('opening_position')],
+    ])('refuses an id already taken by %s', async (_, taken) => {
+      mockRecordKeys.claim.mockResolvedValue(taken);
 
-        await expect(handler.execute(expenseWithId())).rejects.toThrow(AlreadyRecordedException);
-        expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-      },
-    );
+      await expect(handler.execute(expenseWithId())).rejects.toThrow(AlreadyRecordedException);
+      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
+    });
   });
 
   describe('debt-related transactions', () => {

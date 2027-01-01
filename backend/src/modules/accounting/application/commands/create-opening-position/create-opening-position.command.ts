@@ -7,5 +7,7 @@ export class CreateOpeningPositionCommand {
     public readonly usdValue: number | null,
     public readonly date: Date,
     public readonly description?: string,
+    /** Ключ повтора: становится id операции. */
+    public readonly id?: string,
   ) {}
 }

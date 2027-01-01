@@ -268,6 +268,7 @@ export class TransactionsController {
         dto.usdValue ?? null,
         dto.date ? new Date(dto.date) : new Date(),
         dto.description,
+        dto.id,
       ),
     );
   }

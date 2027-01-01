@@ -10,6 +10,7 @@ import {
   INFORMATIONAL_ONLY_CATEGORY_IDS,
   FEE_CATEGORY_ID,
   FEE_DESCRIPTION,
+  OPENING_POSITION_CATEGORY_ID,
 } from '../../../domain/constants/default-categories';
 import {
   AlreadyRecordedException,
@@ -110,7 +111,9 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       const recorded = await this.recordKeys.claim([id], userId, manager);
       if (recorded) {
         const transaction = plainTransactionOf(recorded);
-        if (!transaction) throw new AlreadyRecordedException(recorded);
+        if (!transaction || transaction.categoryId === OPENING_POSITION_CATEGORY_ID) {
+          throw new AlreadyRecordedException(recorded);
+        }
         return transaction;
       }
     }

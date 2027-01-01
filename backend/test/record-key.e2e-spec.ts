@@ -85,6 +85,16 @@ describe('Один ключ на все виды записи', () => {
       date: DATE,
     });
 
+  const openingPosition = (id: string) =>
+    ctx.post('/transactions/opening-position', {
+      id,
+      accountId: ctx.accountId,
+      currency: 'CG:RECORD-KEY-TEST',
+      amount: 2,
+      usdValue: 100,
+      date: DATE,
+    });
+
   const kinds = {
     расход: operation('expense'),
     доход: operation('income'),
@@ -93,6 +103,7 @@ describe('Один ключ на все виды записи', () => {
     'расход без участников': split([]),
     'Долг с операцией': issue(true),
     'Долг без операции': issue(false),
+    'начальная позиция': openingPosition,
   };
   type Kind = keyof typeof kinds;
 
@@ -152,6 +163,7 @@ describe('Один ключ на все виды записи', () => {
       debts: await ctx.dataSource.getRepository(DebtOrmEntity).count({ where }),
       remaining: await ctx.dataSource.getRepository(DebtOrmEntity).sum('remainingAmount', where),
       balance: await readBalance(ctx, ctx.accountId, 'UZS'),
+      crypto: await readBalance(ctx, ctx.accountId, 'CG:RECORD-KEY-TEST'),
       second: await readBalance(ctx, ctx.secondAccountId, 'UZS'),
     };
   };
@@ -176,6 +188,14 @@ describe('Один ключ на все виды записи', () => {
     ['Долг без операции', 'перевод', 1],
     ['Долг без операции', 'расход без участников', 1],
     ['Долг без операции', 'расход с участниками', 1],
+    ['начальная позиция', 'расход', 0],
+    ['начальная позиция', 'расход с участниками', 0],
+    ['начальная позиция', 'Долг с операцией', 0],
+    ['расход', 'начальная позиция', 0],
+    ['перевод', 'начальная позиция', 0],
+    ['расход с участниками', 'начальная позиция', 1],
+    ['Долг с операцией', 'начальная позиция', 1],
+    ['Долг без операции', 'начальная позиция', 1],
   ];
 
   it.each(conflicts)('записан %s, повтор — %s: 409 с записанным', async (was, next, debts) => {
@@ -203,6 +223,7 @@ describe('Один ключ на все виды записи', () => {
     ['расход с участниками', 'расход без участников'],
     ['Долг без операции', 'Долг с операцией'],
     ['Долг с операцией', 'Долг без операции'],
+    ['начальная позиция', 'начальная позиция'],
   ];
 
   it.each(repeats)('записан %s, повтор — %s: 201 с записанным', async (was, next) => {
@@ -219,6 +240,8 @@ describe('Один ключ на все виды записи', () => {
     ['расход', 'Долг с операцией'],
     ['расход', 'расход с участниками'],
     ['расход с участниками', 'Долг без операции'],
+    ['начальная позиция', 'расход'],
+    ['начальная позиция', 'Долг без операции'],
   ];
 
   it.each(races)('%s и %s одновременно: записано что-то одно', async (first, second) => {
@@ -228,6 +251,16 @@ describe('Один ключ на все виды записи', () => {
 
       expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
     }
+  });
+
+  it('начальная позиция дважды одновременно: записана одна', async () => {
+    const key = randomUUID();
+
+    const both = await Promise.all([openingPosition(key), openingPosition(key)]);
+
+    expect(both.map((res) => res.status)).toEqual([201, 201]);
+    expect(both.map((res) => (res.body as { id: string }).id)).toEqual([key, key]);
+    expect(await snapshot()).toMatchObject({ records: 1, crypto: 2 });
   });
 
   describe('Расчёт', () => {
