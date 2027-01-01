@@ -1,15 +1,27 @@
-/** Колонки `debts`, которыми Долг ссылается на запись истории. Новая связь добавляется только сюда. */
-const LINK_COLUMNS = {
-  issue: 'transaction_id',
-  split: 'source_transaction_id',
-  close: 'close_transaction_id',
-  fee: 'fee_transaction_id',
+import type { Debt } from '../../domain/aggregates/debt';
+
+/**
+ * Связи Долга с записями истории: колонка `debts` и поле агрегата. Новую связь добавлять сюда,
+ * а что можно с её записью, решает `LinkedDebts`.
+ */
+const LINKS = {
+  issue: { column: 'transaction_id', recordId: (debt: Debt) => debt.transactionId },
+  split: { column: 'source_transaction_id', recordId: (debt: Debt) => debt.sourceTransactionId },
+  close: { column: 'close_transaction_id', recordId: (debt: Debt) => debt.closeTransactionId },
+  fee: { column: 'fee_transaction_id', recordId: (debt: Debt) => debt.feeTransactionId },
 } as const;
 
-type DebtLink = keyof typeof LINK_COLUMNS;
+type DebtLink = keyof typeof LINKS;
+
+/** Записи, на которые ссылается Долг; `withExpense: false` — без расхода, общего с другими долями. */
+export function recordIdsOf(debt: Debt, { withExpense = true } = {}): string[] {
+  const { split, ...own } = LINKS;
+  const links = withExpense ? [...Object.values(own), split] : Object.values(own);
+  return links.map((link) => link.recordId(debt)).filter((id) => id !== null);
+}
 
 const linkedSql = (link: DebtLink, alias: string): string =>
-  `EXISTS (SELECT 1 FROM debts bl_d WHERE bl_d.${LINK_COLUMNS[link]} = ${alias}.id)`;
+  `EXISTS (SELECT 1 FROM debts bl_d WHERE bl_d.${LINKS[link].column} = ${alias}.id)`;
 
 /** Комиссия Долга: правится и удаляется как обычная запись, но Долг меняется вместе с ней. */
 export function debtFeeSql(alias: string): string {
@@ -33,15 +45,19 @@ export function lockedByDebtSql(alias: string): string {
 export const DEBTS_UNDER_KEY_SQL = `
   SELECT d.id FROM debts d
   WHERE d.id = $1
-    OR d.${LINK_COLUMNS.issue} = $1
-    OR d.${LINK_COLUMNS.split} = ANY($2::uuid[])`;
+    OR d.${LINKS.issue.column} = $1
+    OR d.${LINKS.split.column} = ANY($2::uuid[])`;
+
+/** Долги пользователя `$1`, у комиссии которых есть своя запись. */
+export const DEBTS_WITH_FEE_SQL = `
+  SELECT id FROM debts WHERE user_id = $1 AND ${LINKS.fee.column} IS NOT NULL`;
 
 /** Долги пользователя за записями `$2`: по любой из ссылок и по `debt_id` самих записей. */
 export const DEBTS_OF_RECORDS_SQL = `
   SELECT d.id FROM debts d
   WHERE d.user_id = $1 AND (
-    ${Object.values(LINK_COLUMNS)
-      .map((column) => `d.${column} = ANY($2::uuid[])`)
+    ${Object.values(LINKS)
+      .map(({ column }) => `d.${column} = ANY($2::uuid[])`)
       .join('\n    OR ')}
     OR d.id IN (SELECT debt_id FROM transactions WHERE id = ANY($2::uuid[]) AND debt_id IS NOT NULL)
   )

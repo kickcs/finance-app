@@ -2,6 +2,7 @@ import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
 import { loadOwnedDebt, lockDebts } from '../debt-lock';
+import { recordIdsOf } from '../linked-records';
 import { lockRecordsWithAccounts } from '../record-locks';
 import type { SettlementDeps } from './settlement-deps';
 import { deleteRecords, reverseSettlement } from './settlement-reversal';
@@ -68,17 +69,11 @@ async function ownsSourceTransaction(manager: EntityManager, debt: Debt): Promis
  * порядке, иначе удаление и правка ждали бы друг друга по кругу.
  */
 async function lockRecords(manager: EntityManager, debt: Debt): Promise<void> {
-  const linked = [
-    debt.transactionId,
-    debt.closeTransactionId,
-    debt.feeTransactionId,
-    debt.sourceTransactionId,
-  ];
   const rows = await manager.query<{ id: string }[]>(
     `SELECT id FROM transactions
      WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (${DEBT_SETTLEMENT_IDS})
        OR payment_group_id IN (SELECT payment_group_id FROM transactions WHERE id = $3)`,
-    [debt.id, linked.filter((id): id is string => !!id), debt.sourceTransactionId],
+    [debt.id, recordIdsOf(debt), debt.sourceTransactionId],
   );
   await lockRecordsWithAccounts(
     manager,
@@ -92,15 +87,13 @@ async function remainingRecords(
   debt: Debt,
   keepSource: boolean,
 ): Promise<string[]> {
-  const linked = [debt.transactionId, debt.closeTransactionId, debt.feeTransactionId];
-  if (!keepSource && (await ownsSourceTransaction(manager, debt)))
-    linked.push(debt.sourceTransactionId);
+  const withExpense = !keepSource && (await ownsSourceTransaction(manager, debt));
 
   // Один запрос заодно убирает дубли и уже удалённые записи.
   const rows = await manager.query<{ id: string }[]>(
     `SELECT id FROM transactions WHERE debt_id = $1 OR id = ANY($2::uuid[])
      ORDER BY created_at ASC, id ASC`,
-    [debt.id, linked.filter((id): id is string => !!id)],
+    [debt.id, recordIdsOf(debt, { withExpense })],
   );
   return rows.map((row) => row.id);
 }

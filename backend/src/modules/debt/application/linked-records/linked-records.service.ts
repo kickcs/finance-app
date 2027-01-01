@@ -10,7 +10,7 @@ import {
   INFORMATIONAL_ONLY_CATEGORY_IDS,
 } from '../../../accounting/domain/constants/default-categories';
 import { changeAmount, changeDirection } from '../change-debt';
-import { DEBTS_OF_RECORDS_SQL, DEBTS_UNDER_KEY_SQL } from './debt-links';
+import { DEBTS_OF_RECORDS_SQL, DEBTS_UNDER_KEY_SQL, DEBTS_WITH_FEE_SQL } from './debt-links';
 import { assertSharesFit, sumOf } from './shares';
 
 type RecordChanges = UpdateTransactionCommand['data'];
@@ -77,10 +77,7 @@ export class LinkedRecordsService {
   }
 
   async lockFees(userId: string, manager: EntityManager): Promise<LockedFees> {
-    const rows = await manager.query<{ id: string }[]>(
-      'SELECT id FROM debts WHERE user_id = $1 AND fee_transaction_id IS NOT NULL',
-      [userId],
-    );
+    const rows = await manager.query<{ id: string }[]>(DEBTS_WITH_FEE_SQL, [userId]);
     const ids = rows.map((row) => row.id);
     const debts = await this.debtRepository.findByIdsForUpdate(ids, userId, manager);
     return {
