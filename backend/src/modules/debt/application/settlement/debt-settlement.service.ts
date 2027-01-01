@@ -144,8 +144,7 @@ export class DebtSettlementService {
       const debts = candidates
         .map((candidate) => locked.get(candidate.id))
         .filter(
-          (d): d is Debt =>
-            !!d && !d.isClosed && d.personName === personName && d.currency === currency,
+          (d): d is Debt => !!d && !d.isClosed && d.isWith(personName) && d.currency === currency,
         );
       const plan = planOffset(debts.map(toSettlementDebt));
 

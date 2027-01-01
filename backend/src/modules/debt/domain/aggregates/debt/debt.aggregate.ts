@@ -1,6 +1,7 @@
 import { AggregateRoot } from '../../../../../shared/domain/base';
 import { Money, Currency } from '../../../../../shared/domain/value-objects';
 import { DebtType } from '../../value-objects';
+import { personKey } from '../../person-key';
 import { DebtCreatedEvent, DebtPaymentMadeEvent, DebtClosedEvent } from '../../events';
 
 export interface DebtProps {
@@ -226,6 +227,10 @@ export class Debt extends AggregateRoot<string> {
   /** По долгу уже платили или его закрыли: направление и состав чека больше не меняются. */
   get hasPayments(): boolean {
     return this._isClosed || this._remainingAmount.amount !== this._totalAmount.amount;
+  }
+
+  isWith(personName: string): boolean {
+    return this._personName !== null && personKey(this._personName) === personKey(personName);
   }
 
   // Behaviors
