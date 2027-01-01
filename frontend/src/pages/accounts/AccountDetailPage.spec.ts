@@ -11,6 +11,7 @@ import {
   mockLoanAccountResponse,
   mockDepositAccountResponse,
 } from '@/test/mocks/handlers/accounts';
+import { mockDivergenceResponse, serveDivergences } from '@/test/mocks/handlers/divergences';
 import { mockAccountTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
 
@@ -581,6 +582,16 @@ describe('AccountDetailPage', () => {
       expect(capturedPayload).not.toBeNull();
       expect(capturedPayload!.defaultAccountId).toBe('acc-2');
     });
+  });
+
+  it('показывает расхождение этого счёта с банком и молчит о чужом', async () => {
+    server.use(serveDivergences([mockDivergenceResponse]));
+    const wrapper = await renderPage();
+    expect(wrapper.find('[data-testid="divergence"]').text()).toContain('Не сходится с банком');
+
+    wrapper.unmount();
+    const other = await renderPage('acc-2');
+    expect(other.find('[data-testid="divergence"]').exists()).toBe(false);
   });
 
   // -----------------------------------------------------------------------

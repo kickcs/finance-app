@@ -97,6 +97,12 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
     if (categoryId) {
       updateField('categoryId', categoryId);
     }
+
+    // Сумма и дата приходят из расхождения с банком.
+    const amount = Number(route.query.amount);
+    if (Number.isFinite(amount) && amount > 0) updateField('amount', amount);
+    const date = Date.parse(String(route.query.date));
+    if (!Number.isNaN(date)) updateField('date', date);
   });
 
   // Счёт подставляется, как только счета загрузились: query > счёт по умолчанию > первый.
@@ -116,7 +122,9 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
         const selectedAccount = accs.find((a) => a.id === selectedId);
         if (selectedAccount && selectedAccount.balances.length > 0) {
           updateField('accountId', selectedId);
-          updateField('currency', selectedAccount.balances[0].currency);
+          const { balances } = selectedAccount;
+          const wanted = balances.find((b) => b.currency === route.query.currency) ?? balances[0];
+          updateField('currency', wanted.currency);
         }
       }
     },

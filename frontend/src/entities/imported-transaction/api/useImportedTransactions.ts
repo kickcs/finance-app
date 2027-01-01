@@ -38,6 +38,14 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
     );
   };
 
+  const divergencesKey = computed(() =>
+    importedTransactionQueryKeys.divergences(toValue(userId) ?? ''),
+  );
+  const refreshDivergences = () =>
+    queryClient.invalidateQueries({ queryKey: divergencesKey.value });
+  /** Между записью операции и закрытием импорта сервер считает её дважды: такой ответ не нужен. */
+  const pauseDivergences = () => queryClient.cancelQueries({ queryKey: divergencesKey.value });
+
   /** Возвращает на место только свой элемент: соседние могли уйти, пока ждали ответа. */
   const restoreToInbox = (previous: InboxData | undefined, id: string) => {
     const index = previous?.items.findIndex((i) => i.id === id) ?? -1;
@@ -71,6 +79,7 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
       payload: { transactionId: string; accountId: string; toAccountId?: string };
     }) => importedTransactionsApi.confirm(id, payload),
     onMutate: async ({ id }) => {
+      await pauseDivergences();
       await queryClient.cancelQueries({ queryKey: queryKey.value });
       const previous = queryClient.getQueryData<InboxData>(queryKey.value);
       removeFromInbox(id);
@@ -86,6 +95,7 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
       });
     },
     onError: (_err, { id }, context) => restoreToInbox(context?.previous, id),
+    onSettled: () => void refreshDivergences(),
   });
 
   const dismissMutation = useMutation({
@@ -98,6 +108,7 @@ export function useImportedTransactions(userId: MaybeRefOrGetter<string | null>)
     },
     onSuccess: (_res, id) => settleRemoved(id),
     onError: (_err, id, context) => restoreToInbox(context?.previous, id),
+    onSettled: () => void refreshDivergences(),
   });
 
   return {

@@ -109,10 +109,32 @@ const pastImports = (userId) =>
     ),
   );
 
+/** Банк видел трату, которой в приложении нет: одно уведомление сошлось, три следующих — нет. */
+const divergence = (userId) => `
+    INSERT INTO imported_transactions (user_id, raw_text, type, amount, merchant, card_mask,
+      occurred_at, balance_after, dedup_hash, status)
+    SELECT m.user_id, 'Стенд: сверка', 'expense', 10000, 'KORZINKA', m.card_mask,
+      now() - step.minutes * interval '1 minute', b.balance - later.total + waiting.total - step.lost,
+      'stand-divergence-' || step.minutes, 'confirmed'
+    FROM card_account_mappings m
+    JOIN account_balances b ON b.account_id = m.account_id AND b.currency = 'UZS'
+    CROSS JOIN (VALUES (4, 0), (3, 300000), (2, 300000), (1, 300000)) AS step(minutes, lost)
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END), 0) AS total
+      FROM imported_transactions
+      WHERE user_id = m.user_id AND card_mask = m.card_mask AND status = 'pending'
+    ) waiting
+    -- Демо-профиль датирует часть операций этой минутой: они позже уведомлений
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE -amount END), 0) AS total
+      FROM transactions WHERE account_id = m.account_id AND date > now() - interval '5 minutes' AND type <> 'adjustment'
+    ) later
+    WHERE m.user_id = ${quote(userId)};`;
+
 function seedInbox(userId) {
   const rows = INBOX.map(({ type, amount, merchant, card, text = `Стенд: ${merchant}` }, i) => {
     const values = [userId, text, type, amount, 'UZS', merchant, card];
-    return `(${values.map(quote).join(', ')}, now() - interval '${i} hours', ${quote(`stand-${i}`)})`;
+    return `(${values.map(quote).join(', ')}, now() - interval '${i} hours 10 minutes', ${quote(`stand-${i}`)})`;
   });
   const sql = `
     INSERT INTO card_account_mappings (user_id, card_mask, account_id)
@@ -122,7 +144,8 @@ function seedInbox(userId) {
     INSERT INTO imported_transactions
       (user_id, raw_text, type, amount, currency, merchant, card_mask, occurred_at, dedup_hash)
     VALUES ${rows.join(',\n')};
-    ${pastImports(userId).join('')}`;
+    ${pastImports(userId).join('')}
+    ${divergence(userId)}`;
   // Имя базы и пользователь — из самого контейнера: пароль скрипту не нужен.
   execFileSync(
     'docker',

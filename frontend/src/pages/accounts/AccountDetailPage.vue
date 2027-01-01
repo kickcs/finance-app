@@ -37,6 +37,7 @@ import {
   DeleteTransactionModal,
   useTransactionEditFlow,
 } from '@/features/edit-transaction';
+import { DivergenceNotice } from '@/features/reconcile-card';
 import { AdjustBalanceModal, useAdjustBalance } from '@/features/adjust-balance';
 import type { Account } from '@/shared/api/database.types';
 import { goBackOr } from '@/app/router';
@@ -232,6 +233,8 @@ async function handleAdjustBalance(data: {
 
       <!-- Account Details -->
       <div v-else class="space-y-6" data-testid="account-detail">
+        <DivergenceNotice :account-id="account.id" />
+
         <!-- Main Card -->
         <UCard v-shared-element="{ id: sharedId, part: 'card' }" class="p-5" variant="bordered">
           <div class="flex items-start gap-4 mb-6">

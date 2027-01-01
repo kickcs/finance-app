@@ -1,6 +1,12 @@
 import { http } from '@/shared/api/http';
 import { importRecordKey } from '../model/importRecordKey';
+import {
+  transformTransaction,
+  type TransactionResponse,
+} from '@/entities/transaction/api/transactionsApi';
+import type { Transaction } from '@/shared/api/database.types';
 import type {
+  Divergence,
   ImportedTransaction,
   TelegramCard,
   TelegramLinkStatus,
@@ -25,6 +31,34 @@ interface ImportedTransactionResponse {
   createdAt: string;
 }
 
+interface DivergenceResponse {
+  accountId: string;
+  cardMask: string;
+  currency: string;
+  bankBalance: number;
+  appBalance: number;
+  difference: number;
+  pendingCount: number;
+  lastMatchedAt: string | null;
+  divergedAt: string;
+  divergedMerchant: string | null;
+}
+
+function transformDivergence(item: DivergenceResponse): Divergence {
+  return {
+    account_id: item.accountId,
+    card_mask: item.cardMask,
+    currency: item.currency,
+    bank_balance: item.bankBalance,
+    app_balance: item.appBalance,
+    difference: item.difference,
+    pending_count: item.pendingCount,
+    last_matched_at: item.lastMatchedAt,
+    diverged_at: item.divergedAt,
+    diverged_merchant: item.divergedMerchant,
+  };
+}
+
 function transformImported(item: ImportedTransactionResponse): ImportedTransaction {
   return {
     id: item.id,
@@ -45,6 +79,9 @@ function transformImported(item: ImportedTransactionResponse): ImportedTransacti
     created_at: item.createdAt,
   };
 }
+
+const hiddenDifferencePath = (cardMask: string) =>
+  `/telegram-import/cards/${encodeURIComponent(cardMask)}/hidden-difference`;
 
 export const importedTransactionsApi = {
   async getInbox(): Promise<{ items: ImportedTransaction[]; count: number }> {
@@ -104,6 +141,31 @@ export const importedTransactionsApi = {
 
   async deleteCardMapping(cardMask: string): Promise<{ success: boolean }> {
     return http.delete(`/telegram-import/cards/${encodeURIComponent(cardMask)}`);
+  },
+
+  async getDivergences(): Promise<Divergence[]> {
+    const data = await http.get<{ items: DivergenceResponse[] }>('/telegram-import/divergences');
+    return data.items.map(transformDivergence);
+  },
+
+  async hideDivergence(cardMask: string, difference: number): Promise<void> {
+    await http.put(hiddenDifferencePath(cardMask), { difference });
+  },
+
+  async showDivergence(cardMask: string): Promise<void> {
+    await http.put(hiddenDifferencePath(cardMask), { difference: null });
+  },
+
+  /** Отдаёт записанную корректировку. */
+  async alignBalance(
+    cardMask: string,
+    payload: { id: string; difference: number },
+  ): Promise<Transaction> {
+    const data = await http.post<TransactionResponse>(
+      `/telegram-import/cards/${encodeURIComponent(cardMask)}/align`,
+      payload,
+    );
+    return transformTransaction(data);
   },
 
   async tmaAuth(initData: string): Promise<TmaAuthResponse> {

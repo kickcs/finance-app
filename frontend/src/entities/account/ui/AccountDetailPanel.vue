@@ -74,6 +74,8 @@ const groupedTransactions = useGroupedTransactions(accountTransactions, {
 
 <template>
   <div class="py-8 space-y-6">
+    <slot name="notice" />
+
     <!-- Loading State -->
     <div v-if="isLoadingAccounts" class="flex items-center justify-center py-12">
       <USpinner />

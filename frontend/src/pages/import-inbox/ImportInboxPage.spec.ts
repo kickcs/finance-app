@@ -15,6 +15,7 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockCategoryResponses } from '@/test/mocks/handlers/categories';
 import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handlers/debts';
+import { mockDivergenceResponse, serveDivergences } from '@/test/mocks/handlers/divergences';
 import { mockPersonResponse } from '@/test/mocks/handlers/people';
 import { balanceResponse } from '@/test/fixtures/crypto';
 import {
@@ -224,6 +225,43 @@ describe('ImportInboxPage: группы', () => {
     expect(calls.transactions).toEqual([
       expect.objectContaining({ accountId: 'acc-usd', currency: 'USD', amount: 12 }),
     ]);
+  });
+});
+
+describe('ImportInboxPage: расхождение с банком', () => {
+  const notice = () => page().find('[data-testid="divergence"]');
+
+  it('видно и тогда, когда подтверждать нечего', async () => {
+    serveImports({ inbox: [] });
+    server.use(serveDivergences([mockDivergenceResponse]));
+    await renderPage('Нет импортов на подтверждение');
+    await vi.waitFor(() => expect(notice().text()).toContain('Хамкор не сходится с банком'));
+  });
+
+  it('пока импорт записан, но не закрыт, ложного расхождения не показывает', async () => {
+    const calls = serveImports({ inbox: [inboxItem('imp-1')] });
+    let checks = 0;
+    server.use(
+      http.get('*/api/telegram-import/divergences', () => {
+        checks++;
+        // Операция уже в остатке, а импорт ещё ждёт подтверждения — посчитаны оба.
+        const isCountedTwice = calls.transactions.length > calls.confirms.length;
+        return HttpResponse.json({ items: isCountedTwice ? [mockDivergenceResponse] : [] });
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    const seen: unknown[] = [];
+    queryClient.getQueryCache().subscribe(({ query }) => {
+      if (query.queryKey.includes('divergences')) seen.push(...((query.state.data as []) ?? []));
+    });
+    await renderPage(null, { queryClient });
+    await recordAll().trigger('click');
+    await settled(0);
+    await vi.waitFor(() => expect(checks).toBeGreaterThan(1));
+    await flushPromises();
+
+    expect(calls.confirms).toHaveLength(1);
+    expect(seen).toEqual([]);
   });
 });
 

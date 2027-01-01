@@ -34,4 +34,21 @@ export interface TelegramCard {
   last_seen_at: string | null;
 }
 
+/** Расхождение остатков карты (см. GLOSSARY). */
+export interface Divergence {
+  account_id: string;
+  card_mask: string;
+  currency: string;
+  bank_balance: number;
+  /** Вместе с неподтверждёнными импортами. */
+  app_balance: number;
+  /** Банк минус приложение. */
+  difference: number;
+  pending_count: number;
+  /** `null` — за весь срок сверки остатки не сходились. */
+  last_matched_at: string | null;
+  diverged_at: string;
+  diverged_merchant: string | null;
+}
+
 export type TmaAuthResponse = { linked: false } | { linked: true; accessToken: string; user: User };

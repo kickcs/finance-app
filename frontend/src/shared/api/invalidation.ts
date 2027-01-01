@@ -5,6 +5,7 @@ import { accountQueryKeys } from '@/entities/account/api/queryKeys';
 import { budgetQueryKeys } from '@/entities/budget/api/queryKeys';
 import { debtQueryKeys } from '@/entities/debt/api/queryKeys';
 import { recurringSubscriptionQueryKeys } from '@/entities/recurring-subscription/api/queryKeys';
+import { importedTransactionQueryKeys } from '@/entities/imported-transaction/api/queryKeys';
 import { cryptoQueryKeys } from '@/entities/crypto/api/queryKeys';
 
 /**
@@ -81,7 +82,7 @@ export async function invalidateSubscriptionRelated(
 }
 
 /**
- * Invalidate all account-related caches (accounts with balances + portfolio).
+ * Invalidate all account-related caches (accounts with balances + portfolio + card divergences).
  */
 export async function invalidateAccountRelated(
   queryClient: QueryClient,
@@ -90,6 +91,9 @@ export async function invalidateAccountRelated(
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: accountQueryKeys.list(userId),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: importedTransactionQueryKeys.divergences(userId),
     }),
     queryClient.invalidateQueries({
       queryKey: cryptoQueryKeys.portfolioPrefix(),

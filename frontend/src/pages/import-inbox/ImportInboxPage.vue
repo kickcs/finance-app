@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { goBackOr } from '@/app/router';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { AppHeader } from '@/widgets/header';
+import { DivergenceNotice } from '@/features/reconcile-card';
 import { transferFee } from '@/entities/transaction/lib/operationBalance';
 import { EmptyState, SkeletonListItem, UIcon, UBadge } from '@/shared/ui';
 import { formatCurrency } from '@/shared/lib/format/currency';
@@ -140,6 +141,8 @@ const HEADER_BUTTON =
           :hidden-account-ids="hiddenAccountIds"
           class="mb-3"
         />
+
+        <DivergenceNotice class="mb-4" />
 
         <EmptyState
           v-if="loadFailed"
