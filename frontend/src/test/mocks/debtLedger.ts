@@ -1,5 +1,11 @@
 import { http, HttpResponse } from 'msw';
-import type { MockDebtResponse } from './handlers/debts';
+import {
+  closeAllResultResponse,
+  findMockDebt,
+  settleMockDebts,
+  type CloseAllBody,
+  type MockDebtResponse,
+} from './handlers/debts';
 import { mockTransactionResponse } from './handlers/transactions';
 
 interface ShareBody {
@@ -46,13 +52,28 @@ export interface OperationBody {
   categoryId: string;
   amount: number;
   currency: string;
-  type: 'income' | 'expense' | 'transfer';
+  type: 'income' | 'expense' | 'transfer' | 'adjustment';
   date: string;
   description?: string | null;
   toAccountId?: string | null;
   toAmount?: number | null;
   toCurrency?: string | null;
   secondPart?: { accountId: string; amount: number } | null;
+}
+
+export interface OpeningBody {
+  id?: string;
+  accountId: string;
+  currency: string;
+  amount: number;
+  usdValue?: number;
+  date: string;
+}
+
+export interface OffsetBody {
+  id?: string;
+  personName: string;
+  currency: string;
 }
 
 export interface SplitChangesBody {
@@ -64,7 +85,14 @@ export interface SplitChangesBody {
 
 type Operation = Omit<
   typeof mockTransactionResponse,
-  'type' | 'description' | 'paymentSibling' | 'toAccountId' | 'toAmount' | 'toCurrency' | 'debtId'
+  | 'type'
+  | 'settlementId'
+  | 'description'
+  | 'paymentSibling'
+  | 'toAccountId'
+  | 'toAmount'
+  | 'toCurrency'
+  | 'debtId'
 > & {
   type: string;
   description: string | null;
@@ -73,6 +101,7 @@ type Operation = Omit<
   toAmount: number | null;
   toCurrency: string | null;
   debtId: string | null;
+  settlementId?: string | null;
 };
 
 const rejected = (status: number, message: string) => HttpResponse.json({ message }, { status });
@@ -99,11 +128,18 @@ function toOperation(body: OperationBody): Operation {
 export function createDebtLedger() {
   const expenses = new Map<string, Operation>();
   const debts = new Map<string, MockDebtResponse>();
+  const settlements = new Map<
+    string,
+    { transaction: Operation | null; debts: MockDebtResponse[] }
+  >();
   const bodies = {
     operation: [] as OperationBody[],
     split: [] as SplitBody[],
     issue: [] as IssueBody[],
     edit: [] as SplitChangesBody[],
+    opening: [] as OpeningBody[],
+    settle: [] as CloseAllBody[],
+    offset: [] as OffsetBody[],
   };
   let outage: { when: 'before' | 'after'; kind?: keyof typeof bodies } | null = null;
   let refusal: { status: number; message: string } | null = null;
@@ -171,12 +207,16 @@ export function createDebtLedger() {
   const splitResponse = (expense: Operation, status: number) =>
     HttpResponse.json({ transaction: expense, debts: sharesOf(expense.id) }, { status });
 
+  const isTaken = (id: string) => settlements.has(id) || debts.has(id) || expenses.has(id);
+
   /** Под этим id — запись другого вида. */
   function takenBy(id: string) {
     const debt = debts.get(id);
+    const settlement = settlements.get(id);
     const recorded = {
-      transaction: expenses.get(id) ?? null,
-      debts: debt ? [debt] : sharesOf(id),
+      transaction: settlement?.transaction ?? expenses.get(id) ?? null,
+      debts: settlement?.debts ?? (debt ? [debt] : sharesOf(id)),
+      settlementId: settlement ? id : null,
     };
     const message = 'Эта запись уже сделана в другом виде';
     return HttpResponse.json(
@@ -195,7 +235,9 @@ export function createDebtLedger() {
       const body = (await request.json()) as OperationBody;
       bodies.operation.push(body);
       return respond('operation', () => {
-        if (debts.has(body.id) || sharesOf(body.id).length > 0) return takenBy(body.id);
+        if (settlements.has(body.id) || debts.has(body.id) || sharesOf(body.id).length > 0) {
+          return takenBy(body.id);
+        }
         if (!expenses.has(body.id)) expenses.set(body.id, toOperation(body));
         return HttpResponse.json(expenses.get(body.id), { status: 201 });
       });
@@ -207,7 +249,11 @@ export function createDebtLedger() {
       return respond('split', () => {
         const { transaction, participants } = body;
         const known = expenses.get(transaction.id);
-        if (debts.has(transaction.id) || (known && known.type !== 'expense')) {
+        if (
+          settlements.has(transaction.id) ||
+          debts.has(transaction.id) ||
+          (known && known.type !== 'expense')
+        ) {
           return takenBy(transaction.id);
         }
         if (known && sharesOf(known.id).length === 0 && participants.length > 0) {
@@ -262,7 +308,7 @@ export function createDebtLedger() {
       bodies.issue.push(body);
       return respond('issue', () => {
         if (!debts.has(body.id)) {
-          if (expenses.has(body.id)) return takenBy(body.id);
+          if (expenses.has(body.id) || settlements.has(body.id)) return takenBy(body.id);
           const isGiven = body.debtType === 'given';
           if (body.transactionId) {
             const operation = toOperation({
@@ -304,12 +350,84 @@ export function createDebtLedger() {
         return HttpResponse.json({ debt, transaction }, { status: 201 });
       });
     }),
+
+    http.post('*/api/transactions/opening-position', async ({ request }) => {
+      const body = (await request.json()) as OpeningBody;
+      bodies.opening.push(body);
+      return respond('opening', () => {
+        // Без id сервер придумывает свой и повтора не узнаёт.
+        const id = body.id ?? crypto.randomUUID();
+        const known = expenses.get(id);
+        if (settlements.has(id) || debts.has(id) || (known && known.type !== 'adjustment')) {
+          return takenBy(id);
+        }
+        const { usdValue, ...row } = body;
+        const opening = toOperation({
+          ...row,
+          id,
+          categoryId: 'balance_adjustment',
+          type: 'adjustment',
+        });
+        if (!known) expenses.set(id, { ...opening, usdValue: usdValue ?? null } as Operation);
+        return HttpResponse.json(expenses.get(id), { status: 201 });
+      });
+    }),
+
+    http.post('*/api/debts/close-all', async ({ request }) => {
+      const body = (await request.json()) as CloseAllBody;
+      bodies.settle.push(body);
+      return respond('settle', () => {
+        const id = body.id ?? crypto.randomUUID();
+        if (isTaken(id)) return takenBy(id);
+        const open = body.debtIds.flatMap(
+          (debtId) => debts.get(debtId) ?? findMockDebt(debtId) ?? [],
+        );
+        const settled = settleMockDebts(open, body);
+        for (const debt of settled) debts.set(debt.id, debt);
+        const before = open.reduce((sum, debt) => sum + debt.remainingAmount, 0);
+        const transaction = {
+          ...toOperation({
+            id: `${id}-payment`,
+            accountId: body.accountId,
+            categoryId: 'debt_returned',
+            type: open[0]?.debtType === 'taken' ? 'expense' : 'income',
+            amount: body.paymentAmount ?? before,
+            currency: open[0]?.currency ?? 'UZS',
+            date: body.date ?? new Date().toISOString(),
+          }),
+          isDebtRelated: true,
+          settlementId: id,
+        };
+        settlements.set(id, { transaction, debts: settled });
+        return HttpResponse.json(
+          closeAllResultResponse({
+            settlementId: id,
+            debts: settled,
+            paymentTransactionIds: [transaction.id],
+          }),
+        );
+      });
+    }),
+
+    http.post('*/api/debts/offset', async ({ request }) => {
+      const body = (await request.json()) as OffsetBody;
+      bodies.offset.push(body);
+      return respond('offset', () => {
+        const id = body.id ?? crypto.randomUUID();
+        if (isTaken(id)) return takenBy(id);
+        const { personName, currency } = body;
+        const touched = [...debts.values()].filter((debt) => debt.personName === personName);
+        settlements.set(id, { transaction: null, debts: touched });
+        return HttpResponse.json({ personName, currency, offsetAmount: 0, debts: touched });
+      });
+    }),
   ];
 
   return {
     handlers,
     expenses,
     debts,
+    settlements,
     bodies,
     /** Оборвать следующий запрос: `after` — сервер успел записать. */
     dropNext: (when: 'before' | 'after', kind?: keyof typeof bodies) => (outage = { when, kind }),

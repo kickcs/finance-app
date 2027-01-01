@@ -39,8 +39,8 @@ function operationFacts(tx: Omit<TransactionInsert, 'user_id'>, second: PaymentP
     roundAmount(tx.amount, tx.currency),
     tx.currency,
     operationDay(tx.date),
-    tx.category_id,
-    (tx.description ?? '').trim(),
+    // У начальной позиции категорию и описание задаёт сервер.
+    tx.type !== 'adjustment' && [tx.category_id, (tx.description ?? '').trim()],
     second && [second.account_id, roundAmount(second.amount, tx.currency)],
     tx.type === 'transfer' && [
       tx.to_account_id,
@@ -93,7 +93,9 @@ export function alreadyRecordedToast(
   { transaction, debts }: RecordedEntry,
   inDoubt?: string,
 ): ToastOptions {
-  const own = transaction?.is_debt_related ? null : transaction;
+  // У начальной позиции это поле — знак корректировки, а не связь с долгом.
+  const isDebtSide = transaction?.is_debt_related && transaction.type !== 'adjustment';
+  const own = isDebtSide ? null : transaction;
   const names = debts.map(maskDebtName).join(', ');
   const what = own
     ? `${TYPE_NAMES[own.type]} ${formatCurrency(paymentTotal(own), own.currency)}` +

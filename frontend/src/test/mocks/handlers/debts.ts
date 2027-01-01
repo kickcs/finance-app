@@ -170,6 +170,7 @@ export interface CloseAllPreviewBody {
 
 /** Тело `POST /debts/close-all`. */
 export interface CloseAllBody extends CloseAllPreviewBody {
+  id?: string;
   accountId: string;
   excessCategoryId?: string;
   date?: string;

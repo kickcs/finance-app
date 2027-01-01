@@ -455,6 +455,7 @@ export const transactionsApi = {
 
   /** Начальная позиция: криптовалюта, купленная до начала учёта. Без `usdValue` — по курсу. */
   async createOpeningPosition(params: {
+    id: string;
     accountId: string;
     currency: string;
     amount: number;
@@ -462,6 +463,7 @@ export const transactionsApi = {
     date?: string;
   }): Promise<Transaction> {
     const data = await http.post<TransactionResponse>('/transactions/opening-position', {
+      id: params.id,
       accountId: params.accountId,
       currency: params.currency,
       amount: params.amount,
