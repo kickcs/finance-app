@@ -3,7 +3,7 @@ import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import type { IDebtRepository } from '../../domain/repositories';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
-import { loadOwnedDebt } from './debt-lock';
+import { loadOwnedDebt } from '../debt-lock';
 import {
   displayName,
   type PaymentPlan,

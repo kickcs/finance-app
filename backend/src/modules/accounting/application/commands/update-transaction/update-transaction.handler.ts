@@ -11,47 +11,16 @@ import {
   ACCOUNT_REPOSITORY,
 } from '../../../domain/repositories/account.repository.interface';
 import { IDebtRepository, DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { DomainEventPublisher } from '../../../../../shared';
+import { runInTransaction } from '../../../../../shared/infrastructure/run-in-transaction';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
 import { lockTransactionWithSibling } from '../../helpers/lock-transaction';
 import { Transaction } from '../../../domain/aggregates/transaction';
-import {
-  ALL_DEBT_CATEGORY_IDS,
-  isServiceCategoryId,
-} from '../../../domain/constants/default-categories';
+import { isServiceCategoryId } from '../../../domain/constants/default-categories';
 import { BalanceCalculationService } from '../../../domain/services/balance-calculation.service';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
-
-const SETTLEMENT_RECORD_LOCKED =
-  'Запись расчёта по долгу меняется со стороны долга: отмените расчёт и проведите заново';
-
-/**
- * Правка записи расчёта не должна менять деньги, тип и привязку к долгу: остаток
- * долга считается по этим записям. «Меняет» — значение пришло и отличается от сохранённого.
- */
-function changesSettlementMoney(
-  transaction: Transaction,
-  data: UpdateTransactionCommand['data'],
-): boolean {
-  const differs = <T>(next: T | undefined, current: T) => next !== undefined && next !== current;
-  const nextCategory = data.categoryId;
-  const movesCategory =
-    nextCategory !== undefined &&
-    nextCategory !== transaction.categoryId &&
-    (ALL_DEBT_CATEGORY_IDS.includes(transaction.categoryId) ||
-      ALL_DEBT_CATEGORY_IDS.includes(nextCategory));
-  return (
-    movesCategory ||
-    differs(data.amount, transaction.amountValue) ||
-    differs(data.currency, transaction.currency) ||
-    differs(data.type, transaction.typeValue) ||
-    differs(data.debtId, transaction.debtId) ||
-    differs(data.isDebtRelated, transaction.isDebtRelated) ||
-    // `null` убирает вторую часть, а у записи расчёта её не бывает — убирать нечего.
-    !!data.secondPart
-  );
-}
 
 /** Перевод, ставший расходом или доходом, требует обычной категории, а не служебной. */
 function convertsTransferWithoutRegularCategory(
@@ -75,13 +44,14 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
     private readonly accountRepository: IAccountRepository,
     @Inject(DEBT_REPOSITORY)
     private readonly debtRepository: IDebtRepository,
+    private readonly linkedRecords: LinkedRecordsService,
     private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
     private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(command: UpdateTransactionCommand) {
-    const found = await this.transactionRepository.findById(command.id);
+    const found = await this.transactionRepository.findById(command.id, command.manager);
 
     if (!found) {
       throw new NotFoundException('Transaction not found');
@@ -91,8 +61,11 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
       throw new ForbiddenException('Transaction does not belong to user');
     }
 
-    const { transaction, keptSibling, removedSibling, changedAccounts } =
-      await this.dataSource.transaction((manager) => this.updateLocked(command, found, manager));
+    const { transaction, keptSibling, removedSibling, changedAccounts } = await runInTransaction(
+      this.dataSource,
+      command.manager,
+      (manager) => this.updateLocked(command, found, manager),
+    );
 
     // Publish events AFTER the DB transaction commits
     for (const account of changedAccounts) {
@@ -113,22 +86,17 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
     found: Transaction,
     manager: EntityManager,
   ) {
+    // Долги запираются раньше операции, как во всех операциях с Долгом.
+    const debts = command.skipDebtCheck
+      ? null
+      : await this.linkedRecords.lock(found, command.userId, manager);
     const { transaction, sibling } = await lockTransactionWithSibling(
       this.transactionRepository,
       found,
       manager,
     );
 
-    if (transaction.settlementId && changesSettlementMoney(transaction, command.data)) {
-      throw new BadRequestException(SETTLEMENT_RECORD_LOCKED);
-    }
-
-    // Informational transactions (e.g. debt forgiveness records) never touched account
-    // balances on creation, so any balance-affecting edit here would push the account
-    // by a phantom delta. Lock them to immutable.
-    if (transaction.isInformational) {
-      throw new BadRequestException('Informational transactions cannot be edited');
-    }
+    await debts?.edit(transaction, sibling, command.data);
 
     if (convertsTransferWithoutRegularCategory(transaction, command.data)) {
       throw new BadRequestException('Выберите категорию операции');

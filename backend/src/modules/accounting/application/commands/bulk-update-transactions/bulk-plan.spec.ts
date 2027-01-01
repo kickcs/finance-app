@@ -83,6 +83,7 @@ const item = (rows: Transaction[], selected?: string[], locked = false): BulkIte
   rows,
   selectedIds: selected ?? rows.map((r) => r.id),
   locked,
+  debtFee: false,
 });
 
 const single = (tx: Transaction): BulkItem => item([tx]);
@@ -314,12 +315,23 @@ describe('planBulk', () => {
       expect(plan.balanceDeltas).toEqual([{ accountId: 'T', currency: 'USD', delta: 100 }]);
     });
 
+    it('комиссия долга переводом не становится, остальное с ней можно', () => {
+      const fee = (): BulkItem => ({ ...single(expense('fee', 'A', 50)), debtFee: true });
+
+      expect(planBulk([fee()], toT, {})).toMatchObject({
+        writes: [],
+        skipped: [{ reason: 'locked', count: 1 }],
+      });
+      expect(planBulk([fee()], { kind: 'delete' }, {}).changed).toBe(1);
+      expect(planBulk([fee()], { kind: 'account', accountId: 'B' }, {}).changed).toBe(1);
+    });
+
     it('доход, перевод и корректировка: wrong_type / locked', () => {
       const plan = planBulk(
         [
           single(income('i1', 'A', 10)),
           single(transfer('t1', 'A', 'B', 10)),
-          single(adjustment('adj1', 'A', 10)),
+          item([adjustment('adj1', 'A', 10)], undefined, true),
         ],
         toT,
         {},
@@ -666,69 +678,12 @@ describe('planBulk', () => {
       expect(deltaOf(plan, 'B', 'UZS')).toBe(40);
     });
 
-    it('позиции с замком и информационные строки не удаляются', () => {
-      const informational = Transaction.createExpense(
-        'inf',
-        USER,
-        'A',
-        'debt_forgiven',
-        10,
-        'UZS',
-        NOW,
-        undefined,
-        false,
-        undefined,
-        true,
-      );
-      const plan = planBulk(
-        [item([expense('e1', 'A', 5)], undefined, true), single(informational)],
-        del,
-        {},
-      );
-
-      expect(plan.writes).toEqual([]);
-      expect(skippedOf(plan, 'locked')).toBe(2);
-      expect(plan.balanceDeltas).toEqual([]);
-    });
-
-    it('строки долга и расчёта по признакам агрегата тоже locked, даже если флаг не поднят', () => {
-      const withDebt = Transaction.createExpense(
-        'd1',
-        USER,
-        'A',
-        'cafe',
-        10,
-        'UZS',
-        NOW,
-        undefined,
-        false,
-        'debt-1',
-      );
-      const withSettlement = Transaction.createIncome(
-        's1',
-        USER,
-        'A',
-        'cafe',
-        10,
-        'UZS',
-        NOW,
-        undefined,
-        false,
-        undefined,
-        false,
-        'settlement-1',
-      );
-      const plan = planBulk([single(withDebt), single(withSettlement)], del, {});
-
-      expect(plan.writes).toEqual([]);
-      expect(skippedOf(plan, 'locked')).toBe(2);
-    });
-
-    it('корректировка locked: баланс её не разворачивается массовой правкой', () => {
-      const plan = planBulk([single(adjustment('adj1', 'A', 10))], del, {});
+    it('позиции с замком не удаляются', () => {
+      const plan = planBulk([item([expense('e1', 'A', 5)], undefined, true)], del, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'locked')).toBe(1);
+      expect(plan.balanceDeltas).toEqual([]);
     });
 
     it('дельты разных позиций суммируются и взаимно гасящиеся записи опускаются', () => {
@@ -787,7 +742,7 @@ describe('planBulk', () => {
         single(expense('e2', 'B', 50, { category: 'transport', description: 'обед #кафе' })),
         single(income('i1', 'A', 30)),
         single(transfer('t1', 'A', 'C', 10)),
-        single(adjustment('adj1', 'A', 5)),
+        item([adjustment('adj1', 'A', 5)], undefined, true),
         item(pair(expense('p1', 'A', 60), expense('p2', 'C', 40))),
         item(pair(expense('q1', 'B', 60), expense('q2', 'C', 40), 'grp-2')),
         item(pair(expense('r1', 'A', 60), expense('r2', 'C', 40), 'grp-3'), ['r1']),

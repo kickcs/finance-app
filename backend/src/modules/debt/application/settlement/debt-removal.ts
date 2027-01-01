@@ -1,6 +1,8 @@
 import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
-import { loadOwnedDebt, lockDebts } from './debt-lock';
+import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
+import { loadOwnedDebt, lockDebts } from '../debt-lock';
+import { lockRecordsWithAccounts } from '../record-locks';
 import type { SettlementDeps } from './settlement-deps';
 import { deleteRecords, reverseSettlement } from './settlement-reversal';
 
@@ -62,8 +64,8 @@ async function ownsSourceTransaction(manager: EntityManager, debt: Debt): Promis
 }
 
 /**
- * Запирает все записи, которые уйдут с долгом, до первого замка счёта. Правка операции берёт замки
- * в том же порядке, иначе удаление и правка ждали бы друг друга по кругу.
+ * Запирает все записи, которые уйдут с долгом, и их счета. Правка операции берёт замки в том же
+ * порядке, иначе удаление и правка ждали бы друг друга по кругу.
  */
 async function lockRecords(manager: EntityManager, debt: Debt): Promise<void> {
   const linked = [
@@ -72,20 +74,27 @@ async function lockRecords(manager: EntityManager, debt: Debt): Promise<void> {
     debt.feeTransactionId,
     debt.sourceTransactionId,
   ];
-  await manager.query(
+  const rows = await manager.query<{ id: string }[]>(
     `SELECT id FROM transactions
-     WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (
-       SELECT settlement_id FROM transactions WHERE debt_id = $1 AND settlement_id IS NOT NULL
-     )
-     ORDER BY id FOR UPDATE`,
-    [debt.id, linked.filter((id): id is string => !!id)],
+     WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (${DEBT_SETTLEMENT_IDS})
+       OR payment_group_id IN (SELECT payment_group_id FROM transactions WHERE id = $3)`,
+    [debt.id, linked.filter((id): id is string => !!id), debt.sourceTransactionId],
+  );
+  await lockRecordsWithAccounts(
+    manager,
+    rows.map((row) => row.id),
   );
 }
 
 /** Всё, что осталось от долга после расчётов: свои записи, выдача, закрытие, чек, комиссия. */
-async function remainingRecords(manager: EntityManager, debt: Debt): Promise<string[]> {
+async function remainingRecords(
+  manager: EntityManager,
+  debt: Debt,
+  keepSource: boolean,
+): Promise<string[]> {
   const linked = [debt.transactionId, debt.closeTransactionId, debt.feeTransactionId];
-  if (await ownsSourceTransaction(manager, debt)) linked.push(debt.sourceTransactionId);
+  if (!keepSource && (await ownsSourceTransaction(manager, debt)))
+    linked.push(debt.sourceTransactionId);
 
   // Один запрос заодно убирает дубли и уже удалённые записи.
   const rows = await manager.query<{ id: string }[]>(
@@ -96,6 +105,13 @@ async function remainingRecords(manager: EntityManager, debt: Debt): Promise<str
   return rows.map((row) => row.id);
 }
 
+export interface RemoveDebtOptions {
+  /** Внешняя транзакция БД. */
+  manager?: EntityManager;
+  /** Расход, из которого выделена доля, остаётся, даже если участник был последним. */
+  keepSource?: boolean;
+}
+
 /**
  * Удаляет долг со всеми записями одной транзакцией БД. Расчёты, затронувшие и
  * другие долги, отменяются штатно — с проверкой порядка по этим долгам.
@@ -104,8 +120,9 @@ export async function removeDebtWithRecords(
   deps: SettlementDeps,
   userId: string,
   debtId: string,
+  { manager: outerManager, keepSource = false }: RemoveDebtOptions = {},
 ): Promise<void> {
-  await deps.dataSource.transaction(async (manager) => {
+  await runInTransaction(deps.dataSource, outerManager, async (manager) => {
     const known = await lockDebts(
       deps.debtRepository,
       manager,
@@ -131,7 +148,7 @@ export async function removeDebtWithRecords(
       await reverseSettlement(deps, userId, settlement_id, manager);
     }
 
-    await deleteAll(await remainingRecords(manager, debt));
+    await deleteAll(await remainingRecords(manager, debt, keepSource));
     await deps.debtRepository.delete(debtId, manager);
   });
 }

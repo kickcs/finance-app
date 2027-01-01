@@ -45,12 +45,14 @@ export type BulkAction =
 
 /**
  * Одна позиция ленты: строка или обе половины пары оплаты (`paymentGroupId`).
- * `selectedIds` — какие из `rows` попали в выборку; `locked` — серверный признак «вне правки».
+ * `selectedIds` — какие из `rows` попали в выборку; `locked` — признак «вне правки» из запроса,
+ * план его не переспрашивает; `debtFee` — комиссия Долга.
  */
 export interface BulkItem {
   rows: Transaction[];
   selectedIds: string[];
   locked: boolean;
+  debtFee: boolean;
 }
 
 export interface BulkContext {
@@ -101,7 +103,8 @@ export function planBulk(items: BulkItem[], action: BulkAction, ctx: BulkContext
   const plan = new PlanBuilder(items.flatMap((item) => item.selectedIds));
 
   for (const item of items) {
-    if (isLocked(item)) {
+    // Комиссия Долга — всегда расход: переводом она стать не может.
+    if (item.locked || (item.debtFee && resolved.kind === 'transfer')) {
       plan.skip('locked', item.rows);
       continue;
     }
@@ -157,20 +160,6 @@ function resolveCategoryType(categoryId: string, ctx: BulkContext): 'income' | '
     throw new BadRequestException('Категория должна быть расходной или доходной');
   }
   return category.type;
-}
-
-/** Замок сервера плюс признаки, видимые в самом агрегате: их массовая правка не трогает никогда. */
-function isLocked(item: BulkItem): boolean {
-  return (
-    item.locked ||
-    item.rows.some(
-      (row) =>
-        row.isInformational ||
-        row.type.isAdjustment() ||
-        row.debtId !== null ||
-        row.settlementId !== null,
-    )
-  );
 }
 
 /** Категория пишется построчно: у пары обе половины в `rows`. */

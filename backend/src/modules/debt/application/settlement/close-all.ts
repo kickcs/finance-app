@@ -14,7 +14,7 @@ import {
   type CloseAllPlanOptions,
   type PaymentPlan,
 } from './settlement-plan';
-import { lockDebts, type LockedDebts } from './debt-lock';
+import { lockDebts, type LockedDebts } from '../debt-lock';
 import type { SettlementDeps } from './settlement-deps';
 import {
   loadOpenDebt,

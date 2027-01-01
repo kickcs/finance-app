@@ -23,7 +23,7 @@ export class GetDebtsPaginatedDto {
 
   @IsOptional()
   @IsIn(['active', 'closed'])
-  status?: string;
+  status?: 'active' | 'closed';
 
   @IsOptional()
   @IsString()

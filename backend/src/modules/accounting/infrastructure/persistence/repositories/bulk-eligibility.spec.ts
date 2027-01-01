@@ -11,13 +11,13 @@ describe('lockedForBulkSql', () => {
     expect(sql).not.toMatch(/\bt\.(is_informational|debt_id|id)\b/);
   });
 
-  it('проверяет все ссылки долга на строку', () => {
+  it('проверяет ссылки долга на строку; комиссия свободна', () => {
     const sql = lockedForBulkSql('t');
 
     expect(sql).toContain('transaction_id = t.id');
     expect(sql).toContain('source_transaction_id = t.id');
-    expect(sql).toContain('fee_transaction_id = t.id');
     expect(sql).toContain('close_transaction_id = t.id');
+    expect(sql).not.toContain('fee_transaction_id');
   });
 
   it('отвергает алиас, который нельзя безопасно вставить в SQL', () => {

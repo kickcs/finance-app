@@ -17,6 +17,9 @@ import {
   CloseAllDebtsDto,
   PreviewCloseAllDto,
   CreateDebtDto,
+  IssueDebtDto,
+  SplitExpenseDto,
+  ChangeSplitDto,
   UpdateDebtDto,
   GetDebtsPaginatedDto,
   OffsetDebtsDto,
@@ -25,6 +28,9 @@ import {
 import {
   CloseAllDebtsCommand,
   CreateDebtCommand,
+  IssueDebtCommand,
+  SplitExpenseCommand,
+  ChangeSplitCommand,
   UpdateDebtCommand,
   DeleteDebtCommand,
   ReopenDebtCommand,
@@ -125,6 +131,71 @@ export class DebtsController {
     @Param('settlementId', ParseUUIDPipe) settlementId: string,
   ): Promise<void> {
     await this.commandBus.execute(new ReverseSettlementCommand(settlementId, userId));
+  }
+
+  /** Долг вместе с операцией и комиссией; id придумывает клиент, повтор с ним ничего не пишет. */
+  @Post('issue')
+  async issue(@CurrentUser('sub') userId: string, @Body() dto: IssueDebtDto): Promise<unknown> {
+    return this.commandBus.execute(
+      new IssueDebtCommand(userId, {
+        id: dto.id,
+        transactionId: dto.transactionId ?? undefined,
+        debtType: dto.debtType,
+        personName: dto.personName,
+        amount: dto.amount,
+        currency: dto.currency,
+        accountId: dto.accountId ?? undefined,
+        date: new Date(dto.date),
+        name: dto.name ?? undefined,
+        description: dto.description ?? undefined,
+        isPrivate: dto.isPrivate ?? undefined,
+        nextPaymentDate: dto.nextPaymentDate ? new Date(dto.nextPaymentDate) : undefined,
+        feeAmount: dto.feeAmount ?? 0,
+      }),
+    );
+  }
+
+  @Post('split')
+  async split(@CurrentUser('sub') userId: string, @Body() dto: SplitExpenseDto): Promise<unknown> {
+    const { transaction, participants } = dto;
+    return this.commandBus.execute(
+      new SplitExpenseCommand(
+        userId,
+        {
+          ...transaction,
+          date: new Date(transaction.date),
+          description: transaction.description ?? undefined,
+          secondPart: transaction.secondPart ?? undefined,
+        },
+        participants.map((participant) => ({
+          ...participant,
+          name: participant.name ?? undefined,
+        })),
+      ),
+    );
+  }
+
+  // Объявлен до `:id`, иначе Nest примет "split" за идентификатор долга.
+  @Patch('split/:transactionId')
+  async changeSplit(
+    @CurrentUser('sub') userId: string,
+    @Param('transactionId', ParseUUIDPipe) transactionId: string,
+    @Body() dto: ChangeSplitDto,
+  ): Promise<unknown> {
+    const { transaction } = dto;
+    return this.commandBus.execute(
+      new ChangeSplitCommand(
+        userId,
+        transactionId,
+        transaction && {
+          ...transaction,
+          date: transaction.date ? new Date(transaction.date) : undefined,
+        },
+        (dto.add ?? []).map((added) => ({ ...added, name: added.name ?? undefined })),
+        dto.update ?? [],
+        dto.remove ?? [],
+      ),
+    );
   }
 
   @Get(':id')
