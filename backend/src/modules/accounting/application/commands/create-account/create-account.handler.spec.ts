@@ -4,6 +4,7 @@ import { CreateAccountCommand } from './create-account.command';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { DataSource } from 'typeorm';
+import { PostingService } from '../../posting';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
@@ -19,13 +20,18 @@ describe('CreateAccountHandler', () => {
     findOwner: jest.fn(),
     updateOrder: jest.fn(),
   };
+  const saveMany = jest.fn();
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreateAccountHandler,
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
-        { provide: TRANSACTION_REPOSITORY, useValue: { saveMany: jest.fn() } },
-        { provide: DataSource, useValue: { transaction: jest.fn() } },
+        { provide: TRANSACTION_REPOSITORY, useValue: { saveMany, deleteMany: jest.fn() } },
+        {
+          provide: DataSource,
+          useValue: { transaction: (work: (manager: object) => Promise<unknown>) => work({}) },
+        },
+        PostingService,
         UsdValuationService,
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
       ],
@@ -74,6 +80,27 @@ describe('CreateAccountHandler', () => {
     expect(result.balances).toHaveLength(2);
     expect(result.balances.map((b) => b.currency)).toContain('USD');
     expect(result.balances.map((b) => b.currency)).toContain('EUR');
+  });
+
+  it('криптовалюта зачисляется один раз — начальной позицией, валюта задаётся сразу', async () => {
+    const command = new CreateAccountCommand('user-1', 'Cold', 'wallet', '#000', 'basic', 0, [
+      { currency: 'CRYPTO:BITCOIN', balance: 0.123456784 },
+      { currency: 'USD', balance: 50 },
+      { currency: 'CRYPTO:DUST', balance: 1e-10 },
+    ]);
+
+    const result = await handler.execute(command);
+
+    expect(result.balances.map((b) => [b.currency, b.balance])).toEqual([
+      ['CRYPTO:BITCOIN', 0.12345678],
+      ['USD', 50],
+      ['CRYPTO:DUST', 0],
+    ]);
+    expect(saveMany).toHaveBeenCalledTimes(1);
+    expect(saveMany).toHaveBeenCalledWith(
+      [expect.objectContaining({ currency: 'CRYPTO:BITCOIN', amountValue: 0.12345678 })],
+      expect.anything(),
+    );
   });
 
   it('should create account with no initial balances', async () => {
