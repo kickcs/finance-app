@@ -1,7 +1,5 @@
 import type { Transaction } from '../../domain/aggregates/transaction';
-import { BalanceCalculationService } from '../../domain/services/balance-calculation.service';
-import { BalanceLedger, type BalanceDelta } from './balance-ledger';
-import type { BulkUndoRow, BulkUndoRowState } from './bulk-undo.token';
+import type { BulkUndoRowState } from './bulk-undo.token';
 
 /** Поля строки, которые правка вправе менять и которые отмена сверяет и возвращает. */
 export function snapshotRow(transaction: Transaction): BulkUndoRowState {
@@ -22,14 +20,4 @@ export function snapshotRow(transaction: Transaction): BulkUndoRowState {
 
 export function sameRowState(a: BulkUndoRowState, b: BulkUndoRowState): boolean {
   return (Object.keys(a) as (keyof BulkUndoRowState)[]).every((key) => a[key] === b[key]);
-}
-
-/** Что нужно сделать с остатками, чтобы строки из состояния `after` вернулись в `before`. */
-export function undoBalanceDeltas(rows: BulkUndoRow[]): BalanceDelta[] {
-  const ledger = new BalanceLedger();
-  for (const row of rows) {
-    ledger.addEffects(BalanceCalculationService.balanceEffects(row.before), 1);
-    ledger.addEffects(BalanceCalculationService.balanceEffects(row.after), -1);
-  }
-  return ledger.deltas();
 }

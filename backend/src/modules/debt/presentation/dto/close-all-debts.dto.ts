@@ -39,6 +39,11 @@ export class PreviewCloseAllDto {
 }
 
 export class CloseAllDebtsDto extends PreviewCloseAllDto {
+  /** Ключ повтора: становится id Расчёта. */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @IsUUID()
   accountId!: string;
 

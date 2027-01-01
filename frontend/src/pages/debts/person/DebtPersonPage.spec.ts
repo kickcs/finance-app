@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { QueryClient } from '@tanstack/vue-query';
 import { http, HttpResponse, delay } from 'msw';
 import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
 import { makeDebt } from '@/test/fixtures/debt';
 import {
@@ -11,7 +12,7 @@ import {
   type CloseAllBody,
   type MockDebtResponse,
 } from '@/test/mocks/handlers/debts';
-import { debtQueryKeys, type Debt } from '@/entities/debt';
+import { debtQueryKeys, foldDebtsIntoPeople, type Debt } from '@/entities/debt';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { hasSharedElement } from '@/shared/lib/view-transition';
@@ -99,7 +100,10 @@ const routes = [
 
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function render({ cached = [tickets, laptop, counter] as Debt[] | null } = {}) {
+async function render({
+  cached = [tickets, laptop, counter] as Debt[] | null,
+  person = 'Алексей',
+} = {}) {
   // Кэш живёт, пока тест не кончится: иначе gcTime 0 снёс бы его до монтирования.
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
@@ -109,7 +113,7 @@ async function render({ cached = [tickets, laptop, counter] as Debt[] | null } =
   const router = createTestRouter(routes);
   await router.push({
     name: 'debt-person',
-    params: { person: 'Алексей' },
+    params: { person },
     query: { direction: 'given' },
   });
   wrapper = renderWithProviders(DebtPersonPage, {
@@ -198,10 +202,58 @@ describe('DebtPersonPage', () => {
     expect(text('debt-meter')).toContain('Вернул 500 000 из 3 400 000');
   });
 
+  it('имя в другом регистре — тот же человек: сумма равна строке списка', async () => {
+    const debts = [
+      makeDebt({ id: 'i1', person_name: 'Иван', remaining_amount: 300_000 }),
+      makeDebt({ id: 'i2', person_name: ' иван ', remaining_amount: 200_000 }),
+      makeDebt({ id: 'p1', person_name: 'Пётр', remaining_amount: 70_000 }),
+      makeDebt({ id: 'i3', person_name: 'ИВАН', is_closed: true, remaining_amount: 0 }),
+    ];
+    const [open, settled] = [debts.slice(0, 3), debts.slice(3)];
+    server.use(
+      http.get('*/api/debts', ({ request }) =>
+        HttpResponse.json(byStatus(request, open.map(toResponse), settled.map(toResponse))),
+      ),
+    );
+    await render({ cached: open, person: 'иван' });
+    await flushPromises();
+
+    const row = foldDebtsIntoPeople(open, (amount) => amount).find((p) => p.key === 'иван')!;
+    expect(row.net).toBe(500_000);
+    expect(text('person-note-amount')).toBe('500 000 UZS');
+  });
+
   it('встречный долг — строкой с «Зачесть»', async () => {
     await render();
     expect(text('person-note-counter')).toContain('Вы тоже должны ему 200 000');
     expect(wrapper!.find('[data-testid="person-note-offset"]').exists()).toBe(true);
+  });
+
+  it('Зачёт берёт долги под любым написанием имени — столько же, сколько сервер', async () => {
+    let body: unknown = null;
+    server.use(
+      http.post('*/api/debts/offset', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ personName: '', currency: 'UZS', offsetAmount: 0, debts: [] });
+      }),
+    );
+    const upper = { ...tickets, person_name: 'АЛЕКСЕЙ ', remaining_amount: 100_000 };
+    const lower = { ...counter, id: 'd', person_name: ' алексей', remaining_amount: 300_000 };
+    await render({ cached: [upper, laptop, counter, lower] });
+
+    expect(text('person-note-counter')).toContain('Вы тоже должны ему 500 000');
+    await wrapper!.get('[data-testid="person-note-offset"]').trigger('click');
+    await flushPromises();
+    const dialog = wrapper!.findComponent({ name: 'OffsetDebtsModal' });
+    expect(dialog.props('position')).toEqual({
+      currency: 'UZS',
+      given: 2_000_000,
+      taken: 500_000,
+      offsetAmount: 500_000,
+    });
+    dialog.vm.$emit('confirm');
+    await flushPromises();
+    expect(body).toMatchObject({ personName: 'Алексей', currency: 'UZS' });
   });
 
   it('«Вернул всё» сразу закрывает все долги стороны, «Отменить» в тосте снимает расчёт', async () => {
@@ -364,6 +416,77 @@ describe('DebtPersonPage', () => {
     await wrapper!.get('[data-testid="settle-part-btn"]').trigger('click');
     await flushPromises();
     expect(text('keypad-amount-display').replace(/\s/g, '')).toBe('0');
+  });
+
+  describe('ответ на запись потерян, долги на экране прежние', () => {
+    function serveLedger() {
+      const ledger = createDebtLedger();
+      for (const debt of [tickets, laptop, counter]) ledger.debts.set(debt.id, toResponse(debt));
+      server.use(...ledger.handlers);
+      ledger.dropNext('after');
+      return ledger;
+    }
+
+    async function payPart(...keys: string[]) {
+      await wrapper!.get('[data-testid="settle-part-btn"]').trigger('click');
+      await flushPromises();
+      for (const key of keys) {
+        await wrapper!.get(`[data-testid="keypad-key-${key}"]`).trigger('click');
+      }
+      await wrapper!.get('[data-testid="settle-submit"]').trigger('click');
+    }
+
+    const alreadyRecorded = expect.objectContaining({ title: 'Уже записано' });
+
+    it('повтор платежа не пишет второй, записанный можно отменить', async () => {
+      const ledger = serveLedger();
+      await render();
+      await flushPromises();
+      await payPart('4', '0', '000');
+      await vi.waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'Не удалось записать' }),
+        ),
+      );
+      await payPart('4', '0', '000');
+
+      await vi.waitFor(() => expect(toastSpy).toHaveBeenLastCalledWith(alreadyRecorded));
+      expect(ledger.settlements.size).toBe(1);
+      expect(toastSpy.mock.lastCall![0].action.label).toBe('Отменить');
+    });
+
+    it('после «Уже записано» следующий платёж — новый', async () => {
+      const ledger = serveLedger();
+      await render();
+      await flushPromises();
+      for (const count of [1, 2, 3]) {
+        await payPart('4', '0', '000');
+        await vi.waitFor(() => expect(ledger.bodies.settle).toHaveLength(count));
+        await vi.waitFor(() =>
+          expect(toastSpy).not.toHaveBeenLastCalledWith(
+            expect.objectContaining({ variant: 'pending' }),
+          ),
+        );
+      }
+      expect(ledger.settlements.size).toBe(2);
+    });
+
+    it('повтор Зачёта не проводит второй', async () => {
+      const ledger = serveLedger();
+      await render();
+      await wrapper!.get('[data-testid="person-note-offset"]').trigger('click');
+      const dialog = wrapper!.findComponent({ name: 'OffsetDebtsModal' });
+      dialog.vm.$emit('confirm');
+      await vi.waitFor(() =>
+        expect(toastSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ title: 'Не удалось зачесть долги' }),
+        ),
+      );
+      dialog.vm.$emit('confirm');
+
+      await vi.waitFor(() => expect(toastSpy).toHaveBeenLastCalledWith(alreadyRecorded));
+      expect(ledger.settlements.size).toBe(1);
+    });
   });
 
   it('тап по долгу открывает его экран', async () => {

@@ -11,7 +11,6 @@ export {
   type BulkUpdateRequest,
   type BulkResult,
   type BulkSkipReason,
-  type MonthlyStats,
   type AnalyticsStats,
   type CategoryBreakdown,
   type Hashtag,
@@ -30,10 +29,11 @@ export {
   snapshotTransactionCaches,
   restoreTransactionCaches,
   patchTransactionInCaches,
-  removeTransactionFromCaches,
   removeTransactionsFromCaches,
   shrinkSummaryCaches,
   cachedFilterRows,
   applyTransactionUpdateToCaches,
-  prependTransactionToRecent,
+  insertOperation,
+  refreshAfterOperation,
 } from './transactionCache';
+export { undoOperation } from './undoOperation';

@@ -83,7 +83,7 @@ const filteredPeople = computed(() => {
 const canCreate = computed(() => {
   const name = query.value.trim();
   if (!name) return false;
-  return !people.value.some((p) => p.name.trim().toLowerCase() === name.toLowerCase());
+  return !people.value.some((p) => personKey(p.name) === personKey(name));
 });
 
 /** Сумма того, что должны вам; встречные долги уже свёрнуты в нетто по человеку. */

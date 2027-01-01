@@ -1,0 +1,107 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CommandBus, QueryBus } from '@nestjs/cqrs';
+import { DataSource } from 'typeorm';
+import type { toTransactionResponse } from '../../../accounting/application/helpers/to-transaction-response';
+import { GetTransactionByIdQuery } from '../../../accounting/application/queries/get-transaction-by-id/get-transaction-by-id.query';
+import type { Debt } from '../../domain/aggregates/debt';
+import { DEBT_REPOSITORY, IDebtRepository } from '../../domain/repositories';
+import type { ChangeSplitCommand } from '../commands/change-split/change-split.command';
+import type { CreateDebtCommand } from '../commands/create-debt/create-debt.command';
+import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
+import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
+import type { UpdateDebtCommand } from '../commands/update-debt/update-debt.command';
+import { LinkedRecordsService, RecordKeysService } from '../linked-records';
+import { DebtResponseMapper, type DebtResponseDto } from '../mappers/debt-response.mapper';
+import { DebtSettlementService } from '../settlement';
+import { changeSplit } from './change-split';
+import { editDebt } from './edit-debt';
+import type { IssuanceDeps } from './issuance-deps';
+import { issueDebt, recordDebt } from './issue-debt';
+import { splitExpense } from './split-expense';
+
+type TransactionResponse = ReturnType<typeof toTransactionResponse>;
+
+export interface IssueDebtResultDto {
+  debt: DebtResponseDto;
+  transaction: TransactionResponse | null;
+}
+
+export interface SplitExpenseResultDto {
+  transaction: TransactionResponse;
+  debts: DebtResponseDto[];
+}
+
+/**
+ * Появление и правка Долга вместе с деньгами за ним: операция выдачи, комиссия, расход, из которого
+ * выделены доли. Каждый вызов — одна транзакция БД, и порядок замков везде один: долги, операции, счета.
+ */
+@Injectable()
+export class DebtIssuanceService {
+  private readonly deps: IssuanceDeps;
+
+  constructor(
+    @Inject(DEBT_REPOSITORY) debtRepository: IDebtRepository,
+    commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+    dataSource: DataSource,
+    linkedRecords: LinkedRecordsService,
+    recordKeys: RecordKeysService,
+    settlement: DebtSettlementService,
+  ) {
+    this.deps = { debtRepository, commandBus, dataSource, linkedRecords, recordKeys, settlement };
+  }
+
+  async issue(command: IssueDebtCommand): Promise<IssueDebtResultDto> {
+    const debt = await issueDebt(this.deps, command);
+    return {
+      debt: DebtResponseMapper.toResponse(debt),
+      transaction: debt.transactionId
+        ? await this.findTransaction(debt.transactionId, command.userId)
+        : null,
+    };
+  }
+
+  /** Долг без своей операции или с операцией, которую клиент записал сам. */
+  async record(command: CreateDebtCommand): Promise<DebtResponseDto> {
+    return DebtResponseMapper.toResponse(await recordDebt(this.deps, command));
+  }
+
+  async edit(command: UpdateDebtCommand): Promise<DebtResponseDto> {
+    return DebtResponseMapper.toResponse(await editDebt(this.deps, command));
+  }
+
+  async split(command: SplitExpenseCommand): Promise<SplitExpenseResultDto> {
+    const debts = await splitExpense(this.deps, command);
+    return this.splitResponse(command.expense.id, command.userId, debts);
+  }
+
+  async changeSplit(command: ChangeSplitCommand): Promise<SplitExpenseResultDto> {
+    const debts = await changeSplit(this.deps, command);
+    return this.splitResponse(command.transactionId, command.userId, debts);
+  }
+
+  private async splitResponse(
+    transactionId: string,
+    userId: string,
+    debts: Debt[],
+  ): Promise<SplitExpenseResultDto> {
+    return {
+      transaction: await this.loadTransaction(transactionId, userId),
+      debts: DebtResponseMapper.toResponseList(debts),
+    };
+  }
+
+  /** Операцию закрытого долга могли удалить: повтор выдачи всё равно отвечает долгом. */
+  private async findTransaction(id: string, userId: string): Promise<TransactionResponse | null> {
+    try {
+      return await this.loadTransaction(id, userId);
+    } catch (error) {
+      if (error instanceof NotFoundException) return null;
+      throw error;
+    }
+  }
+
+  private loadTransaction(id: string, userId: string): Promise<TransactionResponse> {
+    return this.queryBus.execute(new GetTransactionByIdQuery(id, userId));
+  }
+}

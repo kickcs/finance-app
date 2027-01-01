@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
-import type { BulkAction } from '@/entities/transaction';
+import { balanceIn, type BulkAction } from '@/entities/transaction';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { IconBadge, Skeleton, UIcon } from '@/shared/ui';
 import { actionTexts, opsCount, skipReasonText } from '../model/bulkTexts';
@@ -58,7 +58,7 @@ const balanceRows = computed(() =>
   (result.value?.balance_deltas ?? []).map((d) => {
     const account = props.accounts.find((a) => a.id === d.account_id);
     // Нет строки в этой валюте — считаем от нуля.
-    const before = account?.balances.find((b) => b.currency === d.currency)?.balance ?? 0;
+    const before = balanceIn(account, d.currency);
     const format = (value: number) => formatCurrency(value, d.currency, { showSymbol: false });
     return {
       key: `${d.account_id}:${d.currency}`,

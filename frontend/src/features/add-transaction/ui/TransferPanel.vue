@@ -10,9 +10,9 @@ import {
 } from '@/shared/lib/format/currency';
 import { useExchangeRates } from '@/shared/api';
 import type { AccountWithBalances } from '@/entities/account';
+import { balanceIn, hasCryptoSide, transferFee } from '@/entities/transaction/lib/operationBalance';
 import type { TransactionFormData } from '../model/useTransactionForm';
 import { usePanelState } from '../model/usePanelState';
-import { hasCryptoSide } from '../model/transferFee';
 import HeroAmount from './HeroAmount.vue';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 
@@ -85,9 +85,7 @@ const targetAccountCurrencies = computed(() => {
 
 const targetBalance = computed(() => {
   if (!targetAccount.value || !props.formData.toCurrency) return undefined;
-  return (
-    targetAccount.value.balances.find((b) => b.currency === props.formData.toCurrency)?.balance ?? 0
-  );
+  return balanceIn(targetAccount.value, props.formData.toCurrency);
 });
 
 const showConversion = computed(
@@ -303,16 +301,7 @@ function handleRateChange(value: string) {
   }
 }
 
-const feeDisplayAmount = computed(() => {
-  if (
-    props.formData.feeType === 'percent' &&
-    props.formData.amount > 0 &&
-    props.formData.feeAmount > 0
-  ) {
-    return Math.round(((props.formData.amount * props.formData.feeAmount) / 100) * 100) / 100;
-  }
-  return props.formData.feeAmount;
-});
+const feeDisplayAmount = computed(() => transferFee({ ...props.formData, type: 'transfer' }));
 
 const rawFeeValue = ref(props.formData.feeAmount ? String(props.formData.feeAmount) : '');
 const isFeeInputFocused = ref(false);

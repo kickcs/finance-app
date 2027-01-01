@@ -1,20 +1,17 @@
-import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
 import { useToast, type ToastHandle } from '@/shared/ui';
-import type { AccountWithBalances } from '@/shared/api/database.types';
 import {
   transactionsApi,
-  prependTransactionToRecent,
-  removeTransactionFromCaches,
-  transactionToastText,
-  accountBalanceChange,
-  useOperationToast,
+  insertOperation,
+  refreshAfterOperation,
+  useOperationNotice,
 } from '@/entities/transaction';
-import { accountQueryKeys, applyBalanceDelta, useAccounts } from '@/entities/account';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { useAccounts } from '@/entities/account';
+import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
 
 export function useDashboardQuickActions(
   allCategories: ComputedRef<Array<{ id: string; name: string; icon: string; color: string }>>,
@@ -24,13 +21,13 @@ export function useDashboardQuickActions(
   const queryClient = useQueryClient();
   const { trigger: triggerKeyboard } = useKeyboardTrigger();
   const { toast } = useToast();
-  const operationToast = useOperationToast();
+  const operationNotice = useOperationNotice();
   const { getAccountById } = useAccounts(userId);
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
+      id: string;
       date: string;
-      isRetry: boolean;
       accountId: string;
       categoryId: string;
       amount: number;
@@ -38,6 +35,7 @@ export function useDashboardQuickActions(
       description: string;
     }) =>
       transactionsApi.create({
+        id: params.id,
         user_id: toValue(userId)!,
         account_id: params.accountId,
         category_id: params.categoryId,
@@ -49,24 +47,13 @@ export function useDashboardQuickActions(
       }),
     // Операцию и остаток правим сразу по ответу, не дожидаясь перезапроса: следующий тап
     // считает «до и после» от этого остатка.
-    onSuccess: (created, { isRetry }) => {
+    onSuccess: (created) => {
       const uid = toValue(userId);
-      // Первая попытка могла дойти, и тогда перезапрос уже принёс её в кэш.
-      if (!uid || isRetry) return;
-      prependTransactionToRecent(queryClient, uid, created);
-      queryClient.setQueryData<AccountWithBalances[]>(
-        accountQueryKeys.list(uid),
-        (old) =>
-          old && applyBalanceDelta(old, created.account_id, created.currency, -created.amount),
-      );
+      if (uid) insertOperation(queryClient, uid, created);
     },
     onSettled: () => {
       const uid = toValue(userId);
-      if (!uid) return;
-      void Promise.all([
-        invalidateTransactionRelated(queryClient, uid),
-        invalidateAccountRelated(queryClient, uid),
-      ]);
+      if (uid) void refreshAfterOperation(queryClient, uid);
     },
   });
 
@@ -90,16 +77,17 @@ export function useDashboardQuickActions(
     return map;
   });
 
-  /**
-   * `shown` и `date` — от прошлой попытки, когда это её «Повторить»: по той же дате запрос
-   * узнаётся как повтор.
-   */
+  /** `attempt` — от прошлой попытки, когда это её «Повторить»: она могла дойти. */
   async function createOneTap(
     action: QuickAction,
     amount: number,
-    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
-    { shown, date = new Date().toISOString() }: { shown?: ToastHandle; date?: string } = {},
+    attempt?: { shown: ToastHandle; key: RecordKey },
   ): Promise<void> {
+    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
+    const { shown, key = ref(null) } = attempt ?? {};
+    const date = key.value?.startedAt ?? new Date().toISOString();
+    const uid = toValue(userId);
+    if (!uid) return;
     const account = getAccountById(action.accountId);
     if (!account) {
       shown?.dismiss();
@@ -111,52 +99,29 @@ export function useDashboardQuickActions(
       return;
     }
 
-    const { currency, balance } = account.balances[0] ?? { currency: 'USD', balance: undefined };
-    const text = transactionToastText({
-      type: 'expense',
-      amount,
-      currency,
-      category: categoryMap.value.get(action.categoryId),
-      fallbackName: action.label,
-      accountName: account.name,
-    });
-    const after = balance === undefined ? undefined : balance - amount;
-    const change = accountBalanceChange(account.name, balance, after, currency);
-    const notice = operationToast.start(text, change, shown);
+    const currency = account.balances[0]?.currency ?? 'USD';
+    const { accountId, categoryId } = action;
+    const notice = operationNotice.start(
+      uid,
+      { type: 'expense', accountId, categoryId, amount, currency },
+      { shown, isRepeat: key.value !== null },
+    );
 
     try {
-      const created = await oneTapMutation.mutateAsync({
-        date,
-        isRetry: !!shown,
-        accountId: action.accountId,
-        categoryId: action.categoryId,
-        amount,
-        currency,
-        description: action.label,
-      });
-      notice.saved(() => undoOneTap(created.id));
+      const { recorded } = await recordOnce(key, (id) =>
+        oneTapMutation.mutateAsync({
+          id,
+          date,
+          accountId,
+          categoryId,
+          amount,
+          currency,
+          description: action.label,
+        }),
+      );
+      notice.saved(() => operationNotice.undo(uid, recorded));
     } catch (e) {
-      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date }));
-    }
-  }
-
-  async function undoOneTap(transactionId: string): Promise<boolean> {
-    const uid = toValue(userId);
-    if (!uid) return false;
-    removeTransactionFromCaches(queryClient, uid, transactionId);
-    try {
-      await transactionsApi.delete(transactionId);
-      void Promise.all([
-        invalidateTransactionRelated(queryClient, uid),
-        invalidateAccountRelated(queryClient, uid),
-      ]);
-      return true;
-    } catch (e) {
-      console.error('Failed to undo quick action transaction:', e);
-      // Undo failed server-side — resync so the optimistically removed row comes back.
-      void invalidateTransactionRelated(queryClient, uid);
-      operationToast.undoFailed();
-      return false;
+      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, key }));
     }
   }
 

@@ -17,6 +17,9 @@ import {
   CloseAllDebtsDto,
   PreviewCloseAllDto,
   CreateDebtDto,
+  IssueDebtDto,
+  SplitExpenseDto,
+  ChangeSplitDto,
   UpdateDebtDto,
   GetDebtsPaginatedDto,
   OffsetDebtsDto,
@@ -25,6 +28,9 @@ import {
 import {
   CloseAllDebtsCommand,
   CreateDebtCommand,
+  IssueDebtCommand,
+  SplitExpenseCommand,
+  ChangeSplitCommand,
   UpdateDebtCommand,
   DeleteDebtCommand,
   ReopenDebtCommand,
@@ -76,7 +82,9 @@ export class DebtsController {
   // Объявлен до `:id`, иначе Nest примет "offset" за идентификатор долга.
   @Post('offset')
   async offset(@CurrentUser('sub') userId: string, @Body() dto: OffsetDebtsDto): Promise<unknown> {
-    return this.commandBus.execute(new OffsetDebtsCommand(userId, dto.personName, dto.currency));
+    return this.commandBus.execute(
+      new OffsetDebtsCommand(userId, dto.personName, dto.currency, dto.id),
+    );
   }
 
   // Оба объявлены до `:id`, иначе Nest примет "close-all" за идентификатор долга.
@@ -87,6 +95,7 @@ export class DebtsController {
   ): Promise<unknown> {
     return this.commandBus.execute(
       new CloseAllDebtsCommand(userId, {
+        id: dto.id,
         debtIds: dto.debtIds,
         accountId: dto.accountId,
         date: dto.date ? new Date(dto.date) : new Date(),
@@ -127,6 +136,71 @@ export class DebtsController {
     await this.commandBus.execute(new ReverseSettlementCommand(settlementId, userId));
   }
 
+  /** Долг вместе с операцией и комиссией; id придумывает клиент, повтор с ним ничего не пишет. */
+  @Post('issue')
+  async issue(@CurrentUser('sub') userId: string, @Body() dto: IssueDebtDto): Promise<unknown> {
+    return this.commandBus.execute(
+      new IssueDebtCommand(userId, {
+        id: dto.id,
+        transactionId: dto.transactionId ?? undefined,
+        debtType: dto.debtType,
+        personName: dto.personName,
+        amount: dto.amount,
+        currency: dto.currency,
+        accountId: dto.accountId ?? undefined,
+        date: new Date(dto.date),
+        name: dto.name ?? undefined,
+        description: dto.description ?? undefined,
+        isPrivate: dto.isPrivate ?? undefined,
+        nextPaymentDate: dto.nextPaymentDate ? new Date(dto.nextPaymentDate) : undefined,
+        feeAmount: dto.feeAmount ?? 0,
+      }),
+    );
+  }
+
+  @Post('split')
+  async split(@CurrentUser('sub') userId: string, @Body() dto: SplitExpenseDto): Promise<unknown> {
+    const { transaction, participants } = dto;
+    return this.commandBus.execute(
+      new SplitExpenseCommand(
+        userId,
+        {
+          ...transaction,
+          date: new Date(transaction.date),
+          description: transaction.description ?? undefined,
+          secondPart: transaction.secondPart ?? undefined,
+        },
+        participants.map((participant) => ({
+          ...participant,
+          name: participant.name ?? undefined,
+        })),
+      ),
+    );
+  }
+
+  // Объявлен до `:id`, иначе Nest примет "split" за идентификатор долга.
+  @Patch('split/:transactionId')
+  async changeSplit(
+    @CurrentUser('sub') userId: string,
+    @Param('transactionId', ParseUUIDPipe) transactionId: string,
+    @Body() dto: ChangeSplitDto,
+  ): Promise<unknown> {
+    const { transaction } = dto;
+    return this.commandBus.execute(
+      new ChangeSplitCommand(
+        userId,
+        transactionId,
+        transaction && {
+          ...transaction,
+          date: transaction.date ? new Date(transaction.date) : undefined,
+        },
+        (dto.add ?? []).map((added) => ({ ...added, name: added.name ?? undefined })),
+        dto.update ?? [],
+        dto.remove ?? [],
+      ),
+    );
+  }
+
   @Get(':id')
   async findOne(@CurrentUser('sub') userId: string, @Param('id') id: string): Promise<unknown> {
     return this.queryBus.execute(new GetDebtByIdQuery(id, userId));
@@ -160,19 +234,24 @@ export class DebtsController {
   async update(
     @CurrentUser('sub') userId: string,
     @Param('id') id: string,
-    @Body() dto: UpdateDebtDto,
+    @Body() { withinExpense, ...dto }: UpdateDebtDto,
   ): Promise<unknown> {
     return this.commandBus.execute(
-      new UpdateDebtCommand(id, userId, {
-        ...dto,
-        nextPaymentDate:
-          dto.nextPaymentDate !== undefined
-            ? dto.nextPaymentDate
-              ? new Date(dto.nextPaymentDate)
-              : null
-            : undefined,
-        createdAt: dto.createdAt ? new Date(dto.createdAt) : undefined,
-      }),
+      new UpdateDebtCommand(
+        id,
+        userId,
+        {
+          ...dto,
+          nextPaymentDate:
+            dto.nextPaymentDate !== undefined
+              ? dto.nextPaymentDate
+                ? new Date(dto.nextPaymentDate)
+                : null
+              : undefined,
+          createdAt: dto.createdAt ? new Date(dto.createdAt) : undefined,
+        },
+        withinExpense,
+      ),
     );
   }
 
@@ -194,6 +273,7 @@ export class DebtsController {
         dto.settleWithWork ?? false,
         dto.workNote,
         dto.workCategoryId,
+        dto.id,
       ),
     );
   }

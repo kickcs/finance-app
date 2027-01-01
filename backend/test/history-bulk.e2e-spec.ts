@@ -820,7 +820,7 @@ describe('POST /transactions/bulk: массовая правка истории'
         toCurrency: 'UZS',
       });
       const locked = await seed({ amount: 777 });
-      await seedDebt(ctx, { feeTransactionId: locked });
+      await seedDebt(ctx, { closeTransactionId: locked });
 
       const res = await bulk({
         selection: { ids: [income, expense, transfer, locked] },

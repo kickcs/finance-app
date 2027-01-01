@@ -45,11 +45,30 @@ export function getTodayISO(): string {
   return toLocalISODate(new Date());
 }
 
+/** Местный день операции (YYYY-MM-DD) по её моменту. */
+export function operationDay(moment: string | number | Date): string {
+  return toLocalISODate(new Date(moment));
+}
+
 /**
- * Превращает дату из календаря (YYYY-MM-DD) в метку времени для бэкенда.
- * Якорь — полдень UTC: полночь бэкенд прочитал бы как предыдущие сутки в зонах
- * западнее Гринвича. Пустая дата означает «сейчас».
+ * Момент операции для выбранного дня. Время берётся у исходной записи, без неё — местный полдень:
+ * он дальше всего от границ суток. «Сегодня» не уходит позже текущего момента.
  */
-export function calendarDateToIso(date: string | null | undefined): string {
-  return date ? `${date}T12:00:00.000Z` : new Date().toISOString();
+export function operationMoment(
+  day: string | null | undefined,
+  original?: string | number | Date | null,
+): string {
+  const now = new Date();
+  if (!day) return now.toISOString();
+
+  const base = original ? new Date(original) : null;
+  if (base && operationDay(base) === day) return base.toISOString();
+
+  const isToday = day === operationDay(now);
+  if (!base && isToday) return now.toISOString();
+
+  const [year, month, date] = day.split('-').map(Number);
+  const moment = base ? new Date(base) : new Date(year, month - 1, date, 12);
+  moment.setFullYear(year, month - 1, date);
+  return (isToday && moment > now ? now : moment).toISOString();
 }

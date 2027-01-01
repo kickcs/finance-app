@@ -2,13 +2,8 @@ import { ref, computed, onMounted } from 'vue';
 import { useLocalStorage, useEventListener, useTimeoutFn } from '@vueuse/core';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { queryClient } from '@/shared/api/queryClient';
-import {
-  invalidateTransactionRelated,
-  invalidateAccountRelated,
-  invalidateSubscriptionRelated,
-} from '@/shared/api/invalidation';
+import { invalidateSubscriptionRelated } from '@/shared/api/invalidation';
 import { debtQueryKeys } from '@/entities/debt';
-import { budgetQueryKeys } from '@/entities/budget';
 import { quickActionQueryKeys } from '@/entities/quick-action';
 import { usePwaInstall } from '@/features/install-pwa';
 import { usePwaUpdateToast } from '@/shared/lib/composables/usePwaUpdate';
@@ -110,11 +105,9 @@ export function useDashboardPage({ settingsHint = true }: UseDashboardPageOption
     const uid = data.userId.value;
     if (!uid) return;
     await Promise.all([
-      invalidateTransactionRelated(queryClient, uid),
-      invalidateAccountRelated(queryClient, uid),
-      queryClient.invalidateQueries({ queryKey: debtQueryKeys.all }),
-      queryClient.invalidateQueries({ queryKey: budgetQueryKeys.all }),
+      // Операции, счета и бюджеты уже внутри: второй сброс отправил бы те же запросы дважды.
       invalidateSubscriptionRelated(queryClient, uid),
+      queryClient.invalidateQueries({ queryKey: debtQueryKeys.all }),
       // Быстрые действия рендерятся прямо на дашборде — потянуть-обновить
       // должен подхватывать и их, иначе правки с другого устройства не видны.
       queryClient.invalidateQueries({ queryKey: quickActionQueryKeys.all }),

@@ -1,5 +1,4 @@
 import type { AccountWithBalances } from '@/entities/account';
-import { isCreditCard } from '@/entities/account/model/creditCard';
 import {
   formatCoinQuantity,
   formatUsdEstimate,
@@ -15,7 +14,7 @@ import {
   isFiatCurrencyCode,
   roundAmount,
 } from '@/shared/lib/format/currency';
-import { toLocalISODate } from '@/shared/lib/date';
+import { operationDay } from '@/shared/lib/date';
 
 /** Предел DTO бэкенда: больше суммы он не примет. */
 export const MAX_AMOUNT = 1e12;
@@ -55,17 +54,6 @@ export function rateCheck(gave: RateSide, got: RateSide): AddCryptoCheck {
     seam: line ? { ...line, state: 'rate' } : { main: '', deviation: null, state: 'idle' },
     canSubmit: true,
   };
-}
-
-/**
- * Сколько можно списать: у кредитки — лимит плюс баланс (минус на ней — уже долг банку). `null` —
- * предела не знаем (кредитка без лимита), проверять нечего.
- */
-export function spendableBalance(account: AccountWithBalances, currency: string): number | null {
-  const balance = account.balances.find((b) => b.currency === currency)?.balance ?? 0;
-  if (!isCreditCard(account)) return balance;
-  const limit = account.credit_limit;
-  return typeof limit === 'number' && limit > 0 ? limit + balance : null;
 }
 
 /**
@@ -200,8 +188,7 @@ export function findLinkCandidates(
         item.currency === query.currency &&
         item.amount !== null &&
         Math.abs(Math.abs(item.amount) - query.amount) < 1 &&
-        calendarDayDistance(toLocalISODate(new Date(importMoment(item))), query.date) <=
-          LINK_WINDOW_DAYS,
+        calendarDayDistance(operationDay(importMoment(item)), query.date) <= LINK_WINDOW_DAYS,
     )
     .sort((a, b) => Date.parse(importMoment(b)) - Date.parse(importMoment(a)));
 }

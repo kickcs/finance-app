@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import {
+  alreadyRecordedToast,
   debtsApi,
   quoteDebtTitle,
   sumByCurrency,
@@ -12,6 +13,7 @@ import {
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
+import { createRecordKeys } from '@/shared/api/recordOnce';
 import { formatCurrency, MASKED_AMOUNT } from '@/shared/lib/format/currency';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { useHaptics } from '@/shared/lib/haptics';
@@ -27,7 +29,7 @@ export interface SettlePartSubmit
 /**
  * Итог записи. `rejected` — сервер ответил отказом, значит ничего не записано.
  */
-export type SettleOutcome = { ok: true; result: CloseAllResult } | { ok: false; rejected: boolean };
+export type SettleOutcome = { ok: true } | { ok: false; rejected: boolean };
 
 /** Набранное в шторке вместе с долгами, которые оно гасит. */
 export type SettleRequest = { debts: Debt[] } & SettlePartSubmit;
@@ -50,6 +52,8 @@ export function useSettleDebts(userId: () => string | null) {
   const { toast } = useToast();
   const { trigger } = useHaptics();
   const isSettling = ref(false);
+  // Ключ — на набор долгов: на экране можно перейти к другому человеку.
+  const keyOf = createRecordKeys();
 
   async function undo(settlementId: string): Promise<boolean> {
     const uid = userId();
@@ -77,20 +81,18 @@ export function useSettleDebts(userId: () => string | null) {
     isSettling.value = true;
     const shown = toast({ title: 'Записываем', variant: 'pending' });
     try {
-      const result = await commitCloseAll(uid, input);
+      const key = keyOf([...input.debt_ids].sort().join());
+      const { result, earlier } = await commitCloseAll(uid, input, key);
       trigger('success');
+      const settlementId = earlier ? earlier.settlement_id : result.settlement_id;
       shown.update({
-        ...describe(result),
-        variant: 'undo',
-        action: {
-          label: 'Отменить',
-          doneTitle: 'Отменили',
-          onClick: () => undo(result.settlement_id),
-        },
+        ...(earlier ? alreadyRecordedToast(earlier) : { ...describe(result), variant: 'undo' }),
+        action: settlementId
+          ? { label: 'Отменить', doneTitle: 'Отменили', onClick: () => undo(settlementId) }
+          : undefined,
       });
-      return { ok: true, result };
+      return { ok: true };
     } catch (e) {
-      // Без «Повторить»: запись могла пройти, а второй расчёт сервер от первого не отличит.
       shown.update({
         title: 'Не удалось записать',
         description: getServerErrorMessage(e),

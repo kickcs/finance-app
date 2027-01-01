@@ -166,6 +166,75 @@ describe('EditTransactionModal', () => {
     expect(list.exists()).toBe(true);
     expect(list.props('myShare')).toBe(100000 - 30000);
   });
+
+  describe('раздельный расход', () => {
+    async function mountSplit(onSave: () => Promise<boolean>) {
+      server.use(
+        http.get('*/api/debts', () =>
+          HttpResponse.json([
+            {
+              ...mockGivenDebtResponse,
+              id: 'sd-1',
+              personName: 'Иван',
+              transactionId: null,
+              sourceTransactionId: 'tx-1',
+              totalAmount: 30000,
+              remainingAmount: 30000,
+            },
+          ]),
+        ),
+      );
+      const w = await mountModal(makeTx(), onSave);
+      await flushPromises();
+      return { w, list: w.findComponent({ name: 'SplitParticipantList' }) };
+    }
+
+    it('убранный последний участник уходит вместе с правкой, расход остаётся', async () => {
+      const onSave = vi.fn(async () => true);
+      const deleted = vi.fn();
+      const { w, list } = await mountSplit(onSave);
+      server.use(
+        http.delete('*/api/debts/:id', () => {
+          deleted();
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      list.vm.$emit('remove', 'sd-1');
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ amount: 60000 }), {
+        add: [],
+        update: [],
+        remove: ['sd-1'],
+      });
+      expect(deleted).not.toHaveBeenCalled();
+      expect(w.emitted('saved')).toHaveLength(1);
+    });
+
+    it('сбой: окно остаётся открытым, повтор шлёт ту же правку', async () => {
+      const onSave = vi.fn(async () => false);
+      const { w, list } = await mountSplit(onSave);
+      list.vm.$emit('add', 'Анна', 10000);
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+      expect(w.emitted('saved')).toBeUndefined();
+
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+      expect(onSave.mock.calls[1]).toEqual(onSave.mock.calls[0]);
+    });
+
+    it('доли больше расхода сохранить нельзя', async () => {
+      const { w, list } = await mountSplit(async () => true);
+      list.vm.$emit('update-amount', 'sd-1', 60001);
+      await flushPromises();
+
+      expect(w.text()).toContain('Доли участников больше расхода');
+      expect(saveButton(w)!.attributes('disabled')).toBeDefined();
+    });
+  });
+
   describe('запись расчёта по долгу', () => {
     const HINT = 'Сумму платежа по долгу меняют отменой расчёта на экране долга';
     // Нога отработки: недолговая категория, поэтому форма правки для неё открыта
@@ -227,6 +296,38 @@ describe('EditTransactionModal', () => {
       await flushPromises();
 
       expect(onSave.mock.calls[0][0]).toMatchObject({ amount: 60000 });
+    });
+  });
+
+  describe('день операции', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    // В Ташкенте операция, записанная в ночь на 25-е, в UTC ещё 24-е.
+    const nightTx = () => makeTx({ date: '2026-12-24T19:30:00.000Z' });
+    const dateInput = (w: Mounted) => w.find<HTMLInputElement>('input[type="date"]');
+
+    it('показывает местный день и без правки его не отправляет', async () => {
+      vi.stubEnv('TZ', 'Asia/Tashkent');
+      const onSave = vi.fn().mockResolvedValue(true);
+      const w = await mountModal(nightTx(), onSave);
+
+      expect(dateInput(w).element.value).toBe('2026-12-25');
+
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+      expect(onSave.mock.calls[0][0]).not.toHaveProperty('date');
+    });
+
+    it('смена дня сохраняет время записи', async () => {
+      vi.stubEnv('TZ', 'Asia/Tashkent');
+      const onSave = vi.fn().mockResolvedValue(true);
+      const w = await mountModal(nightTx(), onSave);
+
+      await dateInput(w).setValue('2026-12-20');
+      await saveButton(w)!.trigger('click');
+      await flushPromises();
+
+      expect(onSave.mock.calls[0][0].date).toBe('2026-12-19T19:30:00.000Z');
     });
   });
 
@@ -388,7 +489,7 @@ describe('EditTransactionModal', () => {
       await saveButton(w)!.trigger('click');
       await flushPromises();
 
-      expect(onSave).toHaveBeenCalledWith({ description: 'Вклад #депозит #октябрь' });
+      expect(onSave.mock.calls[0][0]).toEqual({ description: 'Вклад #депозит #октябрь' });
     });
 
     it('становится расходом в выбранной категории со счёта списания', async () => {

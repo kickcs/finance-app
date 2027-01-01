@@ -14,12 +14,14 @@ import {
   type CloseAllPreviewDto,
   type CloseAllResultDto,
 } from './close-all';
-import { lockDebts } from './debt-lock';
-import { removeDebtWithRecords } from './debt-removal';
+import { lockDebts } from '../debt-lock';
+import { RecordKeysService } from '../linked-records';
+import { removeDebtWithRecords, type RemoveDebtOptions } from './debt-removal';
 import { planOffset, planPayment } from './settlement-plan';
-import type { SettlementDeps } from './settlement-deps';
+import type { WriterDeps } from './settlement-deps';
 import {
   loadOpenDebt,
+  lockPaymentAccounts,
   toSettlementDebt,
   writeDebtPayment,
   writeOffsetParts,
@@ -56,6 +58,7 @@ export class DebtSettlementService {
     private readonly debtRepository: IDebtRepository,
     private readonly commandBus: CommandBus,
     private readonly dataSource: DataSource,
+    private readonly recordKeys: RecordKeysService,
   ) {}
 
   /**
@@ -77,11 +80,13 @@ export class DebtSettlementService {
       settleWithWork,
       workNote,
       workCategoryId,
+      id,
     } = command;
 
     const work = settleWithWork ? { note: workNote, categoryId: workCategoryId } : undefined;
 
     const { debt, settlementId, records } = await this.dataSource.transaction(async (manager) => {
+      const writer = await SettlementWriter.open(this.deps(), manager, userId, id);
       // Остаток читается под замком: параллельный платёж или отмена не оставят его устаревшим.
       const known = await lockDebts(this.debtRepository, manager, userId, [debtId]);
       const debt = await loadOpenDebt(this.debtRepository, userId, debtId, { manager, known });
@@ -92,7 +97,7 @@ export class DebtSettlementService {
         excessCategoryId,
         work,
       });
-      const writer = this.writer(manager, userId);
+      await lockPaymentAccounts(manager, [debt], accountId, work);
       const written = await writeDebtPayment(writer, {
         debt,
         plan,
@@ -123,9 +128,10 @@ export class DebtSettlementService {
    * добавляет способов ошибиться.
    */
   async offset(command: OffsetDebtsCommand): Promise<OffsetDebtsResultDto> {
-    const { userId, personName, currency } = command;
+    const { userId, personName, currency, id } = command;
 
     const { plan, touched, settlementId } = await this.dataSource.transaction(async (manager) => {
+      const writer = await SettlementWriter.open(this.deps(), manager, userId, id);
       // Состав долгов читается дважды: сперва чтобы знать, что блокировать, затем под замком.
       const candidates = await this.debtRepository.findActiveByPerson(
         userId,
@@ -144,8 +150,7 @@ export class DebtSettlementService {
       const debts = candidates
         .map((candidate) => locked.get(candidate.id))
         .filter(
-          (d): d is Debt =>
-            !!d && !d.isClosed && d.personName === personName && d.currency === currency,
+          (d): d is Debt => !!d && !d.isClosed && d.isWith(personName) && d.currency === currency,
         );
       const plan = planOffset(debts.map(toSettlementDebt));
 
@@ -154,7 +159,6 @@ export class DebtSettlementService {
       }
 
       // Одна отметка времени на весь зачёт: записи расчёта в ленте стоят рядом.
-      const writer = this.writer(manager, userId);
       const touched = await writeOffsetParts(writer, locked, plan.parts, new Date());
 
       return { plan, touched, settlementId: writer.settlementId };
@@ -190,19 +194,16 @@ export class DebtSettlementService {
   }
 
   /** Удаление долга со всеми его записями; общие расчёты с другими долгами отменяются штатно. */
-  removeDebt(userId: string, debtId: string): Promise<void> {
-    return removeDebtWithRecords(this.deps(), userId, debtId);
+  removeDebt(userId: string, debtId: string, options?: RemoveDebtOptions): Promise<void> {
+    return removeDebtWithRecords(this.deps(), userId, debtId, options);
   }
 
-  private writer(manager: EntityManager, userId: string): SettlementWriter {
-    return new SettlementWriter(this.commandBus, this.debtRepository, manager, userId);
-  }
-
-  private deps(): SettlementDeps {
+  private deps(): WriterDeps {
     return {
       debtRepository: this.debtRepository,
       commandBus: this.commandBus,
       dataSource: this.dataSource,
+      recordKeys: this.recordKeys,
     };
   }
 }

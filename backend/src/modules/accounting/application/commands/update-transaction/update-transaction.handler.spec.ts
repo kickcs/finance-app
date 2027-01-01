@@ -6,7 +6,8 @@ import { UpdateTransactionCommand } from './update-transaction.command';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
-import { DomainEventPublisher } from '../../../../../shared';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
+import { PostingService } from '../../posting';
 import { Account } from '../../../domain/aggregates/account';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
@@ -19,12 +20,16 @@ describe('UpdateTransactionHandler', () => {
   // экземпляр, как настоящий репозиторий.
   let db: Record<string, Record<string, number>>;
 
+  const save = jest.fn((record: Transaction) => Promise.resolve(record));
+  const remove = jest.fn((_id: string) => Promise.resolve());
   const mockTransactionRepository = {
     findByIdsForUpdate: jest.fn(),
     findById: jest.fn(),
     findPaymentSibling: jest.fn(),
-    save: jest.fn(),
-    delete: jest.fn(),
+    save,
+    saveMany: (records: Transaction[]) => Promise.all(records.map((record) => save(record))),
+    delete: remove,
+    deleteMany: (ids: string[]) => Promise.all(ids.map((id) => remove(id))),
   };
 
   const mockAccountRepository = {
@@ -54,8 +59,6 @@ describe('UpdateTransactionHandler', () => {
   };
 
   const mockDebtRepository = { relinkSourceTransaction: jest.fn() };
-
-  const mockEventPublisher = { publishEvents: jest.fn() };
 
   const mockDataSource = {
     transaction: jest.fn((cb: () => Promise<void>) => cb()),
@@ -99,12 +102,13 @@ describe('UpdateTransactionHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UpdateTransactionHandler,
+        PostingService,
         UsdValuationService,
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: DEBT_REPOSITORY, useValue: mockDebtRepository },
-        { provide: DomainEventPublisher, useValue: mockEventPublisher },
+        { provide: LinkedRecordsService, useValue: { lock: () => Promise.resolve(null) } },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -125,20 +129,6 @@ describe('UpdateTransactionHandler', () => {
       ];
       return rows.filter((row) => row !== null && ids.includes(row.id));
     });
-    mockTransactionRepository.save.mockImplementation((t: Transaction) => Promise.resolve(t));
-    mockTransactionRepository.delete.mockResolvedValue(undefined);
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
-  });
-
-  it('обычная правка суммы двигает баланс', async () => {
-    const row = expense('tx-card', 'acc-card', 60_000);
-    mockTransactionRepository.findById.mockResolvedValue(row);
-
-    const result = await update({ amount: 50_000 });
-
-    expect(db['acc-card'].UZS).toBe(450_000);
-    expect(result.paymentGroupId).toBeNull();
-    expect(result.paymentSibling).toBeNull();
   });
 
   describe('secondPart — объект', () => {
@@ -271,7 +261,7 @@ describe('UpdateTransactionHandler', () => {
 
       expect(db['acc-card'].UZS).toBe(400_000);
       expect(db['acc-cash'].UZS).toBe(100_000);
-      expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-cash', undefined);
+      expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-cash');
       expect(row.paymentGroupId).toBeNull();
       expect(result.paymentGroupId).toBeNull();
       expect(result.paymentSibling).toBeNull();
@@ -337,35 +327,6 @@ describe('UpdateTransactionHandler', () => {
       });
     });
 
-    it('смена типа пересчитывает обе части', async () => {
-      const { sibling } = givenGroup();
-
-      await update({ type: 'income' });
-
-      expect(sibling.typeValue).toBe('income');
-      expect(db['acc-card'].UZS).toBe(560_000);
-      expect(db['acc-cash'].UZS).toBe(140_000);
-    });
-
-    it('смена валюты переносит эффект пары в новую валюту', async () => {
-      const { sibling } = givenGroup();
-
-      await update({ currency: 'USD' });
-
-      expect(sibling.currency).toBe('USD');
-      expect(db['acc-card']).toEqual({ UZS: 500_000, USD: -60_000 });
-      expect(db['acc-cash']).toEqual({ UZS: 100_000, USD: -40_000 });
-    });
-
-    it('правка суммы строки пару не трогает', async () => {
-      givenGroup();
-
-      await update({ amount: 50_000 });
-
-      expect(db['acc-card'].UZS).toBe(450_000);
-      expect(db['acc-cash'].UZS).toBe(60_000);
-    });
-
     it('перенос строки на счёт пары — 400', async () => {
       givenGroup();
 
@@ -386,206 +347,6 @@ describe('UpdateTransactionHandler', () => {
       ).rejects.toThrow(BadRequestException);
       expect(mockTransactionRepository.save).not.toHaveBeenCalled();
       expect(mockAccountRepository.save).not.toHaveBeenCalled();
-    });
-  });
-
-  // Запись расчёта (платёж, переплата, нога работы) меняет остаток долга: деньги и категорию
-  // правят со стороны долга, иначе остаток разойдётся с историей.
-  describe('запись расчёта по долгу', () => {
-    const SETTLEMENT_ERROR =
-      'Запись расчёта по долгу меняется со стороны долга: отмените расчёт и проведите заново';
-
-    const returnRecord = (settlementId?: string) =>
-      Transaction.createIncome(
-        'tx-card',
-        'user-1',
-        'acc-card',
-        'debt_return_to_me',
-        100,
-        'UZS',
-        now,
-        'Частичный платёж',
-        true,
-        'debt-1',
-        false,
-        settlementId,
-      );
-
-    const workLeg = () =>
-      Transaction.createExpense(
-        'tx-card',
-        'user-1',
-        'acc-card',
-        'repair',
-        100,
-        'UZS',
-        now,
-        'Отработка долга',
-        false,
-        'debt-1',
-        false,
-        's-1',
-      );
-
-    const givenRecord = (record: Transaction) => {
-      mockTransactionRepository.findById.mockResolvedValue(record);
-      return record;
-    };
-
-    it.each([
-      ['сумму', { amount: 50 }],
-      ['валюту', { currency: 'USD' }],
-      ['тип', { type: 'expense' }],
-      ['категорию на другую долговую', { categoryId: 'debt_return_from_me' }],
-      ['категорию на недолговую', { categoryId: 'food' }],
-    ])('нельзя изменить %s — 400 с пояснением, ничего не сохраняется', async (_name, data) => {
-      givenRecord(returnRecord('s-1'));
-
-      const attempt = update(data);
-
-      await expect(attempt).rejects.toThrow(BadRequestException);
-      await expect(attempt).rejects.toThrow(SETTLEMENT_ERROR);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-      expect(mockAccountRepository.save).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['долг', { debtId: 'debt-2' }],
-      ['отвязку от долга', { debtId: null }],
-      ['признак «связано с долгом»', { isDebtRelated: false }],
-      ['вторую часть оплаты', { secondPart: { accountId: 'acc-other', amount: 40 } }],
-    ])('нельзя изменить %s — 400 с пояснением, ничего не сохраняется', async (_name, data) => {
-      givenRecord(returnRecord('s-1'));
-
-      const attempt = update(data);
-
-      await expect(attempt).rejects.toThrow(BadRequestException);
-      await expect(attempt).rejects.toThrow(SETTLEMENT_ERROR);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-      expect(mockAccountRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('те же долг и признак, присланные формой, и пустая вторая часть — не изменение', async () => {
-      const record = givenRecord(returnRecord('s-1'));
-
-      await update({
-        debtId: 'debt-1',
-        isDebtRelated: true,
-        secondPart: null,
-        description: 'Новый комментарий',
-      });
-
-      expect(record.description).toBe('Новый комментарий');
-    });
-
-    it('ногу работы нельзя перевести в долговую категорию', async () => {
-      givenRecord(workLeg());
-
-      await expect(update({ categoryId: 'debt_given' })).rejects.toThrow(SETTLEMENT_ERROR);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('ногу работы можно перевести в другую недолговую категорию', async () => {
-      const leg = givenRecord(workLeg());
-
-      await update({ categoryId: 'cafe' });
-
-      expect(leg.categoryId).toBe('cafe');
-      expect(savedTransaction('tx-card')).toBe(leg);
-    });
-
-    it('форма может прислать запись целиком: те же сумма, валюта, тип и категория — не изменение', async () => {
-      const record = givenRecord(returnRecord('s-1'));
-
-      await update({
-        amount: 100,
-        currency: 'UZS',
-        type: 'income',
-        categoryId: 'debt_return_to_me',
-        description: 'Новый комментарий',
-      });
-
-      expect(record.description).toBe('Новый комментарий');
-      expect(db['acc-card'].UZS).toBe(440_000);
-    });
-
-    it('описание и дата правятся', async () => {
-      const record = givenRecord(returnRecord('s-1'));
-      const newDate = new Date('2026-10-01T09:00:00Z');
-
-      await update({ description: 'Перенёс', date: newDate });
-
-      expect(record.description).toBe('Перенёс');
-      expect(record.date).toEqual(newDate);
-    });
-
-    it('счёт правится: влияние записи на баланс переезжает на новый счёт', async () => {
-      const record = givenRecord(returnRecord('s-1'));
-
-      await update({ accountId: 'acc-other' });
-
-      expect(record.accountId).toBe('acc-other');
-      expect(db['acc-card'].UZS).toBe(439_900);
-      expect(db['acc-other'].UZS).toBe(1_000_100);
-    });
-
-    it('запись без расчёта правится как раньше', async () => {
-      const record = givenRecord(returnRecord());
-
-      await update({ amount: 50 });
-
-      expect(record.amountValue).toBe(50);
-      expect(db['acc-card'].UZS).toBe(439_950);
-    });
-  });
-
-  describe('корректировка баланса', () => {
-    const givenAdjustment = (amount: number, isNegative: boolean) => {
-      const adjustment = Transaction.createAdjustment(
-        'tx-card',
-        'user-1',
-        'acc-card',
-        amount,
-        'UZS',
-        now,
-        isNegative,
-      );
-      mockTransactionRepository.findById.mockResolvedValue(adjustment);
-      return adjustment;
-    };
-
-    it('положительная при смене счёта уходит со старого и приходит на новый', async () => {
-      givenAdjustment(500, false);
-
-      await update({ accountId: 'acc-other' });
-
-      expect(db['acc-card'].UZS).toBe(439_500);
-      expect(db['acc-other'].UZS).toBe(1_000_500);
-    });
-
-    it('отрицательная при смене счёта возвращается старому и списывается с нового', async () => {
-      givenAdjustment(500, true);
-
-      await update({ accountId: 'acc-other' });
-
-      expect(db['acc-card'].UZS).toBe(440_500);
-      expect(db['acc-other'].UZS).toBe(999_500);
-    });
-
-    it('смена суммы на том же счёте двигает баланс на разницу', async () => {
-      givenAdjustment(500, false);
-
-      await update({ amount: 800 });
-
-      expect(db['acc-card'].UZS).toBe(440_300);
-    });
-
-    it('смена знака разворачивает поправку', async () => {
-      givenAdjustment(500, false);
-
-      await update({ isDebtRelated: true });
-
-      expect(db['acc-card'].UZS).toBe(439_000);
     });
   });
 
@@ -635,15 +396,6 @@ describe('UpdateTransactionHandler', () => {
       expect(db['acc-cash'].UZS).toBe(10_000);
     });
 
-    it('становится доходом на выбранный счёт: списание возвращается', async () => {
-      givenTransfer();
-
-      await update({ type: 'income', categoryId: 'salary', accountId: 'acc-cash' });
-
-      expect(db['acc-card'].UZS).toBe(490_000);
-      expect(db['acc-cash'].UZS).toBe(60_000);
-    });
-
     it('становится расходом с двух счетов: зачисление снимается, обе части списываются', async () => {
       givenTransfer();
 
@@ -659,6 +411,24 @@ describe('UpdateTransactionHandler', () => {
       expect(db['acc-cash'].UZS).toBe(10_000);
       expect(db['acc-other'].UZS).toBe(980_000);
       expect(result.paymentSibling).not.toBeNull();
+    });
+
+    it('остаться или стать переводом без получателя нельзя — 400', async () => {
+      givenTransfer();
+      await expect(update({ toAccountId: null })).rejects.toThrow(BadRequestException);
+
+      mockTransactionRepository.findById.mockImplementation(() =>
+        Promise.resolve(expense('tx-card', 'acc-card', 100)),
+      );
+      await expect(update({ type: 'transfer', categoryId: 'transfer' })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        update({ type: 'transfer', categoryId: 'transfer', toAccountId: 'acc-cash' }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
+      expect(db['acc-card'].UZS).toBe(440_000);
     });
 
     it('без новой категории из перевода не выйти — 400', async () => {

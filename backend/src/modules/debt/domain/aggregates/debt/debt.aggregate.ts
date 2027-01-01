@@ -1,7 +1,8 @@
 import { AggregateRoot } from '../../../../../shared/domain/base';
 import { Money, Currency } from '../../../../../shared/domain/value-objects';
 import { DebtType } from '../../value-objects';
-import { DebtCreatedEvent, DebtPaymentMadeEvent, DebtClosedEvent } from '../../events';
+import { defaultDebtName } from '../../debt-name';
+import { personKey } from '../../person-key';
 
 export interface DebtProps {
   id: string;
@@ -111,7 +112,7 @@ export class Debt extends AggregateRoot<string> {
     } = props;
 
     const currencyVo = Currency.create(currency);
-    const debt = new Debt({
+    return new Debt({
       id,
       userId,
       name,
@@ -134,12 +135,6 @@ export class Debt extends AggregateRoot<string> {
       feeAmount: 0,
       feeTransactionId: null,
     });
-
-    debt.addDomainEvent(
-      new DebtCreatedEvent(id, userId, debtType, totalAmount, currency, accountId || null),
-    );
-
-    return debt;
   }
 
   static reconstitute(props: DebtProps): Debt {
@@ -223,6 +218,15 @@ export class Debt extends AggregateRoot<string> {
     return this._feeTransactionId;
   }
 
+  /** По долгу уже платили или его закрыли: направление и состав чека больше не меняются. */
+  get hasPayments(): boolean {
+    return this._isClosed || this._remainingAmount.amount !== this._totalAmount.amount;
+  }
+
+  isWith(personName: string): boolean {
+    return this._personName !== null && personKey(this._personName) === personKey(personName);
+  }
+
   // Behaviors
   makePayment(amount: number): void {
     if (this._isClosed) {
@@ -230,16 +234,6 @@ export class Debt extends AggregateRoot<string> {
     }
     const payment = Money.create(amount, this.currency);
     this._remainingAmount = this._remainingAmount.subtract(payment);
-
-    this.addDomainEvent(
-      new DebtPaymentMadeEvent(
-        this.id,
-        this._userId,
-        amount,
-        this.currency,
-        this._remainingAmount.amount,
-      ),
-    );
 
     if (this._remainingAmount.amount <= 0) {
       this.close();
@@ -284,7 +278,6 @@ export class Debt extends AggregateRoot<string> {
       this._isClosed = true;
       this._closedAt = new Date();
       this._remainingAmount = Money.zero(this.currency);
-      this.addDomainEvent(new DebtClosedEvent(this.id, this._userId));
     }
   }
 
@@ -331,7 +324,7 @@ export class Debt extends AggregateRoot<string> {
     isPrivate?: boolean;
     createdAt?: Date;
   }): void {
-    if (data.name !== undefined) this._name = data.name;
+    const hadDefaultName = this._name === this.defaultName;
     if (data.totalAmount !== undefined)
       this._totalAmount = Money.create(data.totalAmount, this.currency);
     if (data.remainingAmount !== undefined)
@@ -357,8 +350,15 @@ export class Debt extends AggregateRoot<string> {
     if (data.forgivenAmount !== undefined) this._forgivenAmount = data.forgivenAmount;
     if (data.isPrivate !== undefined) this._isPrivate = data.isPrivate;
     // Дата долга правится: её нередко ставят задним числом, когда долг заводят
-    // не в день займа.
+    // не в день выдачи.
     if (data.createdAt !== undefined) this._createdAt = data.createdAt;
+    // Обычное имя идёт за человеком и направлением; заданное пользователем или чеком остаётся.
+    if (data.name !== undefined) this._name = data.name;
+    else if (hadDefaultName) this._name = this.defaultName ?? this._name;
+  }
+
+  private get defaultName(): string | null {
+    return this._personName && defaultDebtName(this.debtTypeValue, this._personName);
   }
 
   setTransactionId(transactionId: string): void {

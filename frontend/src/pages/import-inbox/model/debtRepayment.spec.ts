@@ -86,6 +86,15 @@ describe('eligibleRepaymentGroupsForImport', () => {
     expect(groups[0].debts.map((d) => d.id).sort()).toEqual(['d1', 'd2']);
   });
 
+  it('имя в другом регистре — тот же человек: возврат суммой обоих долгов найден', () => {
+    const debts = [
+      makeDebt({ id: 'd1', person_name: 'Иван', remaining_amount: 300_000 }),
+      makeDebt({ id: 'd2', person_name: 'иван ', remaining_amount: 200_000 }),
+    ];
+    const match = findMatch(debts, { type: 'income', amount: 500_000, currency: 'UZS' });
+    expect(match?.debts.map((d) => d.id)).toEqual(['d1', 'd2']);
+  });
+
   it('исключает группы с суммарным остатком меньше суммы импорта', () => {
     const debts = [
       makeDebt({ id: 'd1', person_name: 'Алишер', remaining_amount: 30_000 }),

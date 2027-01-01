@@ -19,8 +19,6 @@ export * from './model/types';
 export {
   useDebtFormModel,
   makeDebtFormFields,
-  debtCategoryId,
-  debtTransactionType,
   type DebtFormFields,
   type DebtFormModelOptions,
 } from './model/useDebtFormModel';
@@ -48,4 +46,5 @@ export { hasMixedCurrencies } from './lib/closeAllEligibility';
 export { SHARED_SETTLEMENT_NOTE, debtHasSettlements } from './lib/sharedSettlementNote';
 
 // API
+export { alreadyRecordedToast, type RecordedEntry } from './lib/recordedEntry';
 export * from './api';

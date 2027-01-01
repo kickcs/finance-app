@@ -1,5 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { usePreferredReducedMotion, watchDebounced } from '@vueuse/core';
+import { operationMoment } from '@/shared/lib/date';
 import { useHaptics } from '@/shared/lib/haptics';
 import { DEVELOP_MS, usePhotoStep, type OcrResult } from './usePhotoStep';
 import { isBlankItem, useItemsStep, type ExpectedOperation } from './useItemsStep';
@@ -74,35 +75,40 @@ export function useReceiptWizard(
     getItemWithChargesTotal,
     importedId,
   );
-  const { formData } = submitStep;
+  const { formData, recordKey } = submitStep;
 
   // Черновик: переживает случайное закрытие страницы (с шага 2 и дальше)
   const draftStore = useReceiptDraft();
   const { freshDraft } = draftStore;
 
+  function saveDraft() {
+    if (currentStep.value < STEP.items || submitStep.isRecorded.value) return;
+    draftStore.save({
+      step: currentStep.value,
+      items: items.value,
+      currency: currency.value,
+      storeName: storeName.value,
+      ocrTotalAmount: itemsStep.ocrTotalAmount.value,
+      // Сбор по операции не сохраняем: он пересчитается из суммы операции,
+      // а сохранённый сложился бы с пересчитанным и удвоил разницу.
+      charges: userCharges.value,
+      gapDismissed: gapDismissed.value,
+      totalAmount: totalAmount.value,
+      participants: participants.value,
+      payerId: submitStep.payerId.value,
+      formData: formData.value,
+      ...submitStep.attemptDraft(),
+      manualMode: manualMode.value,
+    });
+  }
+
   watchDebounced(
     [items, userCharges, gapDismissed, participants, formData, currentStep],
-    () => {
-      if (currentStep.value < STEP.items || submitStep.isSuccess.value) return;
-      draftStore.save({
-        step: currentStep.value,
-        items: items.value,
-        currency: currency.value,
-        storeName: storeName.value,
-        ocrTotalAmount: itemsStep.ocrTotalAmount.value,
-        // Сбор по операции не сохраняем: он пересчитается из суммы операции,
-        // а сохранённый сложился бы с пересчитанным и удвоил разницу.
-        charges: userCharges.value,
-        gapDismissed: gapDismissed.value,
-        totalAmount: totalAmount.value,
-        participants: participants.value,
-        payerId: submitStep.payerId.value,
-        formData: formData.value,
-        manualMode: manualMode.value,
-      });
-    },
+    saveDraft,
     { debounce: 500, deep: true },
   );
+  // Ключ — сразу: страницу могут закрыть, пока запись в пути.
+  watch(recordKey, saveDraft, { flush: 'sync' });
 
   function restoreDraft() {
     const draft = freshDraft.value;
@@ -118,6 +124,7 @@ export function useReceiptWizard(
     submitStep.payerId.value = importedId() ? null : draft.payerId;
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
+    submitStep.resumeAttempt(draft);
     manualMode.value = draft.manualMode;
     currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment) as ReceiptStep;
     trigger('selection');
@@ -127,9 +134,9 @@ export function useReceiptWizard(
     draftStore.clear();
   }
 
-  // Успешный сабмит — запоминаем состав компании и очищаем черновик
-  watch(submitStep.isSuccess, (success) => {
-    if (success) {
+  // Чек записан — запоминаем состав компании; черновик больше не нужен, даже если импорт не закрылся
+  watch(submitStep.isRecorded, (isRecorded) => {
+    if (isRecorded) {
       saveParty(participants.value);
       draftStore.clear();
     }
@@ -175,6 +182,7 @@ export function useReceiptWizard(
   // Step 1: Photo (delegated to usePhotoStep)
   function handleOcrResult(result: OcrResult) {
     manualMode.value = false;
+    submitStep.startOver();
     items.value = result.items.map((item) => ({
       id: uid(),
       name: item.name,
@@ -220,8 +228,9 @@ export function useReceiptWizard(
     } else if (result.storeName) {
       formData.value.description = `#${result.storeName.replace(/[^a-zа-яёA-ZА-ЯЁ0-9]/g, '').toLowerCase()}`;
     }
-    if (result.date) {
-      formData.value.date = new Date(result.date).getTime();
+    const day = result.date?.slice(0, 10);
+    if (day && !Number.isNaN(Date.parse(day))) {
+      formData.value.date = Date.parse(operationMoment(day));
     }
   }
 
@@ -243,6 +252,7 @@ export function useReceiptWizard(
     currency.value = defaultCurrency;
     formData.value.currency = defaultCurrency;
     // Это другой чек: от прежнего ничего не остаётся
+    submitStep.startOver();
     setOcrTotalAmount(null);
     items.value = [];
     userCharges.value = [];

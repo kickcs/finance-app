@@ -19,19 +19,24 @@ export {
 export { useGroupedTransactions } from './model/useGroupedTransactions';
 export type { UseGroupedTransactionsOptions } from './model/useGroupedTransactions';
 
+export { useOperationNotice } from './model/useOperationNotice';
+
 // Lib
 export { buildPaymentSiblingRow, paymentGroupIds, paymentTotal } from './lib/paymentGroup';
+export {
+  balanceChanges,
+  balanceIn,
+  forecastBalance,
+  recordedChanges,
+  transferFee,
+  type BalanceForecast,
+} from './lib/operationBalance';
 export { isDebtRecordOutsideSettlement } from './lib/debtRecord';
 export { stripHash, normalizeTagInput } from './lib/hashtag';
 export { formatTransactionAmount } from './lib/formatAmount';
 export { transactionTitle, transactionAmountClass, transactionIcon } from './lib/display';
 export { isExchange } from './lib/exchange';
-export {
-  transactionToastText,
-  accountBalanceChange,
-  useOperationToast,
-  type OperationToast,
-} from './lib/transactionToast';
+export type { OperationToast } from './lib/transactionToast';
 
 // API
 export * from './api';

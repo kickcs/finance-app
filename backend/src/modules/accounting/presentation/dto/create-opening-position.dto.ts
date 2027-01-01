@@ -13,6 +13,11 @@ import {
 import { CURRENCY_CODE_MAX_LENGTH } from '../../../../shared/domain/value-objects';
 
 export class CreateOpeningPositionDto {
+  /** Ключ повтора: повтор с ним отвечает записанной операцией. */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @IsUUID()
   accountId: string;
 

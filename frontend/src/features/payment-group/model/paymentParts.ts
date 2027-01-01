@@ -1,3 +1,4 @@
+import { firstPartAmount } from '@/entities/transaction/lib/paymentGroup';
 import { roundAmount } from '@/shared/lib/format/currency';
 
 /** Вторая часть операции, оплаченной с двух счетов. Счёт может быть ещё не выбран. */
@@ -36,7 +37,7 @@ export function resolveParts({
       secondAmount,
     };
   }
-  return { total, primaryAmount: roundAmount(total - secondAmount, currency), secondAmount };
+  return { total, primaryAmount: firstPartAmount(total, secondAmount, currency), secondAmount };
 }
 
 export type SecondPartProblem = 'no-account' | 'same-account' | 'no-amount' | 'too-much';

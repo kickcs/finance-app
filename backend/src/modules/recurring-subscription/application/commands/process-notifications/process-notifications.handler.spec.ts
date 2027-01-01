@@ -22,7 +22,6 @@ describe('ProcessNotificationsHandler', () => {
     findById: jest.fn(),
     findByUserId: jest.fn(),
     findActiveByUserId: jest.fn(),
-    findActiveByBillingDate: jest.fn(),
     findUpcoming: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
@@ -165,4 +164,26 @@ describe('ProcessNotificationsHandler', () => {
 
     jest.useRealTimers();
   });
+
+  it.each([
+    ['2026-06-06', 1],
+    ['2026-07-06', 1],
+    ['2026-06-07', 0],
+  ])(
+    'подписка без автосписания с датой 08.05 и «за 2 дня»: %s — напоминаний %i',
+    async (today, expected) => {
+      jest.useFakeTimers().setSystemTime(new Date(`${today}T12:00:00Z`));
+      mockResolver.getUsersDueForNotification.mockResolvedValue([
+        { userId: 'user-1', timezone: 'UTC', notificationHour: 12, language: 'ru' },
+      ]);
+      mockSubscriptionRepository.findActiveByUserId.mockResolvedValue([
+        buildSubscription(new Date('2026-05-08T00:00:00Z'), [2]),
+      ]);
+
+      await handler.execute(new ProcessNotificationsCommand());
+
+      expect(mockPushService.sendToUser).toHaveBeenCalledTimes(expected);
+      jest.useRealTimers();
+    },
+  );
 });

@@ -5,6 +5,7 @@ import { Account } from '../../../domain/aggregates/account';
 import { IAccountRepository } from '../../../domain/repositories/account.repository.interface';
 import { AccountOrmEntity } from '../typeorm/account.orm-entity';
 import { AccountBalanceOrmEntity } from '../typeorm/account-balance.orm-entity';
+import { findAccountOwner, lockAccounts } from '../../../application/helpers/account-rows';
 import { AccountMapper } from '../mappers/account.mapper';
 
 @Injectable()
@@ -48,16 +49,7 @@ export class AccountRepository implements IAccountRepository {
   }
 
   async lockForUpdate(ids: readonly string[], manager: EntityManager): Promise<void> {
-    if (ids.length === 0) return;
-    await manager
-      .getRepository(AccountOrmEntity)
-      .createQueryBuilder('a')
-      .select('a.id')
-      .where('a.id IN (:...ids)', { ids: [...new Set(ids)] })
-      .orderBy('a.id', 'ASC')
-      // NO KEY: вставка операций и долгов со ссылкой на счёт замка не ждёт.
-      .setLock('for_no_key_update')
-      .getMany();
+    await lockAccounts(manager, ids);
   }
 
   private async readWithBalances(
@@ -129,16 +121,8 @@ export class AccountRepository implements IAccountRepository {
     await repo.delete(id);
   }
 
-  async exists(id: string, manager?: EntityManager): Promise<boolean> {
-    const repo = manager ? manager.getRepository(AccountOrmEntity) : this.ormRepository;
-    const count = await repo.count({ where: { id } });
-    return count > 0;
-  }
-
-  async existsForUser(id: string, userId: string, manager?: EntityManager): Promise<boolean> {
-    const repo = manager ? manager.getRepository(AccountOrmEntity) : this.ormRepository;
-    const count = await repo.count({ where: { id, userId } });
-    return count > 0;
+  findOwner(id: string, manager?: EntityManager): Promise<string | null> {
+    return findAccountOwner(manager ?? this.ormRepository, id);
   }
 
   async updateOrder(accountIds: string[]): Promise<void> {

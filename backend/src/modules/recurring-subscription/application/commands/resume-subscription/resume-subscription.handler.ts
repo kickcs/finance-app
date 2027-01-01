@@ -6,13 +6,14 @@ import {
   RECURRING_SUBSCRIPTION_REPOSITORY,
 } from '../../../domain/repositories';
 import { SubscriptionResponseMapper } from '../../mappers';
-import { RecurringSubscription } from '../../../domain/aggregates/recurring-subscription';
+import { TimezoneUserResolverService } from '../../services/timezone-user-resolver.service';
 
 @CommandHandler(ResumeSubscriptionCommand)
 export class ResumeSubscriptionHandler implements ICommandHandler<ResumeSubscriptionCommand> {
   constructor(
     @Inject(RECURRING_SUBSCRIPTION_REPOSITORY)
     private readonly repository: IRecurringSubscriptionRepository,
+    private readonly timezoneUserResolver: TimezoneUserResolverService,
   ) {}
 
   async execute(command: ResumeSubscriptionCommand) {
@@ -21,22 +22,7 @@ export class ResumeSubscriptionHandler implements ICommandHandler<ResumeSubscrip
       throw new NotFoundException('Subscription not found');
     }
 
-    subscription.resume();
-
-    // BUG-13: re-anchor a stale billingDate so the cron sees a current
-    // calendar day and can resume notifications/auto-charges. Without this,
-    // a subscription paused for months keeps the original anchor and never
-    // matches `todayInTz` again.
-    const today = new Date();
-    const nextDue = RecurringSubscription.nextDueOnOrAfter(
-      subscription.billingDate,
-      today,
-      subscription.frequency,
-      subscription.frequencyDays,
-    );
-    if (nextDue.getTime() !== subscription.billingDate.getTime()) {
-      subscription.update({ billingDate: nextDue });
-    }
+    subscription.resume(await this.timezoneUserResolver.todayOf(command.userId));
 
     const saved = await this.repository.save(subscription);
     return SubscriptionResponseMapper.toResponse(saved);

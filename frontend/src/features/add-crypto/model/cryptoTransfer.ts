@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/vue-query';
+import { refreshAfterOperation } from '@/entities/transaction/api/transactionCache';
 import type { TransactionInsert } from '@/shared/api/database.types';
-import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
 import { CATEGORY_IDS } from '@/shared/config/categoryIds';
 
 export interface CryptoTransferInput {
@@ -36,10 +36,7 @@ export function cryptoTransferPayload(input: CryptoTransferInput): TransactionIn
 /** Операции и балансы после записи; сбой обновления саму запись не отменяет. */
 export async function refreshAfterCryptoRecord(queryClient: QueryClient, userId: string) {
   try {
-    await Promise.all([
-      invalidateTransactionRelated(queryClient, userId),
-      invalidateAccountRelated(queryClient, userId),
-    ]);
+    await refreshAfterOperation(queryClient, userId);
   } catch (e) {
     console.error('Failed to refresh after crypto record:', e);
   }

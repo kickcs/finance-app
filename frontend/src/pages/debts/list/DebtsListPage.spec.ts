@@ -615,7 +615,9 @@ describe('DebtsListPage', () => {
       await flushPromises();
 
       // Один запрос на всё; сумму не шлём — остаток считает сервер.
-      expect(bodies).toEqual([{ debtIds: ['debt-1', 'debt-5'], accountId: 'acc-1' }]);
+      expect(bodies).toEqual([
+        { id: expect.any(String), debtIds: ['debt-1', 'debt-5'], accountId: 'acc-1' },
+      ]);
       expect(strayRequests).toEqual([]);
       expect(document.body.querySelector('[data-testid="settle-sheet"]')).toBeNull();
       expect(router.currentRoute.value.name).toBe('debts-list');
@@ -654,6 +656,15 @@ describe('DebtsListPage', () => {
 
       expect(wrapper.find('[data-testid="offset-debts-btn"]').exists()).toBe(true);
       expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
+    });
+
+    it('имя фильтра в другом регистре находит того же человека', async () => {
+      const takenFromAlexei = { ...mockTakenDebtResponse, personName: 'Алексей' };
+      settlingServer([...alexeiDebts, takenFromAlexei]);
+      setIsDesktopForTests(true);
+      const { wrapper } = await renderPage({ person: 'алексей' });
+
+      expect(wrapper.find('[data-testid="offset-debts-btn"]').exists()).toBe(true);
     });
 
     it('mutual debts in different currencies: the pair settles the side the balance leans to', async () => {
@@ -722,7 +733,12 @@ describe('DebtsListPage', () => {
 
       // 40 000: старший долг (30 000) закрывается, остальное — в следующий.
       expect(bodies).toEqual([
-        { debtIds: ['debt-1', 'debt-5'], accountId: 'acc-1', paymentAmount: 40000 },
+        {
+          id: expect.any(String),
+          debtIds: ['debt-1', 'debt-5'],
+          accountId: 'acc-1',
+          paymentAmount: 40000,
+        },
       ]);
       expect(document.body.querySelector('[data-testid="settle-sheet"]')).toBeNull();
       expect(openToast('undo')?.title).toContain('Закрыли');
@@ -842,7 +858,11 @@ describe('DebtsListPage', () => {
       await flushPromises();
       await flushPromises();
 
-      expect(offsetBody).toEqual({ personName: 'Алексей', currency: 'UZS' });
+      expect(offsetBody).toEqual({
+        id: expect.any(String),
+        personName: 'Алексей',
+        currency: 'UZS',
+      });
       expect(wrapper.findComponent({ name: 'OffsetDebtsModal' }).props('modelValue')).toBe(false);
     });
   });
@@ -920,7 +940,9 @@ describe('DebtsListPage', () => {
       await flushPromises();
       await flushPromises();
 
-      expect(bodies).toEqual([{ debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1' }]);
+      expect(bodies).toEqual([
+        { id: expect.any(String), debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1' },
+      ]);
       expect(openToast('undo')?.title).toContain('Долг закрыт');
 
       // Закрытый платежом долг не уводит: панель остаётся и показывает его закрытым.

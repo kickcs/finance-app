@@ -3,9 +3,8 @@ import { GetBudgetHistoryHandler } from './get-budget-history.handler';
 import { GetBudgetHistoryQuery } from './get-budget-history.query';
 import { Budget } from '../../../domain/aggregates/budget';
 import { BUDGET_REPOSITORY } from '../../../domain/repositories';
-import { TRANSACTION_REPOSITORY } from '../../../../accounting/domain/repositories';
+import { PeriodTotals } from '../../../../accounting/application/period-totals';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
-import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 describe('GetBudgetHistoryHandler', () => {
   let handler: GetBudgetHistoryHandler;
@@ -16,8 +15,8 @@ describe('GetBudgetHistoryHandler', () => {
     save: jest.fn(),
     delete: jest.fn(),
   };
-  const mockTransactionRepository = {
-    getMonthlyStats: jest.fn(),
+  const mockPeriodTotals = {
+    forMonth: jest.fn(),
   };
   const mockExchangeRateCache = {
     resolve: jest.fn(),
@@ -27,9 +26,8 @@ describe('GetBudgetHistoryHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GetBudgetHistoryHandler,
-        UsdValuationService,
         { provide: BUDGET_REPOSITORY, useValue: mockBudgetRepository },
-        { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
+        { provide: PeriodTotals, useValue: mockPeriodTotals },
         { provide: EXCHANGE_RATE_CACHE, useValue: mockExchangeRateCache },
       ],
     }).compile();
@@ -46,13 +44,13 @@ describe('GetBudgetHistoryHandler', () => {
     const result = await handler.execute(query);
 
     expect(result.items).toEqual([]);
-    expect(mockTransactionRepository.getMonthlyStats).not.toHaveBeenCalled();
+    expect(mockPeriodTotals.forMonth).not.toHaveBeenCalled();
   });
 
   it('should return budget history with stats for months that have a budget', async () => {
     const defaultBudget = Budget.createDefault('b-1', 'user-1', 50000, 'USD');
     mockBudgetRepository.findByUserId.mockResolvedValue([defaultBudget]);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 25000,
       incomeByCurrency: {},
@@ -72,7 +70,7 @@ describe('GetBudgetHistoryHandler', () => {
         percentage: 50,
       }),
     );
-    expect(mockTransactionRepository.getMonthlyStats).toHaveBeenCalledTimes(2);
+    expect(mockPeriodTotals.forMonth).toHaveBeenCalledTimes(2);
   });
 
   it('should use override budget for a specific month', async () => {
@@ -93,7 +91,7 @@ describe('GetBudgetHistoryHandler', () => {
       updatedAt: new Date(),
     });
     mockBudgetRepository.findByUserId.mockResolvedValue([defaultBudget, override]);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 40000,
       incomeByCurrency: {},

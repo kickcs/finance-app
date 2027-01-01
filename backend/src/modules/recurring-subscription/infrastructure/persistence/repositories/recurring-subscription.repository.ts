@@ -38,19 +38,13 @@ export class RecurringSubscriptionRepository implements IRecurringSubscriptionRe
     return ormEntities.map((e) => RecurringSubscriptionMapper.toDomain(e));
   }
 
-  async findActiveByBillingDate(billingDate: Date): Promise<RecurringSubscription[]> {
-    const dateStr = billingDate.toISOString().split('T')[0];
-    const ormEntities = await this.ormRepository.find({
-      where: { billingDate: dateStr as unknown as Date, status: 'active' },
-    });
-    return ormEntities.map((e) => RecurringSubscriptionMapper.toDomain(e));
-  }
-
-  async findUpcoming(userId: string, days: number): Promise<UpcomingSubscriptionRow[]> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  async findUpcoming(
+    userId: string,
+    today: Date,
+    days: number,
+  ): Promise<UpcomingSubscriptionRow[]> {
     const endDate = new Date(today);
-    endDate.setDate(endDate.getDate() + days);
+    endDate.setUTCDate(endDate.getUTCDate() + days);
 
     // billingDate is the anchor of the next charge, but if auto-charge is off
     // or hasn't run yet, it can be stuck in the past. Roll each subscription
@@ -65,12 +59,7 @@ export class RecurringSubscriptionRepository implements IRecurringSubscriptionRe
     const upcoming: UpcomingSubscriptionRow[] = [];
     for (const orm of ormEntities) {
       const sub = RecurringSubscriptionMapper.toDomain(orm);
-      const nextDue = RecurringSubscription.nextDueOnOrAfter(
-        sub.billingDate,
-        today,
-        sub.frequency,
-        sub.frequencyDays,
-      );
+      const nextDue = sub.nextDue(today);
       if (nextDue <= endDate) {
         upcoming.push({ subscription: sub, nextDue });
       }

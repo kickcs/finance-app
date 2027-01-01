@@ -1,5 +1,11 @@
 export * from './create-debt/create-debt.command';
 export * from './create-debt/create-debt.handler';
+export * from './issue-debt/issue-debt.command';
+export * from './issue-debt/issue-debt.handler';
+export * from './split-expense/split-expense.command';
+export * from './split-expense/split-expense.handler';
+export * from './change-split/change-split.command';
+export * from './change-split/change-split.handler';
 export * from './update-debt/update-debt.command';
 export * from './update-debt/update-debt.handler';
 export * from './delete-debt/delete-debt.command';
@@ -16,6 +22,9 @@ export * from './pay-debt/pay-debt.handler';
 export * from './close-all-debts/close-all-debts.handler';
 
 import { CreateDebtHandler } from './create-debt/create-debt.handler';
+import { IssueDebtHandler } from './issue-debt/issue-debt.handler';
+import { SplitExpenseHandler } from './split-expense/split-expense.handler';
+import { ChangeSplitHandler } from './change-split/change-split.handler';
 import { UpdateDebtHandler } from './update-debt/update-debt.handler';
 import { DeleteDebtHandler } from './delete-debt/delete-debt.handler';
 import { ReopenDebtHandler } from './reopen-debt/reopen-debt.handler';
@@ -26,6 +35,9 @@ import { ReverseSettlementHandler } from './reverse-settlement/reverse-settlemen
 
 export const CommandHandlers = [
   CreateDebtHandler,
+  IssueDebtHandler,
+  SplitExpenseHandler,
+  ChangeSplitHandler,
   UpdateDebtHandler,
   DeleteDebtHandler,
   ReopenDebtHandler,

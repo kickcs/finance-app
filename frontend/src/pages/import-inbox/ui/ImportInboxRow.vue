@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { transferFee } from '@/entities/transaction/lib/operationBalance';
 import { UIcon } from '@/shared/ui/icon';
 import { IconBadge } from '@/shared/ui/icon-badge';
 import { USpinner } from '@/shared/ui/spinner';
 import { cn } from '@/shared/lib/utils';
-import { transferFee } from '@/features/add-transaction/model/transferFee';
 import type { RepaymentGroup } from '../model/debtRepayment';
 import type { ImportDraft } from '../model/importDraft';
 import { amountLabel, importTimeLabel, importTitle } from '../model/importLabels';

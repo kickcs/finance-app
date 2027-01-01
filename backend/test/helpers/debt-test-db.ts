@@ -165,17 +165,17 @@ export async function createDebt(ctx: DebtTestContext, input: CreateDebtInput): 
   let transactionId: string | undefined;
   if (withMoney) {
     const record = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-      new CreateTransactionCommand(
-        ctx.userId,
+      new CreateTransactionCommand({
+        userId: ctx.userId,
         accountId,
-        debtType === 'given' ? DEBT_CATEGORY_IDS.GIVEN : DEBT_CATEGORY_IDS.TAKEN,
+        categoryId: debtType === 'given' ? DEBT_CATEGORY_IDS.GIVEN : DEBT_CATEGORY_IDS.TAKEN,
         amount,
         currency,
-        debtType === 'given' ? 'expense' : 'income',
-        createdAt ?? new Date(),
-        `${debtType === 'given' ? 'Дал в долг' : 'Взял в долг'}: ${personName}`,
-        true,
-      ),
+        type: debtType === 'given' ? 'expense' : 'income',
+        date: createdAt ?? new Date(),
+        description: `${debtType === 'given' ? 'Дал в долг' : 'Взял в долг'}: ${personName}`,
+        isDebtRelated: true,
+      }),
     );
     transactionId = record.id;
   }

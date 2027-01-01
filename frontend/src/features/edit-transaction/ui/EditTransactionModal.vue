@@ -17,10 +17,12 @@ import {
   paymentTotal,
   type TransactionUpdates,
 } from '@/entities/transaction';
+import type { SplitExpenseChanges } from '@/entities/debt';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { SplitParticipantList, useSplitTransactionEdit } from '@/features/split-expense';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { CATEGORY_IDS } from '@/shared/config/categoryIds';
+import { operationDay, operationMoment } from '@/shared/lib/date';
 import {
   PaymentPartsEditor,
   buildSecondPartPayload,
@@ -35,7 +37,7 @@ const props = defineProps<{
   currency: string;
   isUpdating?: boolean;
   error?: string | null;
-  onSave: (updates: TransactionUpdates) => Promise<boolean>;
+  onSave: (updates: TransactionUpdates, splitChanges?: SplitExpenseChanges) => Promise<boolean>;
 }>();
 
 const emit = defineEmits<{
@@ -105,7 +107,7 @@ watch(
       // Категория перевода служебная: расходом или доходом его делают с новой.
       categoryId.value = t.type === 'transfer' ? '' : t.category_id;
       description.value = t.description || '';
-      date.value = t.date ? t.date.split('T')[0] : '';
+      date.value = operationDay(t.date);
       dateBeforeEdit.value = date.value;
       amountBeforeEdit.value = amount.value;
     }
@@ -116,15 +118,15 @@ watch(
 // Split expense editing — only load for non-protected, non-transfer transactions
 const {
   hasSplit,
-  hasPendingChanges: hasPendingSplitChanges,
   participants: splitParticipants,
   myShare: splitMyShare,
+  problem: splitProblem,
+  changes: splitChanges,
   updateParticipantAmount,
   updateParticipantName,
   addParticipant,
   removeParticipant,
   handleTransactionAmountChange,
-  saveChanges: saveSplitChanges,
   reload: reloadSplitDebts,
 } = useSplitTransactionEdit(
   // Долги раздельного счёта могут указывать на любую из двух частей оплаты.
@@ -138,7 +140,6 @@ const {
       : [],
   userId,
   () => amount.value,
-  () => accountId.value,
   () => props.transaction?.currency ?? DEFAULT_CURRENCY,
 );
 
@@ -262,21 +263,14 @@ async function confirm() {
         category_id: categoryId.value,
       }),
       description: description.value || null,
-      // Only send date if user changed it — sending date-only string
-      // to a timestamptz column resets the time component to UTC midnight
-      ...(date.value !== dateBeforeEdit.value && { date: date.value }),
+      ...(date.value &&
+        date.value !== dateBeforeEdit.value && {
+          date: operationMoment(date.value, props.transaction?.date),
+        }),
     };
 
-    const txSuccess = await props.onSave(updates);
-    if (!txSuccess) return;
-
-    // Split save is best-effort: transaction is already saved above,
-    // so always close the modal regardless of split outcome.
-    if (hasSplit.value || hasPendingSplitChanges.value) {
-      await saveSplitChanges();
-    }
-
-    emit('saved');
+    // При отказе не записано ничего: окно остаётся открытым вместе с правками.
+    if (await props.onSave(updates, splitChanges.value)) emit('saved');
   } finally {
     isConfirming.value = false;
   }
@@ -286,7 +280,7 @@ const isFormValid = computed(() => {
   if (isTransferView.value) return true;
   const baseValid = !!accountId.value && !!categoryId.value && amount.value > 0;
   if (!baseValid) return false;
-  if (hasSplit.value && splitMyShare.value < 0) return false;
+  if (splitProblem.value) return false;
   if (
     secondPart.value &&
     validateSecondPart({
@@ -527,6 +521,7 @@ const isFormValid = computed(() => {
           @remove="removeParticipant"
           @add="addParticipant"
         />
+        <p v-if="splitProblem" class="mt-2 text-xs text-danger">{{ splitProblem }}</p>
       </div>
     </div>
 

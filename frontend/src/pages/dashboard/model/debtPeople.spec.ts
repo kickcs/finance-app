@@ -49,6 +49,19 @@ describe('summarizeDebtPeople', () => {
     expect(people[0].debts).toHaveLength(2);
   });
 
+  it('имя в другом регистре не заводит второе кольцо', () => {
+    const people = summarizeDebtPeople(
+      [
+        makeDebt({ person_name: 'Иван', remaining_amount: 300 }),
+        makeDebt({ person_name: ' иван', remaining_amount: 200 }),
+      ],
+      identity,
+    );
+
+    expect(people).toHaveLength(1);
+    expect(people[0]).toMatchObject({ personName: 'Иван', remaining: 500 });
+  });
+
   it('человек с долгами в обе стороны попадает в оба ряда', () => {
     const people = summarizeDebtPeople(
       [

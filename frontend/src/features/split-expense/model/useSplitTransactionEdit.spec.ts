@@ -7,15 +7,6 @@ import { http, HttpResponse } from 'msw';
 import { useSplitTransactionEdit } from './useSplitTransactionEdit';
 import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
 
-// ── Mocks ──────────────────────────────────────────────────────────────────
-
-const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
-
-vi.mock('@/shared/ui', async (importOriginal) => {
-  const orig = (await importOriginal()) as Record<string, unknown>;
-  return { ...orig, useToast: () => ({ toast: toastMock }) };
-});
-
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
@@ -48,6 +39,7 @@ function mountComposable(
         () => txIds.value,
         mockUser.id,
         () => amount.value,
+        'UZS',
       );
       return () => h('div');
     },
@@ -431,177 +423,44 @@ describe('useSplitTransactionEdit', () => {
     });
   });
 
-  // ── Save changes ──────────────────────────────────────────────────────
+  // ── Changes ───────────────────────────────────────────────────────────
 
-  describe('saveChanges', () => {
-    it('deletes removed debts', async () => {
-      const debt = makeSplitDebtResponse({
-        id: 'sd-del',
-        totalAmount: 30000,
-        remainingAmount: 30000,
-      });
-      server.use(http.get('*/api/debts', () => HttpResponse.json([debt])));
-
-      const deleteSpy = vi.fn();
-      server.use(
-        http.delete('*/api/debts/:id', ({ params }) => {
-          deleteSpy(params.id);
-          return new HttpResponse(null, { status: 204 });
-        }),
-      );
-
+  describe('changes', () => {
+    const load = async (...debts: Record<string, unknown>[]) => {
+      server.use(http.get('*/api/debts', () => HttpResponse.json(debts)));
       const { result } = mountComposable();
       await flushPromises();
+      return result;
+    };
+    const debt = (id: string, over: Record<string, unknown> = {}) =>
+      makeSplitDebtResponse({ id, totalAmount: 30000, remainingAmount: 30000, ...over });
 
-      result.removeParticipant('sd-del');
-      const success = await result.saveChanges();
-      await flushPromises();
-
-      expect(success).toBe(true);
-      expect(deleteSpy).toHaveBeenCalledWith('sd-del');
+    it('состав не трогали — отправлять нечего', async () => {
+      const result = await load(debt('sd-1'));
+      expect(result.changes.value).toBeUndefined();
+      expect(result.problem.value).toBeNull();
     });
 
-    it('updates modified debts', async () => {
-      const debt = makeSplitDebtResponse({
-        id: 'sd-upd',
-        totalAmount: 30000,
-        remainingAmount: 30000,
-      });
-      server.use(http.get('*/api/debts', () => HttpResponse.json([debt])));
-
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ ...debt, ...patchBody });
-        }),
-      );
-
-      const { result } = mountComposable();
-      await flushPromises();
-
+    it('собирает добавленных, изменённых и убранных', async () => {
+      const result = await load(debt('sd-upd'), debt('sd-del'));
       result.updateParticipantAmount('sd-upd', 45000);
-      await result.saveChanges();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('totalAmount', 45000);
-      // Остаток за суммой двигает сервер
-      expect(patchBody).not.toHaveProperty('remainingAmount');
-    });
-
-    it('creates new debts', async () => {
-      const existingDebt = makeSplitDebtResponse({
-        id: 'sd-exist',
-        totalAmount: 30000,
-        remainingAmount: 30000,
-      });
-      server.use(http.get('*/api/debts', () => HttpResponse.json([existingDebt])));
-
-      let postBody: Record<string, unknown> = {};
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          postBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ ...postBody, id: 'new-debt-1' });
-        }),
-      );
-
-      const { result } = mountComposable();
-      await flushPromises();
-
+      result.removeParticipant('sd-del');
       result.addParticipant('Новый', 20000);
-      await result.saveChanges();
-      await flushPromises();
 
-      expect(postBody).toHaveProperty('personName', 'Новый');
-      expect(postBody).toHaveProperty('totalAmount', 20000);
-      expect(postBody).toHaveProperty('sourceTransactionId', 'tx-split-1');
-    });
-
-    it('attaches new debts to the part the existing ones point at', async () => {
-      const existingDebt = makeSplitDebtResponse({
-        id: 'sd-exist',
-        sourceTransactionId: 'tx-split-1',
+      expect(result.changes.value).toEqual({
+        add: [{ id: expect.stringMatching(/^[\da-f-]{36}$/), person_name: 'Новый', amount: 20000 }],
+        update: [{ debt_id: 'sd-upd', person_name: undefined, amount: 45000 }],
+        remove: ['sd-del'],
       });
-      server.use(http.get('*/api/debts', () => HttpResponse.json([existingDebt])));
-
-      let postBody: Record<string, unknown> = {};
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          postBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ ...postBody, id: 'new-debt-1' });
-        }),
-      );
-
-      const { result } = mountComposable({ transactionIds: ['tx-second', 'tx-split-1'] });
-      await flushPromises();
-
-      result.addParticipant('Новый', 20000);
-      await result.saveChanges();
-      await flushPromises();
-
-      expect(postBody).toHaveProperty('sourceTransactionId', 'tx-split-1');
     });
 
-    it('attaches the first debts of a payment group to the edited row', async () => {
-      server.use(http.get('*/api/debts', () => HttpResponse.json([])));
+    it('доли больше расхода и пустую долю не принимает', async () => {
+      const result = await load(debt('sd-1', { personName: 'Олег' }));
+      result.updateParticipantAmount('sd-1', 90001);
+      expect(result.problem.value).toBe('Доли участников больше расхода');
 
-      let postBody: Record<string, unknown> = {};
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          postBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ ...postBody, id: 'new-debt-1' });
-        }),
-      );
-
-      const { result } = mountComposable({ transactionIds: ['tx-second', 'tx-split-1'] });
-      await flushPromises();
-
-      result.addParticipant('Новый', 20000);
-      await result.saveChanges();
-      await flushPromises();
-
-      expect(postBody).toHaveProperty('sourceTransactionId', 'tx-second');
-    });
-
-    it('skips creating debts with zero amount', async () => {
-      server.use(http.get('*/api/debts', () => HttpResponse.json([])));
-
-      const postSpy = vi.fn();
-      server.use(
-        http.post('*/api/debts', () => {
-          postSpy();
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable();
-      await flushPromises();
-
-      result.addParticipant('Пустой', 0);
-      await result.saveChanges();
-      await flushPromises();
-
-      expect(postSpy).not.toHaveBeenCalled();
-    });
-
-    it('shows error toast on failure', async () => {
-      const debt = makeSplitDebtResponse({
-        id: 'sd-fail',
-        totalAmount: 30000,
-        remainingAmount: 30000,
-      });
-      server.use(http.get('*/api/debts', () => HttpResponse.json([debt])));
-      server.use(http.patch('*/api/debts/:id', () => HttpResponse.json({}, { status: 500 })));
-
-      const { result } = mountComposable();
-      await flushPromises();
-
-      result.updateParticipantAmount('sd-fail', 50000);
-      const success = await result.saveChanges();
-      await flushPromises();
-
-      expect(success).toBe(false);
-      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
+      result.updateParticipantAmount('sd-1', 0);
+      expect(result.problem.value).toBe('Укажите долю: Олег');
     });
   });
 });

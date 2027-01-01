@@ -4,7 +4,8 @@ import type { Debt } from '../../domain/aggregates/debt';
 import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
 import { DeleteTransactionCommand } from '../../../accounting/application/commands/delete-transaction/delete-transaction.command';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
-import { loadOwnedDebt, lockDebts } from './debt-lock';
+import { loadOwnedDebt, lockDebts } from '../debt-lock';
+import { lockRecordsWithAccounts } from '../record-locks';
 import type { SettlementDeps } from './settlement-deps';
 import { displayName, round2 } from './settlement-plan';
 
@@ -47,23 +48,28 @@ interface RecordRow {
   amount: string;
 }
 
-/** Долги расчёта по его записям — чтение без блокировки, только чтобы знать, что запирать. */
-async function debtIdsOf(manager: EntityManager, settlementId: string): Promise<string[]> {
-  const rows = await manager.query<{ debt_id: string }[]>(
-    'SELECT DISTINCT debt_id FROM transactions WHERE settlement_id = $1 AND debt_id IS NOT NULL',
+/** Записи и долги расчёта — чтение без блокировки, только чтобы знать, что запирать. */
+async function contentsOf(
+  manager: EntityManager,
+  settlementId: string,
+): Promise<{ recordIds: string[]; debtIds: string[] }> {
+  const rows = await manager.query<{ id: string; debt_id: string | null }[]>(
+    'SELECT id, debt_id FROM transactions WHERE settlement_id = $1',
     [settlementId],
   );
-  return rows.map((row) => row.debt_id);
+  return {
+    recordIds: rows.map((row) => row.id),
+    debtIds: rows.map((row) => row.debt_id).filter((id) => id !== null),
+  };
 }
 
 async function loadRecords(
   manager: EntityManager,
   settlementId: string,
 ): Promise<SettlementRecord[]> {
-  // FOR UPDATE: параллельная отмена того же расчёта дождётся и не найдёт записей — 404, а не двойной возврат остатка.
   const rows = await manager.query<RecordRow[]>(
     `SELECT id, user_id, debt_id, category_id, amount FROM transactions
-     WHERE settlement_id = $1 ORDER BY created_at ASC, id ASC FOR UPDATE`,
+     WHERE settlement_id = $1 ORDER BY created_at ASC, id ASC`,
     [settlementId],
   );
   return rows.map((row) => ({
@@ -122,12 +128,10 @@ export function reverseSettlement(
 ): Promise<Debt[]> {
   return runInTransaction(deps.dataSource, outerManager, async (manager) => {
     // Сначала долги, потом записи: так же берут замки платёж и удаление долга, иначе они ждали бы друг друга по кругу.
-    const locked = await lockDebts(
-      deps.debtRepository,
-      manager,
-      userId,
-      await debtIdsOf(manager, settlementId),
-    );
+    const { recordIds, debtIds: ofSettlement } = await contentsOf(manager, settlementId);
+    const locked = await lockDebts(deps.debtRepository, manager, userId, ofSettlement);
+    // Параллельная отмена того же расчёта ждёт здесь и записей не найдёт — 404, а не двойной возврат.
+    await lockRecordsWithAccounts(manager, recordIds);
     const records = await loadRecords(manager, settlementId);
     if (records.length === 0) throw new NotFoundException('Расчёт не найден');
     if (records.some((record) => record.userId !== userId)) {

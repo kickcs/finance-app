@@ -1,15 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Transaction } from '../../../domain/aggregates/transaction';
 import { isServiceCategoryId } from '../../../domain/constants/default-categories';
-import {
-  BalanceCalculationService,
-  type BalanceAffectingRow,
-} from '../../../domain/services/balance-calculation.service';
-import { BalanceLedger, type BalanceDelta } from '../../bulk/balance-ledger';
-import { snapshotRow } from '../../bulk/bulk-row-state';
 import { appendTag, hasTag, normalizeTag } from './bulk-tag';
-
-export type { BalanceDelta };
 
 // Порядок причин в ответе: одинаковый у предпросмотра и у применения.
 export const SKIP_REASONS = [
@@ -45,12 +37,14 @@ export type BulkAction =
 
 /**
  * Одна позиция ленты: строка или обе половины пары оплаты (`paymentGroupId`).
- * `selectedIds` — какие из `rows` попали в выборку; `locked` — серверный признак «вне правки».
+ * `selectedIds` — какие из `rows` попали в выборку; `locked` — признак «вне правки» из запроса,
+ * план его не переспрашивает; `debtFee` — комиссия Долга.
  */
 export interface BulkItem {
   rows: Transaction[];
   selectedIds: string[];
   locked: boolean;
+  debtFee: boolean;
 }
 
 export interface BulkContext {
@@ -82,7 +76,6 @@ export interface BulkPlan {
   /** Число записанных строк выборки; невыбранная половина пары пишется, но не считается. */
   changed: number;
   skipped: SkippedCount[];
-  balanceDeltas: BalanceDelta[];
 }
 
 /** Действие с проверенной целью: тип категории найден, тег приведён к виду без `#`. */
@@ -101,7 +94,8 @@ export function planBulk(items: BulkItem[], action: BulkAction, ctx: BulkContext
   const plan = new PlanBuilder(items.flatMap((item) => item.selectedIds));
 
   for (const item of items) {
-    if (isLocked(item)) {
+    // Комиссия Долга — всегда расход: переводом она стать не может.
+    if (item.locked || (item.debtFee && resolved.kind === 'transfer')) {
       plan.skip('locked', item.rows);
       continue;
     }
@@ -159,20 +153,6 @@ function resolveCategoryType(categoryId: string, ctx: BulkContext): 'income' | '
   return category.type;
 }
 
-/** Замок сервера плюс признаки, видимые в самом агрегате: их массовая правка не трогает никогда. */
-function isLocked(item: BulkItem): boolean {
-  return (
-    item.locked ||
-    item.rows.some(
-      (row) =>
-        row.isInformational ||
-        row.type.isAdjustment() ||
-        row.debtId !== null ||
-        row.settlementId !== null,
-    )
-  );
-}
-
 /** Категория пишется построчно: у пары обе половины в `rows`. */
 function planCategory(
   item: BulkItem,
@@ -183,9 +163,7 @@ function planCategory(
   for (const row of item.rows) {
     if (row.type.isTransfer() && categoryType === 'expense') {
       // Обратное «В перевод»: списание остаётся, зачисление на целевой счёт снимается.
-      const before = snapshotRow(row);
       plan.write({ kind: 'update', id: row.id, changes: { type: 'expense', categoryId } });
-      plan.shift(before, { ...before, type: 'expense' });
     } else if (row.typeValue !== categoryType) {
       plan.skip('wrong_type', [row]);
     } else if (row.categoryId === categoryId) {
@@ -209,10 +187,13 @@ function planTransfer(item: BulkItem, toAccountId: string, plan: PlanBuilder): v
   }
 
   for (const row of rows) {
-    const receive = { toAccountId, toAmount: row.amountValue, toCurrency: row.currency };
-    const before = snapshotRow(row);
-    plan.write({ kind: 'toTransfer', id: row.id, ...receive });
-    plan.shift(before, { ...before, type: 'transfer', ...receive });
+    plan.write({
+      kind: 'toTransfer',
+      id: row.id,
+      toAccountId,
+      toAmount: row.amountValue,
+      toCurrency: row.currency,
+    });
   }
 }
 
@@ -241,9 +222,7 @@ function planAccount(item: BulkItem, accountId: string, plan: PlanBuilder): void
     return;
   }
 
-  const before = snapshotRow(row);
   plan.write({ kind: 'update', id: row.id, changes: { accountId } });
-  plan.shift(before, { ...before, accountId });
 }
 
 function planTag(item: BulkItem, tag: string, plan: PlanBuilder): void {
@@ -260,19 +239,15 @@ function planTag(item: BulkItem, tag: string, plan: PlanBuilder): void {
   }
 }
 
-/** Удаляется вся позиция, у пары обе половины; остатки разворачиваются ровно на влияние строки. */
+/** Удаляется вся позиция, у пары обе половины. */
 function planDelete(item: BulkItem, plan: PlanBuilder): void {
-  for (const row of item.rows) {
-    plan.write({ kind: 'delete', id: row.id });
-    plan.shift(snapshotRow(row), null);
-  }
+  for (const row of item.rows) plan.write({ kind: 'delete', id: row.id });
 }
 
-/** Копилка результата плана: записи, пропуски и изменения остатков. */
+/** Копилка результата плана: записи и пропуски. */
 class PlanBuilder {
   private readonly writes: BulkWrite[] = [];
   private readonly skipCounts = new Map<SkipReason, number>();
-  private readonly ledger = new BalanceLedger();
   private readonly selected: ReadonlySet<string>;
   private changed = 0;
 
@@ -291,22 +266,11 @@ class PlanBuilder {
     this.skipCounts.set(reason, (this.skipCounts.get(reason) ?? 0) + count);
   }
 
-  /** Остатки сдвигаются на разницу влияния строки после правки и до неё; `after` `null` — удалена. */
-  shift(before: BalanceAffectingRow, after: BalanceAffectingRow | null): void {
-    this.ledger.addEffects(BalanceCalculationService.balanceEffects(before), -1);
-    if (after) this.ledger.addEffects(BalanceCalculationService.balanceEffects(after), 1);
-  }
-
   build(): BulkPlan {
     const skipped = SKIP_REASONS.filter((reason) => (this.skipCounts.get(reason) ?? 0) > 0).map(
       (reason) => ({ reason, count: this.skipCounts.get(reason) ?? 0 }),
     );
 
-    return {
-      writes: this.writes,
-      changed: this.changed,
-      skipped,
-      balanceDeltas: this.ledger.deltas(),
-    };
+    return { writes: this.writes, changed: this.changed, skipped };
   }
 }

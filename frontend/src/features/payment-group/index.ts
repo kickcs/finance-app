@@ -9,8 +9,6 @@ export {
   type ResolvePartsInput,
 } from './model/paymentParts';
 export {
-  balanceAfter,
-  balanceIn,
   fitSecondPart,
   partSegments,
   secondPartCandidates,

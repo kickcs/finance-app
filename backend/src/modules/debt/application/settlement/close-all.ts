@@ -14,10 +14,11 @@ import {
   type CloseAllPlanOptions,
   type PaymentPlan,
 } from './settlement-plan';
-import { lockDebts, type LockedDebts } from './debt-lock';
-import type { SettlementDeps } from './settlement-deps';
+import { lockDebts, type LockedDebts } from '../debt-lock';
+import type { SettlementDeps, WriterDeps } from './settlement-deps';
 import {
   loadOpenDebt,
+  lockPaymentAccounts,
   toSettlementDebt,
   writeDebtPayment,
   writeOffsetParts,
@@ -106,13 +107,14 @@ export async function previewCloseAll(
  * с самого начала — второй такой же вызов дождётся и получит «уже закрыт».
  */
 export async function closeAllDebts(
-  deps: SettlementDeps,
+  deps: WriterDeps,
   { userId, input }: CloseAllDebtsCommand,
 ): Promise<CloseAllResultDto> {
-  const { debtIds, accountId, date, paymentAmount, forgiveRemainder, excessCategoryId, work } =
+  const { id, debtIds, accountId, date, paymentAmount, forgiveRemainder, excessCategoryId, work } =
     input;
 
   return deps.dataSource.transaction(async (manager) => {
+    const writer = await SettlementWriter.open(deps, manager, userId, id);
     const known = await lockDebts(deps.debtRepository, manager, userId, debtIds);
     const debts = await loadDebts(deps, userId, debtIds, { manager, known });
     const plan = buildPlan(debts, { paymentAmount, forgiveRemainder, settleWithWork: !!work });
@@ -137,7 +139,12 @@ export async function closeAllDebts(
       };
     });
 
-    const writer = new SettlementWriter(deps.commandBus, deps.debtRepository, manager, userId);
+    await lockPaymentAccounts(
+      manager,
+      payments.map((payment) => payment.debt),
+      accountId,
+      work,
+    );
     await writeOffsetParts(writer, known, plan.offset?.parts ?? [], date);
 
     const paymentTransactionIds: string[] = [];

@@ -150,12 +150,7 @@ function resetEverything() {
 
 // Balance after
 const isFilterActive = computed(() => isSearchActive.value || hasActiveFilters.value);
-const { getBalanceAfter } = useBalanceAfter(
-  accounts,
-  displayedTransactions,
-  currency,
-  isFilterActive,
-);
+const { getBalanceAfter } = useBalanceAfter(accounts, displayedTransactions, isFilterActive);
 
 // Edit transaction modal state
 const {

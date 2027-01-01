@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { ref } from 'vue';
 import { mountComposable } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { cryptoCurrencyResponse } from '@/test/fixtures/crypto';
 import type { AccountWithBalances } from '@/entities/account';
@@ -53,10 +54,11 @@ function serve(options: { failCreate?: number; delayCreate?: boolean } = {}) {
       ]),
     ),
     http.post('*/api/transactions', async ({ request }) => {
-      created.push((await request.json()) as Body);
+      const body = (await request.json()) as Body;
+      created.push(body);
       if (options.delayCreate) await new Promise((resolve) => setTimeout(resolve, 20));
       if (failCreate-- > 0) return HttpResponse.json({ message: 'boom' }, { status: 500 });
-      return HttpResponse.json({ ...mockTransactionResponse, id: 'tx-1', type: 'transfer' });
+      return HttpResponse.json({ ...mockTransactionResponse, ...body });
     }),
   );
   return created;
@@ -248,7 +250,7 @@ describe('useConversionForm', () => {
     expect(created).toHaveLength(1);
   });
 
-  it('не записалось — ошибка, повтор пишет заново', async () => {
+  it('не записалось — ошибка, повтор идёт с тем же id', async () => {
     const created = serve({ failCreate: 1 });
     const { form } = await mountForm();
     form.sent.value = 100;
@@ -258,6 +260,31 @@ describe('useConversionForm', () => {
 
     await expect(form.submit()).resolves.toBe(true);
     expect(created).toHaveLength(2);
+    expect(created[1].id).toBe(created[0].id);
+    expect(toastSpy).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Обмен записан' }));
+  });
+
+  it('ответ потерян до полуночи, повтор после неё: это тот же обмен', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 30, 23, 59) });
+    try {
+      const ledger = createDebtLedger();
+      serve();
+      server.use(...ledger.handlers);
+      const { form } = await mountForm();
+      form.sent.value = 100;
+      ledger.dropNext('after');
+      await form.submit();
+      vi.setSystemTime(new Date(2026, 11, 31, 0, 1));
+
+      await expect(form.submit()).resolves.toBe(true);
+
+      expect(ledger.expenses.size).toBe(1);
+      expect(toastSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: 'Обмен записан' }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('после конвертации остаток берётся из обновлённого счёта', async () => {

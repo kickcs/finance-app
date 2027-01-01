@@ -1,6 +1,7 @@
-import { ref, onMounted, watch } from 'vue';
+import { computed, ref, onMounted, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import {
+  provideFormRecordKey,
   useTransactionForm,
   useSubmitTransaction,
   type DebtPrefill,
@@ -8,7 +9,7 @@ import {
 import { useAccounts } from '@/entities/account';
 import { useCategories } from '@/entities/category';
 import { useProfile } from '@/shared/api';
-import { useSplitExpense } from '@/features/split-expense';
+import { useSplitExpense, useSplitRecorder } from '@/features/split-expense';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 
@@ -39,7 +40,12 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
   const { currency: userCurrency } = useUserCurrency();
 
   const { formData, isValid, setType, updateField } = useTransactionForm();
-  const { isSubmitting, submit, submitAndWait, rollbackTransaction } = useSubmitTransaction();
+  const { submit, submitAndWait } = useSubmitTransaction();
+  const { recordSplit } = useSplitRecorder();
+
+  const isSubmitting = ref(false);
+  /** Не пуст — прошлая попытка могла дойти, и форма, чем бы она ни стала, повторяет именно её. */
+  const recordKey = provideFormRecordKey();
 
   // Локальная ошибка валидации — отдельно от ошибки мутации, та уходит в тост.
   const validationError = ref<string | null>(null);
@@ -53,8 +59,8 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
 
   const {
     splitData,
-    isValid: splitIsValid,
-    validationError: splitValidationError,
+    shares,
+    validationError: splitError,
     addParticipant,
     removeParticipant,
     updateParticipantAmount,
@@ -62,15 +68,20 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
     setMyShare,
     setIsIncluded,
     setEnabled: setSplitEnabled,
-    createDebtsForSplit,
     reset: resetSplit,
-  } = useSplitExpense(() => formData.value.amount);
+  } = useSplitExpense(
+    () => formData.value.amount,
+    () => formData.value.currency,
+  );
+
+  // Участники переживают смену типа, но делится только расход.
+  const splitValidationError = computed(() =>
+    formData.value.type === 'expense' ? splitError.value : null,
+  );
+
+  const isSplit = computed(() => formData.value.type === 'expense' && shares.value.length > 0);
 
   onMounted(() => {
-    // Разделение расхода живёт в синглтоне — при входе на экран его состояние
-    // от прошлого раза надо сбросить.
-    resetSplit();
-
     const typeParam = route.query.type as string;
     if (
       typeParam === 'income' ||
@@ -112,32 +123,24 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
     { immediate: true },
   );
 
-  async function handleSplitSubmit(uid: string): Promise<boolean> {
+  /** Экран ждёт ответа: при сбое введённое и участники остаются, повтор — той же кнопкой. */
+  async function recordAndWait(uid: string): Promise<boolean> {
     if (!formData.value.accountId) {
       validationError.value = 'Выберите счёт для транзакции';
       return false;
     }
-
-    const created = await submitAndWait(uid, formData.value);
-    if (!created) return false;
-
-    const success = await createDebtsForSplit(
-      created.id,
-      uid,
-      formData.value.accountId,
-      formData.value.currency,
-      formData.value.date,
-    );
-
-    if (!success) {
-      const rolledBack = await rollbackTransaction(created.id, uid, created.payment_sibling?.id);
-      validationError.value = rolledBack
-        ? 'Не удалось создать долги для раздельного счёта. Операция отменена.'
-        : 'Не удалось создать часть долгов. Транзакция сохранена — проверьте её в истории.';
+    isSubmitting.value = true;
+    try {
+      const options = { key: recordKey };
+      if (isSplit.value) await recordSplit(uid, formData.value, shares.value, options);
+      else await submitAndWait(uid, formData.value, options);
+      return true;
+    } catch {
+      // О причине уже сказал тост.
       return false;
+    } finally {
+      isSubmitting.value = false;
     }
-
-    return true;
   }
 
   async function handleSubmit() {
@@ -157,15 +160,13 @@ export function useAddTransactionPage({ onDone }: AddTransactionPageOptions) {
       return;
     }
 
-    if (splitData.value.enabled && !splitIsValid.value) {
-      validationError.value = splitValidationError.value || 'Проверьте данные разделения расхода';
+    if (splitValidationError.value) {
+      validationError.value = splitValidationError.value;
       return;
     }
 
-    const isSplit = splitData.value.enabled && splitData.value.participants.length > 0;
-
-    if (isSplit) {
-      if (!(await handleSplitSubmit(userId.value))) return;
+    if (isSplit.value || recordKey.value !== null) {
+      if (!(await recordAndWait(userId.value))) return;
     } else {
       submit(userId.value, formData.value);
     }

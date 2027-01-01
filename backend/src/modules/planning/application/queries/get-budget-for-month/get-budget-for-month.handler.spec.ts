@@ -3,9 +3,8 @@ import { GetBudgetForMonthHandler } from './get-budget-for-month.handler';
 import { GetBudgetForMonthQuery } from './get-budget-for-month.query';
 import { Budget } from '../../../domain/aggregates/budget';
 import { BUDGET_REPOSITORY } from '../../../domain/repositories';
-import { TRANSACTION_REPOSITORY } from '../../../../accounting/domain/repositories';
+import { PeriodTotals } from '../../../../accounting/application/period-totals';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
-import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 
 describe('GetBudgetForMonthHandler', () => {
   let handler: GetBudgetForMonthHandler;
@@ -16,8 +15,8 @@ describe('GetBudgetForMonthHandler', () => {
     save: jest.fn(),
     delete: jest.fn(),
   };
-  const mockTransactionRepository = {
-    getMonthlyStats: jest.fn(),
+  const mockPeriodTotals = {
+    forMonth: jest.fn(),
   };
   const mockExchangeRateCache = {
     resolve: jest.fn(),
@@ -27,9 +26,8 @@ describe('GetBudgetForMonthHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GetBudgetForMonthHandler,
-        UsdValuationService,
         { provide: BUDGET_REPOSITORY, useValue: mockBudgetRepository },
-        { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
+        { provide: PeriodTotals, useValue: mockPeriodTotals },
         { provide: EXCHANGE_RATE_CACHE, useValue: mockExchangeRateCache },
       ],
     }).compile();
@@ -55,7 +53,7 @@ describe('GetBudgetForMonthHandler', () => {
 
     mockBudgetRepository.findOverride.mockResolvedValue(override);
     mockBudgetRepository.findDefault.mockResolvedValue(defaultBudget);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 100000,
       totalExpense: 30000,
       incomeByCurrency: { USD: 100000 },
@@ -79,7 +77,7 @@ describe('GetBudgetForMonthHandler', () => {
 
     mockBudgetRepository.findOverride.mockResolvedValue(null);
     mockBudgetRepository.findDefault.mockResolvedValue(defaultBudget);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 25000,
       incomeByCurrency: {},
@@ -103,7 +101,7 @@ describe('GetBudgetForMonthHandler', () => {
 
     mockBudgetRepository.findOverride.mockResolvedValue(null);
     mockBudgetRepository.findDefault.mockResolvedValue(defaultBudget);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 50000,
       incomeByCurrency: {},
@@ -125,11 +123,11 @@ describe('GetBudgetForMonthHandler', () => {
     expect(result!.remaining).toBe(69000);
   });
 
-  it('should pass startDay to getMonthlyStats', async () => {
+  it('should pass startDay to forMonth', async () => {
     const defaultBudget = Budget.createDefault('b-1', 'user-1', 50000, 'USD');
     mockBudgetRepository.findOverride.mockResolvedValue(null);
     mockBudgetRepository.findDefault.mockResolvedValue(defaultBudget);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 0,
       incomeByCurrency: {},
@@ -138,13 +136,12 @@ describe('GetBudgetForMonthHandler', () => {
 
     await handler.execute(new GetBudgetForMonthQuery('user-1', 2026, 3, 15));
 
-    expect(mockTransactionRepository.getMonthlyStats).toHaveBeenCalledWith(
-      'user-1',
-      2026,
-      3,
-      15,
-      'UTC',
-    );
+    expect(mockPeriodTotals.forMonth).toHaveBeenCalledWith('user-1', {
+      year: 2026,
+      month: 3,
+      startDay: 15,
+      timezone: 'UTC',
+    });
   });
 
   it('should handle overspending (negative remaining)', async () => {
@@ -152,7 +149,7 @@ describe('GetBudgetForMonthHandler', () => {
 
     mockBudgetRepository.findOverride.mockResolvedValue(null);
     mockBudgetRepository.findDefault.mockResolvedValue(defaultBudget);
-    mockTransactionRepository.getMonthlyStats.mockResolvedValue({
+    mockPeriodTotals.forMonth.mockResolvedValue({
       totalIncome: 0,
       totalExpense: 15000,
       incomeByCurrency: {},

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mount } from '@vue/test-utils';
 import type { AccountWithBalances } from '@/entities/account';
+import type { BalanceForecast } from '@/entities/transaction';
 import AmountHeadline from './AmountHeadline.vue';
 
 function makeAccount(id: string, balance: number, currency = 'UZS'): AccountWithBalances {
@@ -16,6 +17,12 @@ function makeAccount(id: string, balance: number, currency = 'UZS'): AccountWith
   } as AccountWithBalances;
 }
 
+const short = (amount: number): BalanceForecast => ({
+  label: 'Не хватает',
+  amount,
+  isShort: true,
+});
+
 function mountHeadline(props: Record<string, unknown> = {}) {
   return mount(AmountHeadline, {
     props: {
@@ -27,9 +34,7 @@ function mountHeadline(props: Record<string, unknown> = {}) {
       accounts: [makeAccount('acc-1', 60000), makeAccount('acc-2', 500000)],
       accountId: 'acc-1',
       accountName: 'Uzcard',
-      sign: 'minus',
-      currentBalance: 60000,
-      showInsufficientFunds: true,
+      forecast: short(40000),
       allowSecondPart: true,
       secondPart: null,
       ...props,
@@ -56,7 +61,7 @@ describe('AmountHeadline — «Доплатить с другого счёта»
   });
 
   it('не предлагает доплату с пустого счёта — первая часть вышла бы нулевой', () => {
-    const wrapper = mountHeadline({ currentBalance: 0 });
+    const wrapper = mountHeadline({ forecast: short(100000) });
     expect(coverAction(wrapper).exists()).toBe(false);
   });
 
@@ -96,7 +101,7 @@ describe('AmountHeadline — сумма в криптовалюте', () => {
       currency: BTC,
       currencySymbol: 'BTC',
       amount: 0.0123456,
-      currentBalance: 0.01,
+      forecast: short(0.0023456),
       accounts: [makeAccount('acc-1', 0.01, BTC), makeAccount('acc-2', 1, BTC)],
     });
     await coverAction(wrapper).trigger('click');

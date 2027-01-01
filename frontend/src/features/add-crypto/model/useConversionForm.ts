@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, toValue, type MaybeRefOrGetter } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import type { AccountWithBalances } from '@/entities/account';
-import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
+import { useRecordEntry } from '@/entities/debt';
 import { useCryptoCurrencies } from '@/entities/crypto/api/useCryptoCurrencies';
 import {
   coinQuantityLabel,
@@ -10,6 +10,7 @@ import {
   type QuantityLabel,
 } from '@/entities/crypto';
 import { getCurrencySymbol } from '@/shared/lib/format/currency';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { usdEstimateLine } from './addCryptoRules';
 import {
@@ -46,6 +47,7 @@ export function useConversionForm(
 ) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const { recordOperation } = useRecordEntry();
   const { currencies, byCode } = useCryptoCurrencies(userId);
 
   // Пока не выбрано руками, криптовалюты — по умолчанию и следуют за пришедшими данными.
@@ -55,6 +57,7 @@ export function useConversionForm(
   const manualReceived = ref(0);
   const receivedTouched = ref(false);
   const isSubmitting = ref(false);
+  const recordKey: RecordKey = ref(null);
 
   const held = computed(() => {
     const current = toValue(account);
@@ -184,10 +187,8 @@ export function useConversionForm(
     sentValue.value = 0;
     manualReceived.value = 0;
     receivedTouched.value = false;
+    recordKey.value = null;
   }
-
-  // Держим до успеха: по той же дате повтор узнаётся и не записывается второй раз.
-  let attemptDate: string | undefined;
 
   async function submit(): Promise<boolean> {
     const current = toValue(account);
@@ -201,7 +202,8 @@ export function useConversionForm(
     // Флаг держится до конца обновления кэша: второй тап в промежутке записал бы конвертацию дважды.
     isSubmitting.value = true;
     try {
-      await transactionsApi.create(
+      const { isAsWanted } = await recordOperation(
+        recordKey,
         cryptoTransferPayload({
           userId: uid,
           fromAccountId: current.id,
@@ -210,11 +212,11 @@ export function useConversionForm(
           toAccountId: current.id,
           toAmount: quantity,
           toCurrency: got.code,
-          date: (attemptDate ??= new Date().toISOString()),
+          date: recordKey.value?.startedAt ?? new Date().toISOString(),
         }),
       );
-      attemptDate = undefined;
       await refreshAfterCryptoRecord(queryClient, uid);
+      if (!isAsWanted) return true;
       toast({
         title: 'Обмен записан',
         description: `${formatCoinQuantity(amount, gave.symbol, gaveUsdPrice.value, { compact: true })} → ${formatCoinQuantity(quantity, got.symbol, gotUsdPrice.value, { compact: true })}`,

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { UModal, UButton, UInput } from '@/shared/ui';
 import { formatCurrency, getCurrencySymbol } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
+import { balanceIn } from '@/entities/transaction';
 import type { AccountWithBalances } from '@/shared/api/database.types';
 
 const props = defineProps<{
@@ -28,11 +29,7 @@ const targetBalanceInput = ref('');
 const description = ref('');
 
 // Find the balance for the current currency
-const currentBalance = computed(() => {
-  if (!props.account) return 0;
-  const bal = props.account.balances.find((b) => b.currency === props.currency);
-  return bal?.balance ?? 0;
-});
+const currentBalance = computed(() => balanceIn(props.account, props.currency));
 
 // Parse input: handle comma/period as decimal or thousands separator
 function parseInput(value: string): number | null {

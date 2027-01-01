@@ -1,4 +1,4 @@
-import { http, wasRejected } from '@/shared/api/http';
+import { http } from '@/shared/api/http';
 import type {
   Transaction,
   TransactionInsert,
@@ -103,13 +103,6 @@ interface TransactionsSummaryResponse {
   asOf: string;
 }
 
-export interface MonthlyStats {
-  total_income: number;
-  total_expense: number;
-  income_by_currency: Record<string, number>;
-  expense_by_currency: Record<string, number>;
-}
-
 export interface CategoryBreakdown {
   category_id: string;
   category_name: string;
@@ -207,7 +200,7 @@ function transformDailyStatsEntry(entry: DailyStatsEntryResponse): DailyStatsEnt
 }
 
 // Response type from NestJS backend (camelCase)
-interface TransactionResponse {
+export interface TransactionResponse {
   id: string;
   userId: string;
   accountId: string;
@@ -236,15 +229,8 @@ interface TransactionResponse {
   bulkLocked?: boolean;
 }
 
-interface MonthlyStatsResponse {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
-}
-
 // Transform camelCase to snake_case
-function transformTransaction(tx: TransactionResponse): Transaction {
+export function transformTransaction(tx: TransactionResponse): Transaction {
   return {
     id: tx.id,
     user_id: tx.userId,
@@ -363,25 +349,24 @@ function transformBulkResult(data: BulkResultResponse): BulkResult {
 import type { Hashtag } from '../model/types';
 export type { Hashtag };
 
-/** Запросы, о которых неизвестно, дошли ли они, и id, с которым они ушли. */
-const unanswered = new Map<string, string | undefined>();
-
-/**
- * Запись могла пройти, даже если ответ потерялся. Повтор того же запроса идёт с тем же id,
- * и сервер вернёт уже записанное, а не запишет второй раз.
- */
-async function postOnce(body: Record<string, unknown>): Promise<TransactionResponse> {
-  const key = JSON.stringify(body);
-  // Без https (dev по локальной сети) `randomUUID` нет — тогда id выдаст сервер.
-  const id = unanswered.get(key) ?? crypto.randomUUID?.();
-  // На время запроса забираем: такая же операция, посланная рядом, — уже другая.
-  unanswered.delete(key);
-  try {
-    return await http.post<TransactionResponse>('/transactions', { id, ...body });
-  } catch (e) {
-    if (!wasRejected(e)) unanswered.set(key, id);
-    throw e;
-  }
+export function transactionUpdatesToServer(updates: TransactionUpdates) {
+  return {
+    accountId: updates.account_id,
+    categoryId: updates.category_id,
+    amount: updates.amount,
+    currency: updates.currency,
+    type: updates.type,
+    description: updates.description,
+    date: updates.date,
+    toAccountId: updates.to_account_id,
+    toAmount: updates.to_amount,
+    toCurrency: updates.to_currency,
+    // null снимает вторую часть, undefined (ключ пропадает из JSON) её не трогает.
+    secondPart: updates.second_part && {
+      accountId: updates.second_part.account_id,
+      amount: updates.second_part.amount,
+    },
+  };
 }
 
 export const transactionsApi = {
@@ -427,9 +412,11 @@ export const transactionsApi = {
     return data.map(transformTransaction);
   },
 
-  async create(transaction: TransactionInsert): Promise<Transaction> {
+  /** `id` даёт `recordOnce`: повтор с ним вернёт уже записанное. */
+  async create(transaction: TransactionInsert & { id: string }): Promise<Transaction> {
     // Backend gets userId from JWT token
-    const data = await postOnce({
+    const data = await http.post<TransactionResponse>('/transactions', {
+      id: transaction.id,
       accountId: transaction.account_id,
       categoryId: transaction.category_id,
       amount: transaction.amount,
@@ -437,9 +424,6 @@ export const transactionsApi = {
       type: transaction.type,
       description: transaction.description,
       date: transaction.date,
-      isDebtRelated: transaction.is_debt_related ?? false,
-      isInformational: transaction.is_informational ?? false,
-      debtId: transaction.debt_id,
       toAccountId: transaction.to_account_id,
       toAmount: transaction.to_amount,
       toCurrency: transaction.to_currency,
@@ -471,6 +455,7 @@ export const transactionsApi = {
 
   /** Начальная позиция: криптовалюта, купленная до начала учёта. Без `usdValue` — по курсу. */
   async createOpeningPosition(params: {
+    id: string;
     accountId: string;
     currency: string;
     amount: number;
@@ -478,6 +463,7 @@ export const transactionsApi = {
     date?: string;
   }): Promise<Transaction> {
     const data = await http.post<TransactionResponse>('/transactions/opening-position', {
+      id: params.id,
       accountId: params.accountId,
       currency: params.currency,
       amount: params.amount,
@@ -488,25 +474,10 @@ export const transactionsApi = {
   },
 
   async update(id: string, updates: TransactionUpdates): Promise<Transaction> {
-    const data = await http.patch<TransactionResponse>(`/transactions/${id}`, {
-      accountId: updates.account_id,
-      categoryId: updates.category_id,
-      amount: updates.amount,
-      currency: updates.currency,
-      type: updates.type,
-      description: updates.description,
-      date: updates.date,
-      isDebtRelated: updates.is_debt_related,
-      debtId: updates.debt_id,
-      toAccountId: updates.to_account_id,
-      toAmount: updates.to_amount,
-      toCurrency: updates.to_currency,
-      // null снимает вторую часть, undefined (ключ пропадает из JSON) её не трогает.
-      secondPart: updates.second_part && {
-        accountId: updates.second_part.account_id,
-        amount: updates.second_part.amount,
-      },
-    });
+    const data = await http.patch<TransactionResponse>(
+      `/transactions/${id}`,
+      transactionUpdatesToServer(updates),
+    );
     return transformTransaction(data);
   },
 
@@ -590,19 +561,6 @@ export const transactionsApi = {
       data: data.data.map(transformTransaction),
       nextCursor: data.nextCursor,
       hasMore: data.hasMore,
-    };
-  },
-
-  async getMonthlyStats(_userId: string, year: number, month: number): Promise<MonthlyStats> {
-    // Backend gets userId from JWT token
-    const data = await http.get<MonthlyStatsResponse>('/transactions/stats/monthly', {
-      params: { year, month },
-    });
-    return {
-      total_income: data.totalIncome,
-      total_expense: data.totalExpense,
-      income_by_currency: data.incomeByCurrency,
-      expense_by_currency: data.expenseByCurrency,
     };
   },
 

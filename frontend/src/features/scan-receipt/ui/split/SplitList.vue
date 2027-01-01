@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { splitEvenly } from '../../model/calcLineTotal';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
 import { countItems, countPeople, itemName, plainAmount } from '../../model/receiptText';
 import { findCommonItemIds, orderByPayer } from '../../model/splitView';
 import type { ReceiptWizard } from '../../model/useReceiptWizard';

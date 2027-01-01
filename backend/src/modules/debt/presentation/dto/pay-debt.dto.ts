@@ -11,6 +11,11 @@ import {
 import { IsSettleWithWork, IsWorkCategoryId, IsWorkNote } from './work-off.validators';
 
 export class PayDebtDto {
+  /** Ключ повтора: становится id Расчёта. */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @IsNumber()
   @Min(0)
   @Max(1_000_000_000_000)

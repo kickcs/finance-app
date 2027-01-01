@@ -9,18 +9,14 @@ import {
   type BulkSelectionInput,
   type BulkUpdateResult,
 } from './bulk-update-transactions.command';
-import { planBulk, type BulkContext, type BulkItem, type BulkPlan } from './bulk-plan';
-import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
+import { planBulk, type BulkContext, type BulkItem } from './bulk-plan';
+import { postPlan } from './post-plan';
 import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
+import { RecordChangedException } from '../../helpers/lock-transaction';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
-import { runBulkTransaction } from '../../bulk/bulk-transaction';
-import { bulkUndoKey, signBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
-import { snapshotRow } from '../../bulk/bulk-row-state';
-import type { Transaction } from '../../../domain/aggregates/transaction';
-import {
-  getDefaultCategoryById,
-  TRANSFER_CATEGORY_ID,
-} from '../../../domain/constants/default-categories';
+import { bulkUndoKey, signBulkUndoToken } from '../../bulk/bulk-undo.token';
+import { PostingService } from '../../posting';
+import { getDefaultCategoryById } from '../../../domain/constants/default-categories';
 import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
@@ -35,8 +31,7 @@ import {
   ICategoryRepository,
   CATEGORY_REPOSITORY,
 } from '../../../domain/repositories/category.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
-import type { AggregateRoot } from '../../../../../shared/domain/base';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 
 @CommandHandler(BulkUpdateTransactionsCommand)
 export class BulkUpdateTransactionsHandler implements ICommandHandler<
@@ -50,7 +45,8 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     private readonly accountRepository: IAccountRepository,
     @Inject(CATEGORY_REPOSITORY)
     private readonly categoryRepository: ICategoryRepository,
-    private readonly eventPublisher: DomainEventPublisher,
+    private readonly linkedRecords: LinkedRecordsService,
+    private readonly posting: PostingService,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
   ) {}
@@ -59,40 +55,55 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     const { userId, action, dryRun } = command;
 
     // Предпросмотр идёт тем же путём, что и применение: до записи различаются только замки и сама запись.
-    return runBulkTransaction(this.dataSource, this.eventPublisher, async (manager, changed) => {
+    return this.dataSource.transaction(async (manager) => {
       if (!dryRun) await lockBulkOperations(manager, userId);
 
       if (action.kind === 'transfer' || action.kind === 'account') {
         const target = action.kind === 'transfer' ? action.toAccountId : action.accountId;
         await assertAccountOwnership(this.accountRepository, target, userId, manager);
       }
-      const context: BulkContext = { targetCategory: await this.resolveTargetCategory(command) };
+      const context: BulkContext = {
+        targetCategory: await this.resolveTargetCategory(command, manager),
+      };
 
+      // Долги запираются раньше операций, как во всех операциях с Долгом.
+      const fees =
+        action.kind === 'delete' && !dryRun
+          ? await this.linkedRecords.lockFees(userId, manager)
+          : null;
       const loaded = await this.loadSelection(command, manager);
+      if (loaded.changedMeanwhile) throw new RecordChangedException();
       const items = this.toItems(loaded);
       const plan = planBulk(items, action, context);
-      if (dryRun) return toResult(plan);
+      // Предпросмотр берёт цифры у той же проводки, только без `commit`: до базы правка не доходит.
+      const posting = this.posting.open(userId, manager);
+      const undoRows = postPlan(plan, items, posting);
+      const result: BulkUpdateResult = {
+        changed: plan.changed,
+        skipped: plan.skipped,
+        balanceDeltas: posting.deltas,
+      };
+      if (dryRun) return result;
 
-      const written = await this.writePlan(plan, items, manager);
-      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-      await accounts.apply(plan.balanceDeltas);
-      changed.push(...(await accounts.saveChanged()), ...written.aggregates);
+      await posting.commit();
+      await fees?.removed(plan.writes.map((write) => write.id));
 
       const undoToken =
-        action.kind === 'delete' || written.undoRows.length === 0
+        undoRows.length === 0
           ? undefined
           : signBulkUndoToken(
-              { userId, rows: written.undoRows },
+              { userId, rows: undoRows },
               bulkUndoKey(this.configService),
               new Date(),
             );
-      return { ...toResult(plan), undoToken };
+      return { ...result, undoToken };
     });
   }
 
   /** Встроенная категория — по slug-id, своя — по UUID; чужая и выдуманная — `null`, план откажет. */
   private async resolveTargetCategory(
     command: BulkUpdateTransactionsCommand,
+    manager: EntityManager,
   ): Promise<BulkContext['targetCategory']> {
     const { action, userId } = command;
     if (action.kind !== 'category') return undefined;
@@ -102,7 +113,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     // У встроенных id не UUID, а колонка категорий — uuid: произвольная строка уронила бы запрос.
     if (!isUUID(action.categoryId)) return null;
 
-    const category = await this.categoryRepository.findById(action.categoryId);
+    const category = await this.categoryRepository.findById(action.categoryId, manager);
     return category?.userId === userId ? { id: category.id, type: category.typeValue } : null;
   }
 
@@ -177,62 +188,11 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
           .map((member) => member.transaction.id)
           .filter((id) => selectedIds.has(id)),
         locked: ordered.some((member) => member.locked),
+        debtFee: ordered.some((member) => member.debtFee),
       });
     }
     return items;
   }
-
-  /** Записывает план через агрегаты и репозиторий; остатки счетов правит вызывающий. */
-  private async writePlan(
-    plan: BulkPlan,
-    items: BulkItem[],
-    manager: EntityManager,
-  ): Promise<{ undoRows: BulkUndoRow[]; aggregates: AggregateRoot[] }> {
-    const byId = new Map<string, Transaction>(
-      items.flatMap((item) => item.rows.map((row) => [row.id, row] as const)),
-    );
-    const undoRows: BulkUndoRow[] = [];
-    const updated: Transaction[] = [];
-    const deleted: Transaction[] = [];
-
-    for (const write of plan.writes) {
-      const transaction = byId.get(write.id)!;
-      if (write.kind === 'delete') {
-        transaction.markDeleted();
-        deleted.push(transaction);
-        continue;
-      }
-
-      const before = snapshotRow(transaction);
-      if (write.kind === 'toTransfer') {
-        // Из пары строка выходит до правки: агрегат не даёт части пары стать переводом.
-        transaction.leavePaymentGroup();
-        transaction.update({
-          type: 'transfer',
-          categoryId: TRANSFER_CATEGORY_ID,
-          isDebtRelated: false,
-          toAccountId: write.toAccountId,
-          toAmount: write.toAmount,
-          toCurrency: write.toCurrency,
-        });
-      } else {
-        transaction.update(write.changes);
-      }
-      undoRows.push({ id: transaction.id, before, after: snapshotRow(transaction) });
-      updated.push(transaction);
-    }
-
-    await this.transactionRepository.saveMany(updated, manager);
-    await this.transactionRepository.deleteMany(
-      deleted.map((transaction) => transaction.id),
-      manager,
-    );
-    return { undoRows, aggregates: [...updated, ...deleted] };
-  }
-}
-
-function toResult(plan: BulkPlan): BulkUpdateResult {
-  return { changed: plan.changed, skipped: plan.skipped, balanceDeltas: plan.balanceDeltas };
 }
 
 /** Число строк, которые правка тронула бы, должно совпасть с тем, что пользователь видел в итоге. */

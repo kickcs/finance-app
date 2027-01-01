@@ -262,22 +262,6 @@ describe('Account Aggregate', () => {
     });
   });
 
-  describe('markDeleted', () => {
-    it('should raise AccountDeletedEvent', () => {
-      const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000');
-      account.clearDomainEvents();
-
-      account.markDeleted();
-      expect(account.domainEvents).toHaveLength(1);
-      expect(account.domainEvents[0]).toEqual(
-        expect.objectContaining({
-          accountId: 'acc-1',
-          userId: 'user-1',
-        }),
-      );
-    });
-  });
-
   describe('balances immutability', () => {
     it('should return a copy of balances array', () => {
       const account = Account.create('acc-1', 'user-1', 'Wallet', 'wallet', '#000', 'basic', 0, [

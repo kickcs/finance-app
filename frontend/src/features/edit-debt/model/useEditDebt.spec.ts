@@ -5,10 +5,10 @@ import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useEditDebt } from './useEditDebt';
-import { toLocalISODate } from '@/shared/lib/date';
-import { CATEGORY_IDS } from '@/entities/category';
+import { operationDay } from '@/shared/lib/date';
 import type { Debt } from '@/shared/api/database.types';
 import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
+import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -32,7 +32,7 @@ vi.mock('@/shared/api/invalidation', () => ({
   invalidateAccountRelated: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -81,6 +81,32 @@ function mountComposable(debt: Debt | null = makeDebt()) {
   return { result, debtRef };
 }
 
+type Body = Record<string, unknown>;
+
+/** Сервер правки: что и в каком порядке до него дошло. Операцию он двигает сам. */
+function serveEdits({ debtError }: { debtError?: string } = {}) {
+  const debts: Body[] = [];
+  const splits: Body[] = [];
+  const transactions: Body[] = [];
+  server.use(
+    http.patch('*/api/debts/split/:id', async ({ request, params }) => {
+      splits.push({ id: params.id, ...((await request.json()) as Body) });
+      return HttpResponse.json({ transaction: mockTransactionResponse, debts: [] });
+    }),
+    http.patch('*/api/debts/:id', async ({ request }) => {
+      debts.push((await request.json()) as Body);
+      return debtError
+        ? HttpResponse.json({ message: debtError }, { status: 400 })
+        : HttpResponse.json(mockGivenDebtResponse);
+    }),
+    http.patch('*/api/transactions/:id', async ({ request }) => {
+      transactions.push((await request.json()) as Body);
+      return HttpResponse.json(mockTransactionResponse);
+    }),
+  );
+  return { debts, splits, transactions };
+}
+
 // ── Tests ──────────────────────────────────────────────────────────────────
 
 describe('useEditDebt', () => {
@@ -107,7 +133,7 @@ describe('useEditDebt', () => {
     it('initializes created_at as a local calendar date', () => {
       const debt = makeDebt();
       const { result } = mountComposable(debt);
-      expect(result.formData.value.date).toBe(toLocalISODate(new Date(debt.created_at)));
+      expect(result.formData.value.date).toBe(operationDay(new Date(debt.created_at)));
     });
 
     it('handles null debt', () => {
@@ -236,24 +262,15 @@ describe('useEditDebt', () => {
     });
 
     it('ignores a flip attempted on a partly repaid debt', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-        http.patch('*/api/transactions/:id', () => HttpResponse.json({})),
-      );
-
+      const sent = serveEdits();
       const { result } = mountComposable(
         makeDebt({ debt_type: 'given', total_amount: 50000, remaining_amount: 30000 }),
       );
       result.updateField('debt_type', 'taken');
       result.updateField('description', 'Чтобы форма стала грязной');
       await result.submit();
-      await flushPromises();
 
-      expect(patchBody).not.toHaveProperty('debtType');
+      expect(sent.debts[0]).not.toHaveProperty('debtType');
     });
   });
 
@@ -261,399 +278,131 @@ describe('useEditDebt', () => {
 
   describe('submit', () => {
     it('does not submit when not dirty', async () => {
-      const patchSpy = vi.fn();
-      server.use(
-        http.patch('*/api/debts/:id', () => {
-          patchSpy();
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
+      const sent = serveEdits();
       const { result } = mountComposable();
-      const success = await result.submit();
 
-      expect(success).toBe(false);
-      expect(patchSpy).not.toHaveBeenCalled();
+      expect(await result.submit()).toBe(false);
+      expect(sent.debts).toHaveLength(0);
     });
 
     it('does not submit when invalid', async () => {
       const { result } = mountComposable(makeDebt({ person_name: '' }));
       result.updateField('amount', 999);
-      const success = await result.submit();
-      expect(success).toBe(false);
+      expect(await result.submit()).toBe(false);
     });
 
-    it('sends only changed fields', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
+    it('sends only changed fields, the name is rebuilt by the server', async () => {
+      const sent = serveEdits();
       const { result } = mountComposable();
       result.updateField('person_name', 'Новое имя');
       await result.submit();
-      await flushPromises();
 
-      expect(patchBody).toHaveProperty('personName', 'Новое имя');
-      expect(patchBody).not.toHaveProperty('totalAmount');
-      expect(patchBody).not.toHaveProperty('isPrivate');
+      expect(sent.debts).toEqual([{ personName: 'Новое имя' }]);
+      expect(invalidateDebtRelated).toHaveBeenCalled();
     });
 
-    it('sends only the total and leaves the remainder to the server', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
+    it('всё, что долг делит с операцией, едет одним запросом', async () => {
+      const sent = serveEdits();
+      const debt = makeDebt({ total_amount: 50000, remaining_amount: 50000 });
+      const { result } = mountComposable(debt);
+      result.updateField('amount', 75000);
+      result.updateField('date', '2024-11-03');
+      result.updateField('account_id', 'acc-2');
+      result.updateField('debt_type', 'taken');
 
+      expect(await result.submit()).toBe(true);
+
+      expect(sent.debts).toEqual([
+        {
+          totalAmount: 75000,
+          withinExpense: true,
+          createdAt: expect.any(String),
+          accountId: 'acc-2',
+          debtType: 'taken',
+        },
+      ]);
+      const moment = new Date(sent.debts[0].createdAt as string);
+      expect(operationDay(moment)).toBe('2024-11-03');
+      expect(moment.getHours()).toBe(new Date(debt.created_at).getHours());
+      expect(sent.transactions).toHaveLength(0);
+    });
+
+    it.each([
+      ['срок', 'due_date', null, { nextPaymentDate: null }],
+      ['заметка', 'description', '', { description: null }],
+    ] as const)('%s очищается через null', async (_label, field, value, body) => {
+      const sent = serveEdits();
+      const { result } = mountComposable(
+        makeDebt({ next_payment_date: '2026-09-01', description: 'Старое' }),
+      );
+      result.updateField(field, value);
+      await result.submit();
+
+      expect(sent.debts).toEqual([body]);
+    });
+
+    it('доля участника меняется одним запросом, больше расхода она не станет', async () => {
+      const sent = serveEdits({ debtError: 'Доли участников больше суммы расхода' });
       const { result } = mountComposable(
         makeDebt({
+          transaction_id: null,
+          source_transaction_id: 'tx-dinner',
           total_amount: 50000,
-          remaining_amount: 30000,
+          remaining_amount: 50000,
         }),
       );
-      result.updateField('amount', 70000);
-      await result.submit();
-      await flushPromises();
+      result.updateField('amount', 900000);
+      result.updateField('description', 'За ужин');
 
-      expect(patchBody).toHaveProperty('totalAmount', 70000);
-      expect(patchBody).not.toHaveProperty('remainingAmount');
-      expect(patchBody).not.toHaveProperty('isClosed');
-    });
+      expect(await result.submit()).toBe(false);
 
-    it('updates linked transaction when amount changes', async () => {
-      let txPatchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', async ({ request }) => {
-          txPatchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ ...mockGivenDebtResponse, id: 'tx-debt-1' });
+      expect(sent.splits).toHaveLength(0);
+      expect(sent.debts).toEqual([
+        { totalAmount: 900000, description: 'За ужин', withinExpense: true },
+      ]);
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: 'Доли участников больше суммы расхода',
+          variant: 'error',
         }),
       );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('amount', 75000);
-      await result.submit();
-      await flushPromises();
-
-      expect(txPatchBody).toHaveProperty('amount', 75000);
     });
 
-    it('does NOT update transaction when amount unchanged', async () => {
-      const txPatchSpy = vi.fn();
+    it('сумму не больше возвращённой сервер не берёт: причина видна, форма цела', async () => {
+      const message = 'По долгу уже вернули не меньше: сумма должна быть больше';
       server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', () => {
-          txPatchSpy();
-          return HttpResponse.json({});
-        }),
+        http.patch('*/api/debts/:id', () => HttpResponse.json({ message }, { status: 409 })),
       );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('person_name', 'Другое имя');
-      await result.submit();
-      await flushPromises();
-
-      expect(txPatchSpy).not.toHaveBeenCalled();
-    });
-
-    it('does NOT update transaction when no transaction_id', async () => {
-      const txPatchSpy = vi.fn();
-      server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', () => {
-          txPatchSpy();
-          return HttpResponse.json({});
-        }),
+      const { result } = mountComposable(
+        makeDebt({ total_amount: 100000, remaining_amount: 50000 }),
       );
+      result.updateField('amount', 50000);
 
-      const { result } = mountComposable(makeDebt({ transaction_id: null }));
-      result.updateField('amount', 99000);
-      await result.submit();
-      await flushPromises();
-
-      expect(txPatchSpy).not.toHaveBeenCalled();
-    });
-
-    it('invalidates caches after transaction update', async () => {
-      server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', () => HttpResponse.json({})),
+      expect(await result.submit()).toBe(false);
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ description: message, variant: 'error' }),
       );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-1' }));
-      result.updateField('amount', 99000);
-      await result.submit();
-      await flushPromises();
-
-      expect(invalidateTransactionRelated).toHaveBeenCalled();
-      expect(invalidateAccountRelated).toHaveBeenCalled();
+      expect(result.formData.value.amount).toBe(50000);
     });
 
     it('shows success toast and haptic on success', async () => {
-      server.use(http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)));
-
+      serveEdits();
       const { result } = mountComposable();
       result.updateField('description', 'Новое описание');
       await result.submit();
-      await flushPromises();
 
       expect(hapticMock).toHaveBeenCalledWith('success');
       expect(toastMock).toHaveBeenCalledWith({ title: 'Долг обновлён' });
     });
 
-    it('shows error toast on failure', async () => {
+    it('shows error toast on failure and keeps the form', async () => {
       server.use(http.patch('*/api/debts/:id', () => HttpResponse.json({}, { status: 500 })));
-
       const { result } = mountComposable();
       result.updateField('description', 'Тест');
-      const success = await result.submit();
-      await flushPromises();
 
-      expect(success).toBe(false);
+      expect(await result.submit()).toBe(false);
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
-    });
-
-    it('sends the picked date keeping the original time of day', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
-      const debt = makeDebt();
-      const { result } = mountComposable(debt);
-      result.updateField('date', '2024-11-03');
-      await result.submit();
-      await flushPromises();
-
-      const sent = new Date(patchBody.createdAt as string);
-      const original = new Date(debt.created_at);
-      expect(toLocalISODate(sent)).toBe('2024-11-03');
-      expect(sent.getHours()).toBe(original.getHours());
-      expect(sent.getMinutes()).toBe(original.getMinutes());
-    });
-
-    it('moves the linked transaction date along with the debt date', async () => {
-      let txPatchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', async ({ request }) => {
-          txPatchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('date', '2024-11-03');
-      await result.submit();
-      await flushPromises();
-
-      // Полдень UTC, а не голая дата: полночь UTC отъезжает на сутки назад
-      // в зонах западнее Гринвича.
-      expect(txPatchBody).toHaveProperty('date', '2024-11-03T12:00:00.000Z');
-    });
-
-    it('patches the transaction once when amount and date change together', async () => {
-      const txPatchSpy = vi.fn();
-      let txPatchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', () => HttpResponse.json(mockGivenDebtResponse)),
-        http.patch('*/api/transactions/:id', async ({ request }) => {
-          txPatchSpy();
-          txPatchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('amount', 75000);
-      result.updateField('date', '2024-11-03');
-      await result.submit();
-      await flushPromises();
-
-      expect(txPatchSpy).toHaveBeenCalledTimes(1);
-      expect(txPatchBody).toMatchObject({ amount: 75000, date: '2024-11-03T12:00:00.000Z' });
-    });
-
-    it('flips the debt, its name and its transaction together', async () => {
-      let patchBody: Record<string, unknown> = {};
-      let txPatchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-        http.patch('*/api/transactions/:id', async ({ request }) => {
-          txPatchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(
-        makeDebt({
-          debt_type: 'given',
-          person_name: 'Алексей',
-          total_amount: 50000,
-          remaining_amount: 50000,
-          transaction_id: 'tx-debt-1',
-        }),
-      );
-      result.updateField('debt_type', 'taken');
-      await result.submit();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('debtType', 'taken');
-      expect(patchBody).toHaveProperty('name', 'Долг для Алексей');
-      expect(txPatchBody).toHaveProperty('type', 'income');
-      expect(txPatchBody).toHaveProperty('categoryId', CATEGORY_IDS.DEBT_TAKEN);
-    });
-
-    it('moves the linked transaction to the newly picked account', async () => {
-      let patchBody: Record<string, unknown> = {};
-      let txPatchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-        http.patch('*/api/transactions/:id', async ({ request }) => {
-          txPatchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ account_id: 'acc-1' }));
-      result.updateField('account_id', 'acc-2');
-      await result.submit();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('accountId', 'acc-2');
-      expect(txPatchBody).toHaveProperty('accountId', 'acc-2');
-    });
-
-    it('sends the due date and leaves the transaction alone', async () => {
-      let patchBody: Record<string, unknown> = {};
-      const txPatchSpy = vi.fn();
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-        http.patch('*/api/transactions/:id', () => {
-          txPatchSpy();
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ next_payment_date: null }));
-      result.updateField('due_date', '2026-09-01');
-      await result.submit();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('nextPaymentDate', '2026-09-01');
-      expect(txPatchSpy).not.toHaveBeenCalled();
-    });
-
-    it('clears the due date when it is dropped', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ next_payment_date: '2026-09-01' }));
-      result.updateField('due_date', null);
-      await result.submit();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('nextPaymentDate', null);
-    });
-
-    it('patches the transaction before the debt', async () => {
-      const order: string[] = [];
-      server.use(
-        http.patch('*/api/debts/:id', () => {
-          order.push('debt');
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-        http.patch('*/api/transactions/:id', () => {
-          order.push('transaction');
-          return HttpResponse.json({});
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('amount', 75000);
-      await result.submit();
-      await flushPromises();
-
-      expect(order).toEqual(['transaction', 'debt']);
-    });
-
-    it('leaves the debt untouched when the transaction patch fails', async () => {
-      const debtPatchSpy = vi.fn();
-      server.use(
-        http.patch('*/api/transactions/:id', () => HttpResponse.json({}, { status: 500 })),
-        http.patch('*/api/debts/:id', () => {
-          debtPatchSpy();
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('amount', 75000);
-      const success = await result.submit();
-      await flushPromises();
-
-      expect(success).toBe(false);
-      expect(debtPatchSpy).not.toHaveBeenCalled();
-      expect(toastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Не удалось обновить долг' }),
-      );
-    });
-
-    it('says the operation already moved when only the debt patch fails', async () => {
-      server.use(
-        http.patch('*/api/transactions/:id', () => HttpResponse.json({})),
-        http.patch('*/api/debts/:id', () => HttpResponse.json({}, { status: 500 })),
-      );
-
-      const { result } = mountComposable(makeDebt({ transaction_id: 'tx-debt-1' }));
-      result.updateField('amount', 75000);
-      const success = await result.submit();
-      await flushPromises();
-
-      expect(success).toBe(false);
-      expect(toastMock).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Долг не обновлён, но операция уже изменена' }),
-      );
-    });
-
-    it('sends description as null when cleared', async () => {
-      let patchBody: Record<string, unknown> = {};
-      server.use(
-        http.patch('*/api/debts/:id', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json(mockGivenDebtResponse);
-        }),
-      );
-
-      const { result } = mountComposable(makeDebt({ description: 'Старое' }));
-      result.updateField('description', '');
-      await result.submit();
-      await flushPromises();
-
-      expect(patchBody).toHaveProperty('description', null);
+      expect(result.isDirty.value).toBe(true);
     });
   });
 });

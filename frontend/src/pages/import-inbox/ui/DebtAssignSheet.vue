@@ -39,7 +39,7 @@ const error = ref<string | null>(null);
 const title = computed(() => (props.direction === 'given' ? 'Кому в долг?' : 'У кого в долг?'));
 const namePlaceholder = 'Имя человека';
 
-const netAmount = computed(() => debtNetAmount(props.totalAmount, draft.value.fee));
+const netAmount = computed(() => debtNetAmount(props.totalAmount, draft.value.fee, props.currency));
 const showBreakdown = computed(() => props.direction === 'given' && draft.value.fee > 0);
 
 function handleFeeInput(event: Event) {

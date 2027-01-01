@@ -10,7 +10,7 @@ import {
   isDebtRecordOutsideSettlement,
   type TransactionUpdates,
 } from '@/entities/transaction';
-import { debtsApi } from '@/entities/debt';
+import { debtsApi, type SplitExpenseChanges } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { getServerErrorMessage } from '@/shared/api/http';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
@@ -23,7 +23,12 @@ export function useEditTransaction(userId: MaybeRefOrGetter<string | null>) {
   const isDeleting = ref(false);
   const error = ref<string | null>(null);
 
-  async function update(transaction: Transaction, updates: TransactionUpdates) {
+  /** `splitChanges` — правка участников: уходит вместе с операцией, и записано будет всё или ничего. */
+  async function update(
+    transaction: Transaction,
+    updates: TransactionUpdates,
+    splitChanges?: SplitExpenseChanges,
+  ) {
     // Informational records (e.g. debt forgiveness) are immutable — they have no balance
     // impact and exist only as history. Editing would desync them from their source debt.
     if (transaction.is_informational) {
@@ -50,10 +55,8 @@ export function useEditTransaction(userId: MaybeRefOrGetter<string | null>) {
     applyTransactionUpdateToCaches(queryClient, uid, transaction, updates);
 
     try {
-      // Update transaction
-      // Note: Backend should handle balance recalculation in production
-      // Currently, amount/type changes may not update balances correctly
-      await transactionsApi.update(transaction.id, updates);
+      if (splitChanges) await debtsApi.editSplit(transaction.id, splitChanges, updates);
+      else await transactionsApi.update(transaction.id, updates);
 
       // invalidateDebtRelated covers debts + transactions + accounts
       await invalidateDebtRelated(queryClient, uid);

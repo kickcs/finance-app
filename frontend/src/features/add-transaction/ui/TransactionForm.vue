@@ -21,7 +21,12 @@ import type { AccountWithBalances } from '@/entities/account';
 import type { SplitExpenseData, SplitMethod } from '@/features/split-expense';
 import type { TransactionFormData, TransactionType } from '../model/useTransactionForm';
 import type { DebtPrefill } from '../model/useDebtForm';
-import { useHashtags, useRecentTransactions } from '@/entities/transaction';
+import {
+  balanceChanges,
+  forecastBalance,
+  useHashtags,
+  useRecentTransactions,
+} from '@/entities/transaction';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useHashtagSuggestions } from '../model/useHashtagSuggestions';
 import { FeatureHintPopover, useFeatureHints } from '@/features/feature-hints';
@@ -90,7 +95,6 @@ const {
   availableCurrencies,
   isMultiCurrency,
   currencySymbol,
-  currentBalance,
   updateField,
   handleAccountChange,
 } = usePanelState(props, (_e, value) => emit('update:formData', value));
@@ -105,13 +109,22 @@ const debtEffect = ref<{ sign: 'minus' | 'plus' | null; extraDebit: number }>({
   extraDebit: 0,
 });
 
-const isDebt = computed(() => props.formData.type === 'debt');
+/** Долг глазами счёта: «дал» списывает сумму с комиссией, «взял» пополняет. */
+function debtChanges({ accountId, amount, currency }: TransactionFormData) {
+  const { sign, extraDebit } = debtEffect.value;
+  if (!sign || amount <= 0) return [];
+  return sign === 'minus'
+    ? balanceChanges({ type: 'expense', accountId, amount: amount + extraDebit, currency })
+    : balanceChanges({ type: 'income', accountId, amount, currency });
+}
 
-/**
- * Эффект читаем, только пока открыта вкладка долга: панель кэшируется
- * `KeepAlive`, и после ухода на «Расход» последнее значение осталось бы в силе.
- */
-const extraDebit = computed(() => (isDebt.value ? debtEffect.value.extraDebit : 0));
+const forecast = computed(() => {
+  const { formData } = props;
+  if (!selectedAccount.value) return null;
+  const { type } = formData;
+  const changes = type === 'debt' ? debtChanges(formData) : balanceChanges({ ...formData, type });
+  return forecastBalance(selectedAccount.value, formData.currency, changes);
+});
 
 const TYPE_TABS = [
   { id: 'expense', label: 'Расход' },
@@ -121,38 +134,11 @@ const TYPE_TABS = [
 ];
 
 /**
- * Направление движения денег по счёту. Перевод тоже списывает — поэтому на нём
- * виден прогноз остатка, а не просто текущий баланс. У долга знак задаёт
- * направление: «дал» списывает, «взял» пополняет, а с выключенной транзакцией
- * баланс не двигается вовсе.
- */
-const amountSign = computed<'minus' | 'plus' | null>(() => {
-  if (isDebt.value) return debtEffect.value.sign;
-  if (props.formData.type === 'income') return 'plus';
-  return 'minus';
-});
-
-/**
- * Списание сверх остатка — предупреждаем и на расходе, и на переводе, и на
- * выдаче долга. Считаем здесь, а не берём `hasSufficientFunds`: тот сравнивает
- * только с суммой и о комиссии, которая уходит с того же счёта, не знает.
- */
-const showInsufficientFunds = computed(() => {
-  if (amountSign.value !== 'minus') return false;
-  // `currentBalance` подставляет 0 для невыбранного счёта, а не `undefined`, —
-  // сравнивать с ним нечего: карточка в этом случае баланса и не показывает.
-  if (!props.formData.accountId) return false;
-  return currentBalance.value < props.formData.amount + extraDebit.value;
-});
-
-/**
  * Заголовок-переключатель счёта на карточке нужен там, где счёт больше нигде не
  * выбирается. У перевода его задаёт строка «Откуда → Куда» — там он был бы
  * третьим повторением одного и того же; расход, доход и долг выбирают счёт здесь.
  */
 const showAccountOnCard = computed(() => props.formData.type !== 'transfer');
-
-const cardBalance = computed(() => (props.formData.accountId ? currentBalance.value : undefined));
 
 /** Оплата с двух счетов — только у расхода и дохода. */
 const allowSecondPart = computed(
@@ -421,10 +407,8 @@ const expensePanelHandlers = {
         :account-id="formData.accountId"
         :account-name="showAccountOnCard ? selectedAccount?.name : undefined"
         :account-color="selectedAccount?.color"
-        :sign="amountSign"
-        :current-balance="cardBalance"
-        :show-insufficient-funds="showInsufficientFunds"
-        :extra-debit="extraDebit"
+        :forecast="forecast"
+        :sign="formData.type === 'income' ? 'plus' : 'minus'"
         :autofocus="autofocusAmount"
         :second-part="allowSecondPart ? formData.secondPart : null"
         :allow-second-part="allowSecondPart"

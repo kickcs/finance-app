@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
+import { debtQueryKeys } from '@/entities/debt';
 import { transactionQueryKeys, transactionsApi } from '@/entities/transaction';
 import type { BulkResult, Transaction, TransactionsSummary } from '@/entities/transaction';
 import { HttpError } from '@/shared/api/http';
@@ -126,6 +127,24 @@ describe('useBulkEditFlow', () => {
     expect(flow.step.value).toBe('scope');
     flow.back();
     expect(flow.step.value).toBe('closed');
+  });
+
+  it('правка и её отмена перечитывают долги: среди операций бывает их комиссия', async () => {
+    const debtsKey = debtQueryKeys.list('u-1');
+    const isStale = () => queryClient.getQueryState(debtsKey)?.isInvalidated;
+    vi.spyOn(transactionsApi, 'bulkUpdate').mockResolvedValue({ ...preview, undo_token: 'tok-1' });
+    vi.spyOn(transactionsApi, 'undoBulk').mockResolvedValue({} as never);
+    queryClient.setQueryData(debtsKey, []);
+    const { flow } = setup();
+    flow.openAll();
+    flow.chooseAction(category, 'Транспорт');
+    await flushPromises();
+    await flow.apply();
+    expect(isStale()).toBe(true);
+
+    queryClient.setQueryData(debtsKey, []);
+    await useToast().toasts.value[0].action!.onClick();
+    expect(isStale()).toBe(true);
   });
 
   it('применение: запрос без dryRun, шторка закрыта, тост с «Отменить», кэши обновлены', async () => {

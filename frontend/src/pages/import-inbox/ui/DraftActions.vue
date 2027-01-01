@@ -13,11 +13,6 @@ const { open: openSheet } = review.sheets;
 const splitLabel = computed(() =>
   props.draft.hasSplit ? `Разделено на ${props.draft.splitCount}` : 'Разделить',
 );
-// Операция записана, а долги участников нет: повтор ждёт исправленного разделения.
-const canEditSplit = computed(() => {
-  const { record, status } = props.draft;
-  return status === 'idle' && (!record || record.splitDebts === 'partial');
-});
 
 const debtLabel = computed(() => {
   if (!props.draft.hasDebtAssign) return 'В долг';
@@ -42,7 +37,7 @@ const debtLabel = computed(() => {
     icon="group"
     :label="splitLabel"
     :active="draft.hasSplit"
-    :disabled="!canEditSplit"
+    :disabled="draft.isLocked"
     reset-label="Сбросить разделение"
     @click="openSheet('split', draft)"
     @reset="draft.split.setEnabled(false)"

@@ -1,11 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { queryClient } from '@/shared/api/queryClient';
 import { transactionQueryKeys } from './queryKeys';
 import {
   applyTransactionUpdateToCaches,
+  insertOperation,
   patchTransactionInCaches,
-  prependTransactionToRecent,
-  removeTransactionFromCaches,
   removeTransactionsFromCaches,
   restoreTransactionCaches,
   shrinkSummaryCaches,
@@ -13,7 +12,8 @@ import {
   snapshotTransactionCaches,
 } from './transactionCache';
 import type { TransactionsSummary } from './transactionsApi';
-import type { Transaction } from '@/shared/api/database.types';
+import { accountQueryKeys } from '@/entities/account';
+import type { AccountWithBalances, Transaction } from '@/shared/api/database.types';
 
 const USER_ID = 'user-1';
 
@@ -73,7 +73,7 @@ describe('transactionCache: search results', () => {
   it('removes a transaction from the cached search results', () => {
     seedSearchCache(makeTransaction({ id: 'tx-search-del' }));
 
-    removeTransactionFromCaches(queryClient, USER_ID, 'tx-search-del');
+    removeTransactionsFromCaches(queryClient, USER_ID, ['tx-search-del']);
 
     const cached = queryClient.getQueryData<{ pages: { data: Transaction[] }[] }>(SEARCH_KEY);
     expect(cached?.pages[0].data).toEqual([]);
@@ -107,7 +107,7 @@ type Pages = { pages: { data: Transaction[] }[] };
 
 function seedGroup() {
   const { first, second } = makeGroup();
-  queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), [first, second]);
+  queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [first, second]);
   queryClient.setQueryData(transactionQueryKeys.infinite(USER_ID), {
     pages: [{ data: [first, second], nextCursor: null, hasMore: false }],
     pageParams: [undefined],
@@ -116,7 +116,9 @@ function seedGroup() {
 }
 
 const recentIds = () =>
-  queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID))?.map((t) => t.id);
+  queryClient
+    .getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID, 10))
+    ?.map((t) => t.id);
 const infiniteRows = () =>
   queryClient.getQueryData<Pages>(transactionQueryKeys.infinite(USER_ID))!.pages[0].data;
 
@@ -132,34 +134,6 @@ describe('transactionCache: payment group', () => {
 
     expect(recentIds()).toEqual([]);
     expect(infiniteRows()).toEqual([]);
-  });
-
-  it('removeTransactionFromCaches still removes a single row', () => {
-    seedGroup();
-
-    removeTransactionFromCaches(queryClient, USER_ID, 'tx-a');
-
-    expect(recentIds()).toEqual(['tx-b']);
-  });
-
-  it('prependTransactionToRecent puts both parts of a group on top', () => {
-    const { first } = makeGroup();
-    const other = makeTransaction({ id: 'tx-old' });
-    queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), [other]);
-
-    prependTransactionToRecent(queryClient, USER_ID, first);
-
-    const recent = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID))!;
-    expect(recent.map((t) => t.id)).toEqual(['tx-a', 'tx-b', 'tx-old']);
-    expect(recent[1]).toMatchObject({ account_id: 'acc-2', amount: 40000 });
-  });
-
-  it('prependTransactionToRecent keeps working for a single transaction', () => {
-    queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
-
-    prependTransactionToRecent(queryClient, USER_ID, makeTransaction({ id: 'tx-solo' }));
-
-    expect(recentIds()).toEqual(['tx-solo']);
   });
 
   it('applyTransactionUpdateToCaches carries shared fields to the sibling row', () => {
@@ -212,6 +186,196 @@ describe('transactionCache: payment group', () => {
     applyTransactionUpdateToCaches(queryClient, USER_ID, second, { category_id: 'cat-cafe' });
 
     expect(infiniteRows().map((t) => t.category_id)).toEqual(['cat-cafe', 'cat-cafe']);
+  });
+});
+
+// ── Запись новой операции ───────────────────────────────────────────────────
+
+describe('transactionCache: insertOperation', () => {
+  const HOME = transactionQueryKeys.recent(USER_ID, 10);
+  const FORM = transactionQueryKeys.recent(USER_ID, 50);
+  const feed = (accountId: string) => transactionQueryKeys.infiniteByAccount(accountId);
+
+  const seed = (key: readonly unknown[], rows: Transaction[], hasMore = false) =>
+    queryClient.setQueryData(key, {
+      pages: [{ data: rows, nextCursor: null, hasMore }],
+      pageParams: [undefined],
+    });
+  const seedAccounts = (...accounts: [id: string, balances: Record<string, number>][]) =>
+    queryClient.setQueryData(
+      accountQueryKeys.list(USER_ID),
+      accounts.map(([id, balances]) => ({
+        id,
+        balances: Object.entries(balances).map(([currency, balance]) => ({ currency, balance })),
+      })),
+    );
+
+  const recent = (key: readonly unknown[] = HOME) =>
+    queryClient.getQueryData<Transaction[]>(key)?.map((t) => t.id);
+  const feedIds = (key: readonly unknown[]) =>
+    queryClient.getQueryData<Pages>(key)?.pages.flatMap((page) => page.data.map((t) => t.id));
+  const balances = () =>
+    queryClient
+      .getQueryData<AccountWithBalances[]>(accountQueryKeys.list(USER_ID))
+      ?.map((account) => Object.fromEntries(account.balances.map((b) => [b.currency, b.balance])));
+
+  const day = (date: string, id = date) =>
+    makeTransaction({ id, date: `2025-06-${date}T09:00:00.000Z` });
+
+  beforeEach(() => {
+    queryClient.clear();
+  });
+
+  it('ставит строку во все «последние», а незагруженные списки не выдумывает', () => {
+    queryClient.setQueryData(HOME, []);
+    queryClient.setQueryData(FORM, []);
+
+    insertOperation(queryClient, USER_ID, makeTransaction());
+
+    expect([recent(HOME), recent(FORM)]).toEqual([['tx-1'], ['tx-1']]);
+    expect(feedIds(feed('acc-1'))).toBeUndefined();
+    expect(balances()).toBeUndefined();
+  });
+
+  it('операция задним числом встаёт на место по дате', () => {
+    queryClient.setQueryData(HOME, [day('20'), day('10')]);
+
+    insertOperation(queryClient, USER_ID, day('15'));
+    insertOperation(queryClient, USER_ID, day('01'));
+    insertOperation(queryClient, USER_ID, day('20', 'same-day-later'));
+
+    expect(recent()).toEqual(['same-day-later', '20', '15', '10', '01']);
+  });
+
+  it('старше всего загруженного — не вставляет: её место дальше', () => {
+    const full = transactionQueryKeys.recent(USER_ID, 2);
+    queryClient.setQueryData(full, [day('20'), day('10')]);
+    seed(feed('acc-1'), [day('20'), day('10')], true);
+
+    insertOperation(queryClient, USER_ID, day('01'));
+
+    expect(recent(full)).toEqual(['20', '10']);
+    expect(feedIds(feed('acc-1'))).toEqual(['20', '10']);
+  });
+
+  it('оплата с двух счетов: каждая часть — в ленту своего счёта и со своей суммой', () => {
+    queryClient.setQueryData(HOME, []);
+    for (const id of ['acc-1', 'acc-2', 'acc-other']) seed(feed(id), []);
+    seedAccounts(
+      ['acc-1', { UZS: 100_000 }],
+      ['acc-2', { UZS: 70_000 }],
+      ['acc-other', { UZS: 1 }],
+    );
+
+    insertOperation(queryClient, USER_ID, makeGroup().first);
+
+    expect(recent()).toEqual(['tx-a', 'tx-b']);
+    expect(['acc-1', 'acc-2', 'acc-other'].map((id) => feedIds(feed(id)))).toEqual([
+      ['tx-a'],
+      ['tx-b'],
+      [],
+    ]);
+    expect(balances()).toEqual([{ UZS: 40_000 }, { UZS: 30_000 }, { UZS: 1 }]);
+  });
+
+  it('перевод виден в лентах обоих счетов, комиссия уходит с первого', () => {
+    seed(feed('acc-1'), []);
+    seed(feed('acc-2'), []);
+    seedAccounts(['acc-1', { UZS: 100_000 }], ['acc-2', { USD: 5 }]);
+
+    const transfer = makeTransaction({
+      type: 'transfer',
+      to_account_id: 'acc-2',
+      to_amount: 2,
+      to_currency: 'USD',
+    });
+    insertOperation(queryClient, USER_ID, transfer, 1000);
+
+    expect([feedIds(feed('acc-1')), feedIds(feed('acc-2'))]).toEqual([['tx-1'], ['tx-1']]);
+    expect(balances()).toEqual([{ UZS: 74_000 }, { USD: 7 }]);
+  });
+
+  it('в ленты с фильтрами вслепую не вставляет', () => {
+    seed(SEARCH_KEY, []);
+    seed(transactionQueryKeys.infinite(USER_ID), []);
+
+    insertOperation(queryClient, USER_ID, makeTransaction());
+
+    expect(feedIds(SEARCH_KEY)).toEqual([]);
+    expect(feedIds(transactionQueryKeys.infinite(USER_ID))).toEqual([]);
+  });
+
+  it('операция уже в кэше: второй строки нет, остаток второй раз не сдвигается', () => {
+    queryClient.setQueryData(HOME, []);
+    seedAccounts(['acc-1', { UZS: 100_000 }]);
+
+    insertOperation(queryClient, USER_ID, makeTransaction());
+    const undoRepeat = insertOperation(queryClient, USER_ID, makeTransaction());
+    expect(balances()).toEqual([{ UZS: 75_000 }]);
+
+    undoRepeat();
+    expect(recent()).toEqual(['tx-1']);
+    expect(balances()).toEqual([{ UZS: 75_000 }]);
+  });
+
+  it('информационная запись остаток не двигает', () => {
+    seedAccounts(['acc-1', { UZS: 100_000 }]);
+    insertOperation(queryClient, USER_ID, makeTransaction({ is_informational: true }));
+    expect(balances()).toEqual([{ UZS: 100_000 }]);
+  });
+
+  it('корректировка двигает остаток: её знак — в is_debt_related', () => {
+    seedAccounts(['acc-1', { UZS: 100_000 }]);
+    const down = makeTransaction({ type: 'adjustment', amount: 30_000, is_debt_related: true });
+    insertOperation(queryClient, USER_ID, down);
+    expect(balances()).toEqual([{ UZS: 70_000 }]);
+  });
+
+  it('откат снимает только свою операцию, соседняя остаётся', () => {
+    queryClient.setQueryData(HOME, [makeTransaction({ id: 'old' })]);
+    seedAccounts(['acc-1', { UZS: 100_000 }], ['acc-2', { UZS: 70_000 }]);
+
+    const undoGroup = insertOperation(queryClient, USER_ID, makeGroup().first);
+    const undoNext = insertOperation(queryClient, USER_ID, makeTransaction({ id: 'next' }));
+    undoGroup();
+
+    expect(recent()).toEqual(['next', 'old']);
+    expect(balances()).toEqual([{ UZS: 75_000 }, { UZS: 70_000 }]);
+
+    undoNext();
+    expect(recent()).toEqual(['old']);
+    expect(balances()).toEqual([{ UZS: 100_000 }, { UZS: 70_000 }]);
+  });
+
+  it('ответ уже летящей загрузки правку не затирает', async () => {
+    queryClient.setQueryData(HOME, []);
+    let respond: ((rows: Transaction[]) => void) | undefined;
+    const inFlight = queryClient
+      .fetchQuery({
+        queryKey: HOME,
+        queryFn: () => new Promise<Transaction[]>((resolve) => (respond = resolve)),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(respond).toBeDefined());
+
+    insertOperation(queryClient, USER_ID, makeTransaction());
+    respond!([]);
+    await inFlight;
+
+    expect(recent()).toEqual(['tx-1']);
+  });
+
+  it('перезапрос успел раньше отката — остаток сервера не трогаем', () => {
+    queryClient.setQueryData(HOME, []);
+    seedAccounts(['acc-1', { UZS: 100_000 }]);
+    const undo = insertOperation(queryClient, USER_ID, makeTransaction());
+
+    queryClient.setQueryData(HOME, [makeTransaction({ id: 'neighbour' })]);
+    seedAccounts(['acc-1', { UZS: 93_000 }]);
+    undo();
+
+    expect(balances()).toEqual([{ UZS: 93_000 }]);
   });
 });
 

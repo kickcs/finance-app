@@ -57,6 +57,7 @@ describe('removeDebtWithRecords', () => {
       if (sql.includes('settlement_id = ANY')) {
         return Promise.resolve((rows.settlementRecords ?? []).map((id) => ({ id })));
       }
+      if (sql.includes('payment_group_id AS')) return Promise.resolve([{ id: 'source-1' }]);
       if (sql.includes('EXISTS')) return Promise.resolve([{ exists: !!rows.otherDebtsOnSource }]);
       return Promise.resolve((rows.remaining ?? []).map((id) => ({ id })));
     });
@@ -193,7 +194,8 @@ describe('removeDebtWithRecords', () => {
     await removeDebtWithRecords(deps, 'user-1', 'debt-1');
 
     const remainingCall = managerQuery.mock.calls.find(
-      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && !sql.includes('FOR UPDATE'),
+      // Тот же отбор, но без порядка, идёт раньше — ради замков.
+      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && sql.includes('ORDER BY'),
     ) as [string, [string, string[]]];
     expect(remainingCall[1][0]).toBe('debt-1');
     expect(remainingCall[1][1]).toEqual(['issue-1', 'close-1', 'fee-1']);
@@ -212,7 +214,8 @@ describe('removeDebtWithRecords', () => {
     await removeDebtWithRecords(deps, 'user-1', 'debt-1');
 
     const remainingCall = managerQuery.mock.calls.find(
-      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && !sql.includes('FOR UPDATE'),
+      // Тот же отбор, но без порядка, идёт раньше — ради замков.
+      ([sql]: [string]) => sql.includes('debt_id = $1 OR id = ANY') && sql.includes('ORDER BY'),
     ) as [string, [string, string[]]];
     expect(remainingCall[1][1]).toEqual(expected);
   });

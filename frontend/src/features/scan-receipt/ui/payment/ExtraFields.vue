@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { CalendarDate, type DateValue } from '@internationalized/date';
+import type { DateValue } from '@internationalized/date';
 import { UIcon, UToggle } from '@/shared/ui';
 import { Calendar } from '@/shared/ui/primitives/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/primitives/popover';
+import { moveToCalendarDay, operationCalendarDay } from '@/shared/lib/date/calendar';
 import { formatDate } from '@/shared/lib/format/date';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
@@ -18,14 +19,11 @@ const { formData, payer, debtors } = props.wizard;
 const isDesktop = useIsDesktop();
 
 const calendarOpen = ref(false);
-const calendarValue = computed(() => {
-  const date = new Date(formData.value.date);
-  return new CalendarDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
-});
+const calendarValue = computed(() => operationCalendarDay(formData.value.date));
 
 function pickDate(value: DateValue | undefined) {
   if (!value) return;
-  formData.value.date = new Date(value.year, value.month - 1, value.day).getTime();
+  formData.value.date = moveToCalendarDay(formData.value.date, value);
   calendarOpen.value = false;
 }
 

@@ -62,6 +62,8 @@ export interface TransactionsSummary {
 export interface BulkRow {
   transaction: Transaction;
   locked: boolean;
+  /** Комиссия Долга: правится и удаляется, но переводом стать не может. */
+  debtFee: boolean;
 }
 
 /** Что правит массовая операция: все строки фильтра на момент `asOf` или перечисленные id. */
@@ -80,50 +82,36 @@ export interface BulkSelectionResult {
   foreignIds: string[];
   /** Для `filter`: подходящих строк больше `maxRows`; `selected` пуст. */
   overLimit: boolean;
+  /** Пока ждали замков, у оплаты появилась вторая часть, и она не заперта: писать нельзя. */
+  changedMeanwhile: boolean;
 }
 
-export interface MonthlyStats {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
+export type PeriodUnit = 'day' | 'week' | 'month';
+
+export interface PeriodRowsOptions {
+  startDate: Date;
+  endDate: Date;
+  /** Операции этих счетов; платежи по Долгам считаются тоже только на них. */
+  accountIds?: string[];
+  /** Разложить по суткам, неделям или месяцам в поясе пользователя. */
+  bucket?: { unit: PeriodUnit; timezone: string };
 }
 
-export interface CategoryBreakdown {
-  categoryId: string;
-  categoryName: string;
-  categoryIcon: string;
-  categoryColor: string;
+/**
+ * Обычные траты и доходы и выдача Долгов (`debt_given`, `debt_taken`) за период, сложенные по
+ * категории и валюте. Сумма — за вычетом платежей по Долгу; операция со снимком — в USD по снимку (ADR 0003).
+ */
+export interface PeriodRow {
+  /** Первый день корзины `YYYY-MM-DD`; без `bucket` — `null`. */
+  bucket: string | null;
   type: 'income' | 'expense';
+  categoryId: string;
+  /** Категория пользователя; у встроенных имени в базе нет. */
+  categoryName: string | null;
+  categoryIcon: string | null;
+  categoryColor: string | null;
+  currency: string;
   amount: number;
-  amountByCurrency: Record<string, number>;
-}
-
-export interface AnalyticsStats {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
-  categoryBreakdown: CategoryBreakdown[];
-}
-
-export interface AnalyticsOptions {
-  startDate: Date;
-  endDate: Date;
-  accountIds?: string[];
-}
-
-export interface DailyStatsOptions {
-  startDate: Date;
-  endDate: Date;
-  accountIds?: string[];
-  groupBy?: 'day' | 'week' | 'month';
-}
-
-export interface DailyStatsEntry {
-  date: string;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
 }
 
 export interface HashtagResult {
@@ -132,7 +120,7 @@ export interface HashtagResult {
 }
 
 export interface TransactionWithReturns extends Transaction {
-  /** У части оплаты с двух счетов — её доля возвратов группы. */
+  /** Сколько вернули по операции; у части оплаты с двух счетов — её доля. */
   returnedAmount: number;
   paymentSibling: Transaction | null;
   /** Строка вне массовой правки (предикат `lockedForBulkSql`). */
@@ -152,13 +140,10 @@ export interface ITransactionRepository {
   /** Все операции со стороной не в фиате, от старых к новым. */
   findWithCryptoSide(userId: string): Promise<Transaction[]>;
   /** Pass `manager` to participate in an open DB transaction. */
-  save(transaction: Transaction, manager?: EntityManager): Promise<Transaction>;
   saveMany(transactions: Transaction[], manager?: EntityManager): Promise<Transaction[]>;
-  delete(id: string, manager?: EntityManager): Promise<void>;
   deleteMany(ids: readonly string[], manager?: EntityManager): Promise<void>;
   deleteByAccountId(accountId: string, manager?: EntityManager): Promise<void>;
   countByAccountId(accountId: string): Promise<number>;
-  exists(id: string): Promise<boolean>;
   /**
    * Вторые части оплат с двух счетов одним запросом: id транзакции → её пара.
    * Строки без группы и без найденной пары в карту не попадают.
@@ -173,8 +158,8 @@ export interface ITransactionRepository {
   ): Promise<Transaction | null>;
 
   /**
-   * Выборка массовой правки теми же условиями, что у ленты и итога. С `lock` строки и вторые
-   * половины пар запираются в порядке id (нужна открытая транзакция), без него — чтение для предпросмотра.
+   * Выборка массовой правки теми же условиями, что у ленты и итога. С `lock` строки и вторые половины
+   * пар сначала запираются в порядке id, потом читаются (нужна открытая транзакция БД).
    */
   findForBulk(
     userId: string,
@@ -195,30 +180,14 @@ export interface ITransactionRepository {
     options: PaginationOptions,
   ): Promise<PaginatedResult<TransactionWithReturns>>;
   getSummary(userId: string, filter: TransactionFilter): Promise<TransactionsSummary>;
-  searchPaginated(
-    userId: string,
-    searchTerm: string,
-    pageSize: number,
-    cursor?: { date: string; createdAt: string; id?: string },
-  ): Promise<PaginatedResult<Transaction>>;
   getByAccountPaginated(
     accountId: string,
     pageSize: number,
     cursor?: { date: string; createdAt: string; id?: string },
   ): Promise<PaginatedResult<Transaction>>;
 
-  // Statistics
-  getMonthlyStats(
-    userId: string,
-    year: number,
-    month: number,
-    startDay?: number,
-    timezone?: string,
-  ): Promise<MonthlyStats>;
-
-  getAnalyticsStats(userId: string, options: AnalyticsOptions): Promise<AnalyticsStats>;
-
-  getDailyStats(userId: string, options: DailyStatsOptions): Promise<DailyStatsEntry[]>;
+  /** Строки для итогов периода. Сами итоги считает `PeriodTotals`. */
+  getPeriodRows(userId: string, options: PeriodRowsOptions): Promise<PeriodRow[]>;
 
   getHashtags(userId: string): Promise<HashtagResult[]>;
 }

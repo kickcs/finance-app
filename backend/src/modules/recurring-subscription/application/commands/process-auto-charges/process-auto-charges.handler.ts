@@ -15,7 +15,7 @@ import { CreateTransactionCommand } from '../../../../accounting/application/com
 import { TimezoneUserResolverService } from '../../services/timezone-user-resolver.service';
 import { RecurringSubscription } from '../../../domain/aggregates/recurring-subscription';
 import { buildDedupKey, NotificationType } from '../../../../notification/domain/types';
-import { formatDateUTC, todayInTz } from '../../../../../shared/utils/date';
+import { formatDateUTC, todayInTz, utcDay } from '../../../../../shared/utils/date';
 import { RecurringSubscriptionOrmEntity } from '../../../infrastructure/persistence/typeorm/recurring-subscription.orm-entity';
 import { RecurringSubscriptionMapper } from '../../../infrastructure/persistence/mappers/recurring-subscription.mapper';
 
@@ -85,7 +85,10 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
 
     for (const subscription of subscriptions) {
       if (!subscription.autoCharge) continue;
-      if (formatDateUTC(subscription.billingDate) !== today) continue;
+      // Пропущенные сроки закрывает одно списание — за последний из них.
+      const due = subscription.outstandingDue(utcDay(today));
+      if (!due) continue;
+      const dueDay = formatDateUTC(due);
 
       let succeeded: SuccessfulCharge | null = null;
       let failed: FailedCharge | null = null;
@@ -101,7 +104,7 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
           reason: this.i18n.translate('notifications.failReason.noAccount', {
             lang: language,
           }),
-          dedupKey: buildDedupKey('subscription_failed', subscription.id, today),
+          dedupKey: buildDedupKey('subscription_failed', subscription.id, dueDay),
         };
         await this.notifyFailure(failed, language);
         continue;
@@ -123,7 +126,7 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
             return null;
           }
 
-          const chargedDedupKey = buildDedupKey('auto_charge', subscription.id, today);
+          const chargedDedupKey = buildDedupKey('auto_charge', subscription.id, dueDay);
           const recorded = await this.tryRecordChargeLog(
             manager,
             userId,
@@ -132,7 +135,7 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
           );
           if (!recorded) {
             this.logger.debug(
-              `Auto-charge already recorded for subscription ${subscription.id} on ${today}`,
+              `Auto-charge already recorded for subscription ${subscription.id} on ${dueDay}`,
             );
             return null;
           }
@@ -143,25 +146,21 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
           // transaction instead of opening its own. Rollback now covers both.
           await this.commandBus.execute(
             new CreateTransactionCommand(
-              userId,
-              subscription.accountId as string,
-              subscription.categoryId,
-              subscription.amount,
-              subscription.currency,
-              'expense',
-              new Date(),
-              subscription.name,
-              false,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
-              undefined,
+              {
+                userId,
+                accountId: subscription.accountId as string,
+                categoryId: subscription.categoryId,
+                amount: subscription.amount,
+                currency: subscription.currency,
+                type: 'expense',
+                date: new Date(Date.now() - (utcDay(today).getTime() - due.getTime())),
+                description: subscription.name,
+              },
               manager,
             ),
           );
 
-          subscription.advanceBillingDate();
+          subscription.settleDue(due);
           // BUG-6: save through the locked manager so the write participates
           // in the same transaction as the FOR UPDATE lock.
           await manager
@@ -175,7 +174,7 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
             amount: subscription.amount,
             currency: subscription.currency,
             accountName,
-            dedupKey: buildDedupKey('subscription_charged', subscription.id, today),
+            dedupKey: buildDedupKey('subscription_charged', subscription.id, dueDay),
           } satisfies SuccessfulCharge;
         });
       } catch (error) {
@@ -197,7 +196,7 @@ export class ProcessAutoChargesHandler implements ICommandHandler<ProcessAutoCha
             : this.i18n.translate('notifications.failReason.checkAccount', {
                 lang: language,
               }),
-          dedupKey: buildDedupKey('subscription_failed', subscription.id, today),
+          dedupKey: buildDedupKey('subscription_failed', subscription.id, dueDay),
         };
       }
 

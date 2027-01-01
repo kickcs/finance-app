@@ -9,14 +9,20 @@ import {
   IsInt,
   IsIn,
   IsNumber,
+  IsTimeZone,
   Min,
   Max,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import type { WidgetId } from '../../domain/entities/profile.entity';
 
 const MAX_CAFE_SPLIT_THRESHOLD = 1_000_000_000_000;
+
+/** Полное имя зоны. «IST» или «+05:00» Intl и Postgres понимают по-разному, а поясом пользуются оба. */
+const TIMEZONE_NAME =
+  /^(UTC|(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Etc|Europe|Indian|Pacific)\/.+)$/;
 
 class DashboardSettingsDto {
   @IsArray()
@@ -79,8 +85,10 @@ export class UpdateProfileDto {
   @Max(31)
   financialMonthStartDay?: number;
 
-  @IsOptional()
-  @IsString()
+  // Не `IsOptional`: он пропустил бы null, а пояс есть у каждого профиля.
+  @ValidateIf((dto: UpdateProfileDto) => dto.timezone !== undefined)
+  @IsTimeZone()
+  @Matches(TIMEZONE_NAME, { message: 'timezone must be a full IANA name like Asia/Tashkent' })
   timezone?: string;
 
   @IsOptional()

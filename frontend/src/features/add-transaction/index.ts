@@ -1,6 +1,7 @@
 export { default as TransactionForm } from './ui/TransactionForm.vue';
 export { useTransactionForm } from './model/useTransactionForm';
 export { useSubmitTransaction } from './model/useSubmitTransaction';
+export { provideFormRecordKey } from './model/formRecordKey';
 export { useDebtForm } from './model/useDebtForm';
 export type { TransactionFormData } from './model/useTransactionForm';
 export type { DebtFormData, DebtPrefill } from './model/useDebtForm';

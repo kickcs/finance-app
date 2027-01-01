@@ -31,45 +31,32 @@ describe('Остаток счёта при одновременных опера
 
   const expense = (amount: number, id?: string) =>
     ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-      new CreateTransactionCommand(
-        ctx.userId,
-        ctx.accountId,
-        'food',
+      new CreateTransactionCommand({
+        userId: ctx.userId,
+        accountId: ctx.accountId,
+        categoryId: 'food',
         amount,
-        'UZS',
-        'expense',
-        DATE,
-        undefined,
-        false,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        false,
-        undefined,
-        undefined,
+        currency: 'UZS',
+        type: 'expense',
+        date: DATE,
         id,
-      ),
+      }),
     );
 
   const transfer = (from: string, to: string, amount: number) =>
     ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-      new CreateTransactionCommand(
-        ctx.userId,
-        from,
-        'transfer',
+      new CreateTransactionCommand({
+        userId: ctx.userId,
+        accountId: from,
+        categoryId: 'transfer',
         amount,
-        'UZS',
-        'transfer',
-        DATE,
-        undefined,
-        false,
-        to,
-        amount,
-        'UZS',
-      ),
+        currency: 'UZS',
+        type: 'transfer',
+        date: DATE,
+        toAccountId: to,
+        toAmount: amount,
+        toCurrency: 'UZS',
+      }),
     );
 
   const update = (id: string, amount: number) =>
@@ -154,25 +141,16 @@ describe('Остаток счёта при одновременных опера
   it('удаление обеих половин одной оплаты снимает её один раз', async () => {
     for (let round = 0; round < 5; round++) {
       const { id } = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          'food',
-          600,
-          'UZS',
-          'expense',
-          DATE,
-          undefined,
-          false,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          false,
-          { accountId: ctx.secondAccountId, amount: 400 },
-        ),
+        new CreateTransactionCommand({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+          categoryId: 'food',
+          amount: 600,
+          currency: 'UZS',
+          type: 'expense',
+          date: DATE,
+          secondPart: { accountId: ctx.secondAccountId, amount: 400 },
+        }),
       );
       const row = await ctx.dataSource
         .getRepository(TransactionOrmEntity)

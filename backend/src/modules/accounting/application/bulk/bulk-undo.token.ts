@@ -26,6 +26,8 @@ export interface BulkUndoRow {
   id: string;
   before: BulkUndoRowState;
   after: BulkUndoRowState;
+  /** Снимок USD до правки; в токенах прежней версии его нет. */
+  usdValue?: number | null;
 }
 
 export interface BulkUndoPayload {

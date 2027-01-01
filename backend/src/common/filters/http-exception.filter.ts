@@ -9,6 +9,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Internal server error';
+    let details: object = {};
 
     if (exception instanceof HttpException) {
       status = exception.getStatus();
@@ -17,7 +18,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (typeof exceptionResponse === 'string') {
         message = exceptionResponse;
       } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
-        const resp = exceptionResponse as { message?: string | string[] };
+        const { code, recorded, ...resp } = exceptionResponse as {
+          message?: string | string[];
+          code?: string;
+          recorded?: object;
+        };
+        details = { code, recorded };
         if (Array.isArray(resp.message)) {
           message = resp.message;
         } else {
@@ -31,6 +37,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       message,
+      ...details,
       timestamp: new Date().toISOString(),
     });
   }

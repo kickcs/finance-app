@@ -73,16 +73,6 @@ export const transactionHandlers = [
     });
   }),
 
-  // Monthly stats
-  http.get('*/api/transactions/stats/monthly', () => {
-    return HttpResponse.json({
-      totalIncome: 0,
-      totalExpense: 0,
-      incomeByCurrency: {},
-      expenseByCurrency: {},
-    });
-  }),
-
   // Adjust balance
   http.post('*/api/transactions/adjust-balance', async ({ request }) => {
     const body = (await request.json()) as Record<string, unknown>;

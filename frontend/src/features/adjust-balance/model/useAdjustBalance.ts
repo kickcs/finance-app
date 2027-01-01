@@ -1,7 +1,6 @@
 import { ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
-import { transactionsApi } from '@/entities/transaction';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { refreshAfterOperation, transactionsApi } from '@/entities/transaction';
 import { useToast } from '@/shared/ui';
 
 export function useAdjustBalance(userId: () => string | null) {
@@ -26,10 +25,7 @@ export function useAdjustBalance(userId: () => string | null) {
 
       const uid = userId();
       if (uid) {
-        await Promise.all([
-          invalidateTransactionRelated(queryClient, uid),
-          invalidateAccountRelated(queryClient, uid),
-        ]);
+        await refreshAfterOperation(queryClient, uid);
       }
       toast({
         title: 'Баланс скорректирован',

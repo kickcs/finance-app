@@ -1,20 +1,16 @@
 import { toValue, type MaybeRefOrGetter } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
-import type { ImportedTransaction } from '@/entities/imported-transaction';
+import { useIssueDebt, type RecordedEntry } from '@/entities/debt';
+import { importRecordKey, type ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
+import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { useCloseAllDebts } from '@/features/pay-debt/model/useCloseAllDebts';
 import type { CryptoRecordResult } from '@/features/add-crypto/model/useCryptoRecordSubmit';
-import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { getServerErrorMessage } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
-import { createCommissionTransaction, createDebtForImport } from './debtAssign';
+import { debtNetAmount } from './debtAssign';
 import type { RepaymentGroup } from './debtRepayment';
 import type { ImportDraft, ImportRecord } from './importDraft';
 import type { ImportDraftStore } from './importDraftStore';
-
-const SPLIT_ROLLED_BACK = 'Не удалось создать долги для раздельного счёта. Операция отменена.';
-const SPLIT_KEPT =
-  'Не удалось создать часть долгов. Транзакция сохранена — проверьте её в истории.';
 
 type ConfirmPayload = Pick<ImportRecord, 'transactionId' | 'accountId' | 'toAccountId'>;
 
@@ -39,10 +35,11 @@ export function useImportRecorder(options: {
   /** Куда записать переплату при возврате долга. */
   excessCategoryId: (group: RepaymentGroup) => string;
 }) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { submitAndWait, submitQuietly, rollbackTransaction } = useSubmitTransaction();
+  const { submitAndWait } = useSubmitTransaction();
+  const { recordSplit } = useSplitRecorder();
   const { closeAllDebts } = useCloseAllDebts();
+  const { issueDebt } = useIssueDebt();
 
   /** Держит черновик занятым, пока идут шаги: второе нажатие и сбой посередине его не сломают. */
   async function run(
@@ -82,27 +79,43 @@ export function useImportRecorder(options: {
     }
   }
 
-  async function createDebt(
-    draft: ImportDraft,
-    userId: string,
-    accountId: string,
-  ): Promise<string | null> {
+  /**
+   * Под ключом импорта могла лежать и прежняя запись: импорт закрывает именно она. Закрыть его
+   * записью без операции нельзя — тогда `draft.record` пуст, а о ней уже сказал тост.
+   */
+  function logRecorded(draft: ImportDraft, { transaction }: RecordedEntry) {
+    if (!transaction) return;
+    const { id, account_id, to_account_id } = transaction;
+    draft.record = {
+      kind: 'transaction',
+      transactionId: id,
+      accountId: account_id,
+      toAccountId: to_account_id ?? undefined,
+    };
+  }
+
+  async function createDebt(draft: ImportDraft, userId: string): Promise<string | null> {
     const { formData, debtAssign, debtFee, debtDirection } = draft;
     try {
-      const created = await createDebtForImport(userId, {
-        direction: debtDirection!,
-        personName: debtAssign.personName,
-        totalAmount: formData.amount,
-        fee: debtFee,
-        accountId,
-        currency: formData.currency,
-        dateMs: formData.date,
-        description: formData.description,
-      });
-      draft.record = { kind: 'transaction', transactionId: created.transactionId, accountId };
+      const recorded = await issueDebt(
+        userId,
+        {
+          debt_type: debtDirection!,
+          person_name: debtAssign.personName,
+          amount: debtNetAmount(formData.amount, debtFee, formData.currency),
+          fee: debtFee,
+          currency: formData.currency,
+          account_id: formData.accountId,
+          date: new Date(formData.date).toISOString(),
+          description: formData.description || null,
+          moves_money: true,
+        },
+        importRecordKey(draft.item.id),
+      );
+      logRecorded(draft, recorded);
       return null;
-    } catch {
-      return 'Не удалось создать долг';
+    } catch (e) {
+      return getServerErrorMessage(e) ?? 'Не удалось создать долг';
     }
   }
 
@@ -110,102 +123,35 @@ export function useImportRecorder(options: {
   async function createTransaction(
     draft: ImportDraft,
     userId: string,
-    accountId: string,
     quiet: boolean,
   ): Promise<string | null> {
-    let created;
+    const { formData, split } = draft;
+    const key = importRecordKey(draft.item.id);
     try {
-      created = quiet
-        ? await submitQuietly(userId, draft.formData)
-        : await submitAndWait(userId, draft.formData);
+      const isSplit = formData.type === 'expense' && split.shares.length > 0;
+      const recorded = isSplit
+        ? await recordSplit(userId, formData, split.shares, { key, quiet })
+        : await submitAndWait(userId, formData, { key, quiet });
+      logRecorded(draft, recorded);
+      return null;
     } catch (e) {
+      if (!quiet) return '';
       return getServerErrorMessage(e) ?? 'Не удалось записать операцию';
     }
-    if (!created) return '';
-    draft.record = {
-      kind: 'transaction',
-      transactionId: created.id,
-      accountId,
-      toAccountId:
-        draft.formData.type === 'transfer' ? (draft.formData.toAccountId ?? undefined) : undefined,
-      siblingId: created.payment_sibling?.id ?? null,
-    };
-    return null;
-  }
-
-  // Комиссия идёт отдельной операцией после долга; её сбой долг не отменяет — только предупреждаем.
-  async function createCommission(draft: ImportDraft, userId: string) {
-    const record = draft.record!;
-    if (draft.debtFee <= 0 || record.commissionCreated) return;
-    try {
-      await createCommissionTransaction(userId, {
-        accountId: record.accountId,
-        amount: draft.debtFee,
-        currency: draft.formData.currency,
-        dateMs: draft.formData.date,
-      });
-      record.commissionCreated = true;
-    } catch {
-      toast({
-        title: 'Долг создан',
-        description: 'Не удалось записать комиссию — добавьте её вручную.',
-        variant: 'warning',
-      });
-    }
-  }
-
-  async function createSplitDebts(draft: ImportDraft, userId: string): Promise<string | null> {
-    const record = draft.record!;
-    if (record.splitDebts === 'created') return null;
-    // Отмечаем заранее: если запись оборвётся, повтор не создаст те же долги второй раз.
-    record.splitDebts = 'partial';
-    const created = await draft.split.createDebtsForSplit(
-      record.transactionId,
-      userId,
-      record.accountId,
-      draft.formData.currency,
-      draft.formData.date,
-    );
-    if (created) {
-      record.splitDebts = 'created';
-      return null;
-    }
-    return (await rollbackSplit(draft, userId)) ? SPLIT_ROLLED_BACK : SPLIT_KEPT;
-  }
-
-  async function rollbackSplit(draft: ImportDraft, userId: string): Promise<boolean> {
-    const { transactionId, siblingId } = draft.record!;
-    const rolledBack = await rollbackTransaction(transactionId, userId, siblingId);
-    if (rolledBack) draft.record = null;
-    return rolledBack;
   }
 
   /** `quiet` — без тостов: итог показывает строка инбокса. */
   function record(draft: ImportDraft, { quiet = false } = {}): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
       if (draft.record?.kind === 'repayment') return closeRepayment(draft);
-      if (draft.record?.splitDebts === 'partial' && !(await rollbackSplit(draft, userId))) {
-        return fail(draft, SPLIT_KEPT);
-      }
-      if (draft.record?.kind !== 'crypto') {
-        const isDebt = draft.hasDebtAssign && !!draft.debtDirection;
-        if (!draft.record) {
-          const invalid = draft.validate();
-          if (invalid) return fail(draft, invalid);
-          const accountId = draft.formData.accountId!;
-          const reason = isDebt
-            ? await createDebt(draft, userId, accountId)
-            : await createTransaction(draft, userId, accountId, quiet);
-          if (reason !== null) return fail(draft, reason || null);
-        }
-        if (isDebt) {
-          await createCommission(draft, userId);
-          // После комиссии: иначе её списание со счёта не попадёт в кэш.
-          invalidateDebtRelated(queryClient, userId).catch(console.error);
-        } else if (draft.hasSplit) {
-          const reason = await createSplitDebts(draft, userId);
-          if (reason) return fail(draft, reason);
-        }
+      if (!draft.record) {
+        const invalid = draft.validate();
+        if (invalid) return fail(draft, invalid);
+        const reason =
+          draft.hasDebtAssign && draft.debtDirection
+            ? await createDebt(draft, userId)
+            : await createTransaction(draft, userId, quiet);
+        if (reason !== null || !draft.record) return fail(draft, reason || null);
       }
       const outcome = await confirm(draft);
       if (outcome === 'unconfirmed' && !quiet) {
@@ -239,21 +185,22 @@ export function useImportRecorder(options: {
       if (!draft.record) {
         const { accountId } = draft.formData;
         if (!accountId) return fail(draft, 'Выберите счёт для транзакции');
-        let transactionId: string | null = null;
-        const ok = await closeAllDebts(group.debts, accountId, userId, {
+        const key = importRecordKey(draft.item.id);
+        const payment = await closeAllDebts(group.debts, accountId, userId, key, {
           paymentAmount: draft.bankAmount,
           // Округлили вверх — разница отдельной записью «подарок»; вниз — мелкий хвост прощаем.
           excessCategoryId: group.difference > 0 ? options.excessCategoryId(group) : undefined,
           forgiveRemainder: group.isNearMatch && group.difference < 0,
           transactionDate: draft.item.occurred_at ?? undefined,
-          onTransactionCreated: (id) => {
-            transactionId = id;
-          },
           skipSuccessToast: true,
           errorToastTitle: 'Не удалось провести платёж',
         });
-        if (!ok || !transactionId) return 'failed';
-        draft.record = { kind: 'repayment', transactionId, accountId };
+        if (payment?.earlier) {
+          logRecorded(draft, payment.earlier);
+          return draft.record ? confirm(draft) : 'failed';
+        }
+        if (!payment?.transactionId) return 'failed';
+        draft.record = { kind: 'repayment', transactionId: payment.transactionId, accountId };
       }
       return closeRepayment(draft);
     });

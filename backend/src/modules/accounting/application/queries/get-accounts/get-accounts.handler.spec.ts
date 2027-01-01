@@ -13,8 +13,7 @@ describe('GetAccountsHandler', () => {
     findAllWithBalances: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
-    exists: jest.fn(),
-    existsForUser: jest.fn(),
+    findOwner: jest.fn(),
     updateOrder: jest.fn(),
   };
 

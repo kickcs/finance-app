@@ -1,5 +1,7 @@
 export * from './create-debt.dto';
 export * from './update-debt.dto';
+export * from './issue-debt.dto';
+export * from './split-expense.dto';
 export * from './close-all-debts.dto';
 export * from './get-debts-paginated.dto';
 export * from './offset-debts.dto';

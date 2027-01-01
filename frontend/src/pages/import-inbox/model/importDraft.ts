@@ -7,6 +7,7 @@ import {
   type TransactionFormData,
 } from '@/features/add-transaction/model/useTransactionForm';
 import { useSplitExpense } from '@/features/split-expense/model/useSplitExpense';
+import { roundAmount } from '@/shared/lib/format/currency';
 import { detectCashFee, findCashAccount, withCashTotal } from './cashWithdrawal';
 import { decideCategoryPrefill } from './categoryPrefill';
 import { emptyCryptoTicket } from './cryptoPurchase';
@@ -25,11 +26,6 @@ export interface ImportRecord {
   transactionId: string;
   accountId: string;
   toAccountId?: string;
-  /** Вторая часть оплаты с двух счетов — откат убирает её вместе с первой. */
-  siblingId?: string | null;
-  commissionCreated?: boolean;
-  /** `partial` — долги могли создаться не все: повтор сначала отменит операцию вместе с ними. */
-  splitDebts?: 'created' | 'partial';
 }
 
 export interface DraftReferences {
@@ -52,7 +48,10 @@ export function accountHoldsCurrency(
 export function createImportDraft(source: ImportedTransaction) {
   const item = shallowRef(source);
   const { formData, isValid, secondPartError, setType, updateField } = useTransactionForm();
-  const split = useSplitExpense(() => formData.value.amount);
+  const split = useSplitExpense(
+    () => formData.value.amount,
+    () => formData.value.currency,
+  );
   const debtAssign = ref<DebtAssignState>(emptyDebtAssign());
   const isCrypto = ref(false);
   const cryptoTicket = shallowReactive(emptyCryptoTicket());
@@ -133,9 +132,7 @@ export function createImportDraft(source: ImportedTransaction) {
         debtDirection.value,
       );
     }
-    if (hasSplit.value && !split.isValid.value) {
-      return split.validationError.value || 'Проверьте данные разделения расхода';
-    }
+    if (hasSplit.value && split.validationError.value) return split.validationError.value;
     return canRecord.value ? null : (secondPartError.value ?? 'Заполните сумму и категорию');
   }
 
@@ -167,7 +164,7 @@ export function createImportDraft(source: ImportedTransaction) {
     }
     const part = formData.value.secondPart;
     if (part && secondPartAnchor.value === 'primary') {
-      const second = Math.max(0, Math.round((value - bankAmount.value) * 100) / 100);
+      const second = Math.max(0, roundAmount(value - bankAmount.value, formData.value.currency));
       updateField('secondPart', { ...part, amount: second });
     }
     updateField('amount', value);

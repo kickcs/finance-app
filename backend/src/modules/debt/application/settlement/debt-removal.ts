@@ -1,6 +1,10 @@
+import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
-import { loadOwnedDebt, lockDebts } from './debt-lock';
+import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
+import { loadOwnedDebt, lockDebts } from '../debt-lock';
+import { recordIdsOf } from '../linked-records';
+import { expensePartsOf, lockRecordsWithAccounts } from '../record-locks';
 import type { SettlementDeps } from './settlement-deps';
 import { deleteRecords, reverseSettlement } from './settlement-reversal';
 
@@ -38,6 +42,21 @@ async function debtIdsWithSettlementPeers(
   return [debtId, ...rows.map((row) => row.debt_id)];
 }
 
+/**
+ * Пока ждали замок, долг мог войти в общий расчёт. Запирать нового соседа поздно: замок не по
+ * порядку id замкнул бы круг ожидания.
+ */
+async function assertSamePeers(
+  manager: EntityManager,
+  debtId: string,
+  locked: readonly string[],
+): Promise<void> {
+  const current = await debtIdsWithSettlementPeers(manager, debtId);
+  if (current.some((id) => !locked.includes(id))) {
+    throw new ConflictException('По долгу только что прошёл расчёт, повторите действие');
+  }
+}
+
 async function recordsOfSettlements(
   manager: EntityManager,
   settlementIds: string[],
@@ -51,49 +70,58 @@ async function recordsOfSettlements(
   return rows.map((row) => row.id);
 }
 
-/** Исходная запись чека общая для долгов разделения: уходит только вместе с последним из них. */
-async function ownsSourceTransaction(manager: EntityManager, debt: Debt): Promise<boolean> {
-  if (!debt.sourceTransactionId) return false;
+/** Расход общий для долгов участников, на какой бы части оплаты они ни были: уходит с последним. */
+async function isLastParticipant(manager: EntityManager, debt: Debt): Promise<boolean> {
+  const parts = await expensePartsOf(manager, debt.sourceTransactionId);
+  if (parts.length === 0) return false;
   const [{ exists }] = await manager.query<{ exists: boolean }[]>(
-    'SELECT EXISTS(SELECT 1 FROM debts WHERE source_transaction_id = $1 AND id <> $2) AS exists',
-    [debt.sourceTransactionId, debt.id],
+    `SELECT EXISTS(
+       SELECT 1 FROM debts WHERE source_transaction_id = ANY($1::uuid[]) AND id <> $2
+     ) AS exists`,
+    [parts.map((part) => part.id), debt.id],
   );
   return !exists;
 }
 
 /**
- * Запирает все записи, которые уйдут с долгом, до первого замка счёта. Правка операции берёт замки
- * в том же порядке, иначе удаление и правка ждали бы друг друга по кругу.
+ * Запирает все записи, которые уйдут с долгом, и их счета. Правка операции берёт замки в том же
+ * порядке, иначе удаление и правка ждали бы друг друга по кругу.
  */
 async function lockRecords(manager: EntityManager, debt: Debt): Promise<void> {
-  const linked = [
-    debt.transactionId,
-    debt.closeTransactionId,
-    debt.feeTransactionId,
-    debt.sourceTransactionId,
-  ];
-  await manager.query(
+  const rows = await manager.query<{ id: string }[]>(
     `SELECT id FROM transactions
-     WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (
-       SELECT settlement_id FROM transactions WHERE debt_id = $1 AND settlement_id IS NOT NULL
-     )
-     ORDER BY id FOR UPDATE`,
-    [debt.id, linked.filter((id): id is string => !!id)],
+     WHERE debt_id = $1 OR id = ANY($2::uuid[]) OR settlement_id IN (${DEBT_SETTLEMENT_IDS})
+       OR payment_group_id IN (SELECT payment_group_id FROM transactions WHERE id = $3)`,
+    [debt.id, recordIdsOf(debt), debt.sourceTransactionId],
+  );
+  await lockRecordsWithAccounts(
+    manager,
+    rows.map((row) => row.id),
   );
 }
 
 /** Всё, что осталось от долга после расчётов: свои записи, выдача, закрытие, чек, комиссия. */
-async function remainingRecords(manager: EntityManager, debt: Debt): Promise<string[]> {
-  const linked = [debt.transactionId, debt.closeTransactionId, debt.feeTransactionId];
-  if (await ownsSourceTransaction(manager, debt)) linked.push(debt.sourceTransactionId);
+async function remainingRecords(
+  manager: EntityManager,
+  debt: Debt,
+  keepSource: boolean,
+): Promise<string[]> {
+  const withExpense = !keepSource && (await isLastParticipant(manager, debt));
 
   // Один запрос заодно убирает дубли и уже удалённые записи.
   const rows = await manager.query<{ id: string }[]>(
     `SELECT id FROM transactions WHERE debt_id = $1 OR id = ANY($2::uuid[])
      ORDER BY created_at ASC, id ASC`,
-    [debt.id, linked.filter((id): id is string => !!id)],
+    [debt.id, recordIdsOf(debt, { withExpense })],
   );
   return rows.map((row) => row.id);
+}
+
+export interface RemoveDebtOptions {
+  /** Внешняя транзакция БД. */
+  manager?: EntityManager;
+  /** Расход, из которого выделена доля, остаётся, даже если участник был последним. */
+  keepSource?: boolean;
 }
 
 /**
@@ -104,15 +132,13 @@ export async function removeDebtWithRecords(
   deps: SettlementDeps,
   userId: string,
   debtId: string,
+  { manager: outerManager, keepSource = false }: RemoveDebtOptions = {},
 ): Promise<void> {
-  await deps.dataSource.transaction(async (manager) => {
-    const known = await lockDebts(
-      deps.debtRepository,
-      manager,
-      userId,
-      await debtIdsWithSettlementPeers(manager, debtId),
-    );
+  await runInTransaction(deps.dataSource, outerManager, async (manager) => {
+    const peers = await debtIdsWithSettlementPeers(manager, debtId);
+    const known = await lockDebts(deps.debtRepository, manager, userId, peers);
     const debt = await loadOwnedDebt(deps.debtRepository, userId, debtId, { manager, known });
+    await assertSamePeers(manager, debtId, peers);
 
     const deleteAll = (ids: string[]) => deleteRecords(deps, userId, ids, manager);
 
@@ -131,7 +157,7 @@ export async function removeDebtWithRecords(
       await reverseSettlement(deps, userId, settlement_id, manager);
     }
 
-    await deleteAll(await remainingRecords(manager, debt));
+    await deleteAll(await remainingRecords(manager, debt, keepSource));
     await deps.debtRepository.delete(debtId, manager);
   });
 }

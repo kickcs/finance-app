@@ -12,9 +12,9 @@ import {
 } from '@/entities/transaction';
 import { queryClient } from '@/shared/api/queryClient';
 import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { onBeforeSignOut } from '@/shared/api/signOutHook';
 import { detachedTimeout } from '@/shared/lib/composables/detachedTimeout';
-import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
 import { useToast, type ToastOptions } from '@/shared/ui';
 import { actionTexts } from './bulkTexts';
 
@@ -101,10 +101,7 @@ async function submit(entry: PendingDelete, keepalive: boolean) {
       action: wasRejected(e) ? undefined : { label: 'Повторить', onClick: () => resubmit(request) },
     });
   }
-  void Promise.all([
-    invalidateTransactionRelated(queryClient, entry.userId),
-    invalidateAccountRelated(queryClient, entry.userId),
-  ]);
+  void invalidateDebtRelated(queryClient, entry.userId);
 }
 
 function resubmit(entry: PendingDelete) {

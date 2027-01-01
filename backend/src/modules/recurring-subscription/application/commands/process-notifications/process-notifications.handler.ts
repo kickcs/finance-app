@@ -12,7 +12,7 @@ import {
 } from '../../../domain/repositories';
 import { buildDedupKey } from '../../../../notification/domain/types';
 import { TimezoneUserResolverService } from '../../services/timezone-user-resolver.service';
-import { formatDateUTC, subtractDaysISO, todayInTz } from '../../../../../shared/utils/date';
+import { subtractDaysISO, todayInTz, utcDay } from '../../../../../shared/utils/date';
 
 @CommandHandler(ProcessNotificationsCommand)
 export class ProcessNotificationsHandler implements ICommandHandler<ProcessNotificationsCommand> {
@@ -55,10 +55,8 @@ export class ProcessNotificationsHandler implements ICommandHandler<ProcessNotif
     for (const subscription of subscriptions) {
       if (!subscription.notifyDaysBefore.length) continue;
 
-      const billingDateStr = formatDateUTC(subscription.billingDate);
-
       for (const daysBefore of subscription.notifyDaysBefore) {
-        if (subtractDaysISO(billingDateStr, daysBefore) !== today) continue;
+        if (!subscription.isDueOn(utcDay(subtractDaysISO(today, -daysBefore)))) continue;
 
         const dedupKey = buildDedupKey('subscription_upcoming', subscription.id, today, daysBefore);
         const sent = await this.pushNotificationService.sendToUser(

@@ -5,7 +5,7 @@ export class GetDebtsPaginatedQuery {
     public readonly cursorPersonName?: string,
     public readonly cursorDebtType?: string,
     public readonly cursorCreatedAt?: string,
-    public readonly status?: string,
+    public readonly status?: 'active' | 'closed',
     public readonly currency?: string,
     public readonly personName?: string,
   ) {}

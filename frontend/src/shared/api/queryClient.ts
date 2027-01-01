@@ -22,10 +22,8 @@ const PERSISTED_KEY_PREFIXES = ['accounts', 'profile', 'categories', 'exchangeRa
 function shouldPersistQuery(queryKey: readonly unknown[]): boolean {
   const prefix = queryKey[0];
   if (typeof prefix !== 'string') return false;
-  // 'transactions' keys: only persist 'recent' and 'monthly-stats' subkeys
-  if (prefix === 'transactions') {
-    return queryKey.includes('recent') || queryKey.includes('monthly-stats');
-  }
+  // 'transactions' keys: only persist the 'recent' subkey
+  if (prefix === 'transactions') return queryKey.includes('recent');
   return PERSISTED_KEY_PREFIXES.includes(prefix);
 }
 

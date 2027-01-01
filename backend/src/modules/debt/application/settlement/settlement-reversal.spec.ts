@@ -117,13 +117,11 @@ describe('reverseSettlement', () => {
       if (sql.includes('settlement_id <>')) {
         return Promise.resolve(answers.later.map((debt_id) => ({ debt_id })));
       }
-      if (sql.includes('SELECT DISTINCT debt_id')) {
-        return Promise.resolve(answers.debtIds.map((debt_id) => ({ debt_id })));
+      if (sql.includes('SELECT id, debt_id')) {
+        return Promise.resolve(answers.debtIds.map((debt_id) => ({ id: 'r-1', debt_id })));
       }
-      if (sql.includes('FOR UPDATE')) {
-        calls.push('records');
-        return Promise.resolve(answers.records);
-      }
+      if (sql.includes('FOR UPDATE')) calls.push('records');
+      if (sql.includes('ORDER BY created_at')) return Promise.resolve(answers.records);
       return Promise.resolve([]);
     });
     debtRepository.findByIdsForUpdate.mockImplementation((ids: string[]) => {
@@ -248,7 +246,7 @@ describe('reverseSettlement', () => {
     expect(debtRepository.save).toHaveBeenCalledWith(expect.anything(), manager);
   });
 
-  it('запирает долги расчёта раньше, чем читает его записи', async () => {
+  it('запирает долги расчёта раньше его записей', async () => {
     answers.debtIds = ['debt-2', 'debt-1'];
     answers.records = [
       row('r-1', DEBT_CATEGORY_IDS.OFFSET, 'debt-1', '100'),
@@ -352,8 +350,10 @@ describe('reopenClosedDebt', () => {
         return Promise.resolve([{ settlement_id: 's-1' }]);
       }
       if (sql.includes('settlement_id <>')) return Promise.resolve([]);
-      if (sql.includes('SELECT DISTINCT debt_id')) return Promise.resolve([{ debt_id: 'debt-1' }]);
-      if (sql.includes('FOR UPDATE')) {
+      if (sql.includes('SELECT id, debt_id')) {
+        return Promise.resolve([{ id: 'close-tx', debt_id: 'debt-1' }]);
+      }
+      if (sql.includes('ORDER BY created_at')) {
         return Promise.resolve([
           {
             id: 'close-tx',

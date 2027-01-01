@@ -1,3 +1,4 @@
+import type { EntityManager } from 'typeorm';
 import type { PaymentSecondPart } from '../create-transaction/create-transaction.command';
 
 export class UpdateTransactionCommand {
@@ -20,5 +21,9 @@ export class UpdateTransactionCommand {
       /** Объект — задать вторую часть оплаты, `null` — убрать, нет поля — не трогать. */
       secondPart?: PaymentSecondPart | null;
     },
+    /** Команда от самого Долга: он меняет себя сам, запись — без проверок и без ответной правки. */
+    public readonly skipDebtCheck = false,
+    /** Внешняя транзакция БД: всё читается и пишется через неё, своя не открывается. */
+    public readonly manager?: EntityManager,
   ) {}
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
-import { mountComposable } from '@/test/test-utils';
+import { clearLocalStorage, mountComposable } from '@/test/test-utils';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
@@ -61,6 +62,8 @@ function serve(
     accounts?: Body[];
     inbox?: Body[];
     failTransfer?: number;
+    /** Сколько первых переводов запишется, но ответ потеряется. */
+    loseTransfer?: number;
     failConfirm?: number;
     failDelete?: number;
   } = {},
@@ -72,7 +75,8 @@ function serve(
     openings: [] as Body[],
     confirms: [] as { id: string; body: Body }[],
   };
-  let { failTransfer = 0, failConfirm = 0, failDelete = 0 } = options;
+  let { failTransfer = 0, loseTransfer = 0, failConfirm = 0, failDelete = 0 } = options;
+  const recorded = new Map<unknown, Body>();
   const inbox = options.inbox ?? [];
   const boom = () => HttpResponse.json({ message: 'boom' }, { status: 500 });
 
@@ -106,12 +110,11 @@ function serve(
     http.post('*/api/transactions', async ({ request }) => {
       const body = (await request.json()) as Body;
       calls.transfers.push(body);
-      if (failTransfer-- > 0) return boom();
-      return HttpResponse.json({
-        ...mockTransactionResponse,
-        id: `tx-${calls.transfers.length}`,
-        type: 'transfer',
-      });
+      if (failTransfer-- > 0) return HttpResponse.json({ message: 'Отказ' }, { status: 400 });
+      const known = recorded.get(body.id) ?? { ...mockTransactionResponse, ...body };
+      recorded.set(body.id, known);
+      if (loseTransfer-- > 0) return HttpResponse.error();
+      return HttpResponse.json({ ...known, id: `tx-${recorded.size}` });
     }),
     http.post('*/api/transactions/opening-position', async ({ request }) => {
       calls.openings.push((await request.json()) as Body);
@@ -128,6 +131,7 @@ afterEach(async () => {
   wrapper = null;
   toastSpy.mockReset();
   await flushPromises();
+  clearLocalStorage();
 });
 
 async function mountForm() {
@@ -282,6 +286,132 @@ describe('useAddCryptoForm', () => {
 
     expect(calls.createdAccounts).toHaveLength(1);
     expect(calls.transfers.at(-1)).toMatchObject({ toAccountId: 'new-1' });
+  });
+
+  it('ответ потерян: счёт места остаётся, повтор идёт с тем же id и второго перевода не пишет', async () => {
+    const calls = serve({ loseTransfer: 1 });
+    const form = await mountForm();
+    fillTransfer(form);
+
+    await expect(form.submit()).resolves.toBe(false);
+    // Вместе со счётом сервер удалил бы и перевод, а карта осталась бы списанной.
+    expect(calls.deleted).toEqual([]);
+
+    await expect(form.submit()).resolves.toBe(true);
+    expect(calls.createdAccounts).toHaveLength(1);
+    expect(calls.transfers[1].id).toBe(calls.transfers[0].id);
+    expect(toastSpy).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' }));
+  });
+
+  it('ответ потерян, сумму исправили: записанный перевод назван, нового нет', async () => {
+    const calls = serve({ loseTransfer: 1 });
+    const form = await mountForm();
+    fillTransfer(form);
+    await form.submit();
+    fillTransfer(form, 1_250_000);
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(calls.transfers[1].id).toBe(calls.transfers[0].id);
+    const [toast] = toastSpy.mock.calls.at(-1)!;
+    expect(toast).toMatchObject({ title: 'Уже записано', variant: 'warning' });
+    expect(toast.description).toMatch(/^Перевод 1\s300\s000/);
+  });
+
+  /** Тот же экран поверх сервера, который помнит записи по id. */
+  function serveLedger(options: Parameters<typeof serve>[0] = {}) {
+    const calls = serve(options);
+    const ledger = createDebtLedger();
+    server.use(...ledger.handlers);
+    return { calls, ledger };
+  }
+
+  function fillOpening(form: Awaited<ReturnType<typeof mountForm>>, paidUsd = 0) {
+    form.mode.value = 'opening';
+    form.coin.value = usdt;
+    form.received.value = 50;
+    form.paidUsd.value = paidUsd;
+  }
+
+  const alreadyRecorded = expect.objectContaining({ title: 'Уже записано', variant: 'warning' });
+
+  it('ответ потерян, покупку сменили на начальную позицию: монеты не зачислены дважды', async () => {
+    const { ledger } = serveLedger();
+    const form = await mountForm();
+    fillTransfer(form);
+    ledger.dropNext('after');
+    await form.submit();
+    form.mode.value = 'opening';
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(toastSpy).toHaveBeenLastCalledWith(alreadyRecorded);
+  });
+
+  it('начальная позиция: ответ потерян, повтор не удваивает монеты', async () => {
+    const { ledger } = serveLedger();
+    const form = await mountForm();
+    fillOpening(form);
+    ledger.dropNext('after');
+    await expect(form.submit()).resolves.toBe(false);
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(toastSpy).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' }));
+  });
+
+  it('начальная позиция записана, цену покупки исправили: об этом сказано', async () => {
+    const { ledger } = serveLedger();
+    const form = await mountForm();
+    fillOpening(form, 50);
+    ledger.dropNext('after');
+    await form.submit();
+    form.paidUsd.value = 40;
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(toastSpy).toHaveBeenLastCalledWith(alreadyRecorded);
+  });
+
+  describe('уведомление уже начали записывать', () => {
+    const purchase = { inbox: [inboxItem('imp-1', 1_300_000)] };
+
+    async function linkPurchase(form: Awaited<ReturnType<typeof mountForm>>) {
+      fillTransfer(form);
+      await vi.waitFor(() => expect(form.linkCandidates.value).toHaveLength(1));
+      form.link(form.linkCandidates.value[0]);
+    }
+
+    it('форму открыли заново: перевод второй раз не пишется', async () => {
+      const { calls, ledger } = serveLedger(purchase);
+      const form = await mountForm();
+      await linkPurchase(form);
+      ledger.dropNext('after');
+      await form.submit();
+      form.reset();
+      await linkPurchase(form);
+
+      await expect(form.submit()).resolves.toBe(true);
+
+      expect(ledger.expenses.size).toBe(1);
+      expect(calls.confirms).toHaveLength(1);
+    });
+
+    it('связали после потерянного ответа: пишется та же запись', async () => {
+      const { ledger } = serveLedger(purchase);
+      const form = await mountForm();
+      fillTransfer(form);
+      ledger.dropNext('after');
+      await form.submit();
+      await linkPurchase(form);
+
+      await expect(form.submit()).resolves.toBe(true);
+
+      expect(ledger.expenses.size).toBe(1);
+    });
   });
 
   it('уведомление не закрылось — повтор только закрывает его, перевод второй раз не пишется', async () => {

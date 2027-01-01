@@ -7,7 +7,6 @@ import {
   defaultSourceCurrency,
   fiatUsdPrice,
   findLinkCandidates,
-  spendableBalance,
   usdEstimateLine,
   type TransferCheckInput,
 } from './addCryptoRules';
@@ -119,29 +118,6 @@ describe('checkOpening', () => {
     expect(checkOpening({ paidUsd: 0, received: 1, coin: null, coinUsdPrice: null })).toMatchObject(
       { seam: { main: 'Выберите криптовалюту' }, canSubmit: false },
     );
-  });
-});
-
-describe('spendableBalance', () => {
-  const base = { id: 'a', name: 'A', type: 'basic', credit_limit: null };
-
-  it('у обычного счёта — остаток в валюте', () => {
-    const acc = { ...base, balances: [{ currency: 'UZS', balance: 500 }] };
-    expect(spendableBalance(acc as unknown as AccountWithBalances, 'UZS')).toBe(500);
-    expect(spendableBalance(acc as unknown as AccountWithBalances, 'USD')).toBe(0);
-  });
-
-  it('у кредитки — лимит плюс баланс, без лимита предела нет', () => {
-    const cc = {
-      ...base,
-      type: 'credit_card',
-      credit_limit: 1000,
-      balances: [{ currency: 'UZS', balance: -300 }],
-    };
-    expect(spendableBalance(cc as unknown as AccountWithBalances, 'UZS')).toBe(700);
-    expect(
-      spendableBalance({ ...cc, credit_limit: null } as unknown as AccountWithBalances, 'UZS'),
-    ).toBeNull();
   });
 });
 

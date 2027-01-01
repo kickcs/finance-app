@@ -296,21 +296,18 @@ describe('Расчёт по долгу: отмена', () => {
   // Старый возврат без settlement_id: так выглядели записи до появления расчётов.
   const legacyReturn = (debtId: string, amount: number) =>
     ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-      new CreateTransactionCommand(
-        ctx.userId,
-        ctx.accountId,
-        DEBT_CATEGORY_IDS.RETURN_TO_ME,
+      new CreateTransactionCommand({
+        userId: ctx.userId,
+        accountId: ctx.accountId,
+        categoryId: DEBT_CATEGORY_IDS.RETURN_TO_ME,
         amount,
-        'UZS',
-        'income',
-        DATE,
-        'Частичный платёж',
-        true,
-        undefined,
-        undefined,
-        undefined,
+        currency: 'UZS',
+        type: 'income',
+        date: DATE,
+        description: 'Частичный платёж',
+        isDebtRelated: true,
         debtId,
-      ),
+      }),
     );
 
   describe('отмена закрытия', () => {
@@ -873,24 +870,18 @@ describe('Расчёт по долгу: удаление и правка зап�
     it('запись зачёта без settlement_id из ленты не удаляется — 400', async () => {
       const debtId = await createDebt(ctx, { debtType: 'given', amount: 300 });
       const legacy = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          DEBT_CATEGORY_IDS.OFFSET,
-          100,
-          'UZS',
-          'income',
-          DATE,
-          'Взаимозачёт: Friend',
-          false,
-          undefined,
-          undefined,
-          undefined,
+        new CreateTransactionCommand({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+          categoryId: DEBT_CATEGORY_IDS.OFFSET,
+          amount: 100,
+          currency: 'UZS',
+          type: 'income',
+          date: DATE,
+          description: 'Взаимозачёт: Friend',
           debtId,
-          undefined,
-          undefined,
-          true,
-        ),
+          isInformational: true,
+        }),
       );
 
       await expect(deleteRecord(legacy.id)).rejects.toBeInstanceOf(BadRequestException);
@@ -1189,16 +1180,16 @@ describe('Расчёт по долгу: удаление и правка зап�
       const excess = await recordOf(result.settlementId, 'other_income');
       const otherExcess = await recordOf(otherResult.settlementId, 'other_income');
       const unrelated = await ctx.commandBus.execute<CreateTransactionCommand, { id: string }>(
-        new CreateTransactionCommand(
-          ctx.userId,
-          ctx.accountId,
-          'other_income',
-          10,
-          'UZS',
-          'income',
-          DATE,
-          'Без долга',
-        ),
+        new CreateTransactionCommand({
+          userId: ctx.userId,
+          accountId: ctx.accountId,
+          categoryId: 'other_income',
+          amount: 10,
+          currency: 'UZS',
+          type: 'income',
+          date: DATE,
+          description: 'Без долга',
+        }),
       );
 
       const ids = await feed(debtId);
@@ -1978,6 +1969,123 @@ describe('Расчёт по долгу: параллельные расчёты'
       expect(outcome.status).toBe('rejected');
       expect((outcome as PromiseRejectedResult).reason).toBeInstanceOf(ConflictException);
       expect(await debtOf(ctx, debtId)).toMatchObject({ remainingAmount: 120, isClosed: false });
+    });
+  });
+
+  describe('порядок замков', () => {
+    /**
+     * Чужая операция запирает две строки по id: меньшую — до действия, большую — когда оно уже
+     * идёт. Действие, которое берёт их в другом порядке, ждало бы её по кругу.
+     */
+    async function besideOrdered(table: string, ids: string[], action: () => Promise<unknown>) {
+      const [low, high] = [...ids].sort();
+      const runner = ctx.dataSource.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      const lock = (id: string) =>
+        runner.query(`SELECT id FROM ${table} WHERE id = $1 FOR NO KEY UPDATE`, [id]);
+      try {
+        await lock(low);
+        const outcome = Promise.allSettled([action()]);
+        await sleep(300);
+        await lock(high);
+        await runner.commitTransaction();
+        return (await outcome)[0];
+      } finally {
+        if (runner.isTransactionActive) await runner.rollbackTransaction();
+        await runner.release();
+      }
+    }
+
+    /** Отработка двух долгов: старший — на счёте с большим id, и его записи идут первыми. */
+    const workedOff = async () => {
+      const accounts = [ctx.accountId, ctx.secondAccountId];
+      const [low, high] = [...accounts].sort();
+      const input = { debtType: 'given', amount: 300 } as const;
+      const debtIds = [
+        await createDebt(ctx, { ...input, accountId: high, createdAt: new Date('2026-10-01') }),
+        await createDebt(ctx, { ...input, accountId: low, createdAt: new Date('2026-10-02') }),
+      ];
+      const closeWithWork = () =>
+        ctx.commandBus.execute<CloseAllDebtsCommand, CloseAllResult>(
+          new CloseAllDebtsCommand(ctx.userId, {
+            debtIds,
+            accountId: ctx.accountId,
+            date: DATE,
+            forgiveRemainder: false,
+            work: { categoryId: 'other_expense' },
+          }),
+        );
+      return { accounts, debtIds, high, closeWithWork };
+    };
+    const closedOf = async (debtIds: string[]) =>
+      Promise.all(debtIds.map(async (id) => (await debtOf(ctx, id)).isClosed));
+
+    it('«Закрыть все» отработкой по двум счетам дожидается чужой операции', async () => {
+      const { accounts, debtIds, closeWithWork } = await workedOff();
+
+      const outcome = await besideOrdered('accounts', accounts, closeWithWork);
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await closedOf(debtIds)).toEqual([true, true]);
+    });
+
+    it('отмена расчёта по двум счетам дожидается чужой операции', async () => {
+      const { accounts, debtIds, high, closeWithWork } = await workedOff();
+      const { settlementId } = await closeWithWork();
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ settlementId, accountId: high }, { createdAt: new Date('2026-10-25') });
+
+      const outcome = await besideOrdered('accounts', accounts, () => reverse(settlementId));
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await closedOf(debtIds)).toEqual([false, false]);
+      expect(await recordsOfSettlement(ctx, settlementId)).toHaveLength(0);
+    });
+
+    it('отмена запирает записи расчёта по id, в каком бы порядке их ни создали', async () => {
+      const debtId = await createDebt(ctx, { debtType: 'given', amount: 300 });
+      const { settlementId } = await ctx.commandBus.execute<PayDebtCommand, PayResult>(
+        new PayDebtCommand(ctx.userId, debtId, 350, ctx.accountId, DATE, false, 'other_income'),
+      );
+      const ids = (await recordsOfSettlement(ctx, settlementId)).map((record) => record.id).sort();
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ id: ids[1] }, { createdAt: new Date('2026-10-25') });
+
+      const outcome = await besideOrdered('transactions', ids, () => reverse(settlementId));
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await debtOf(ctx, debtId)).toMatchObject({ remainingAmount: 300, isClosed: false });
+      expect(await balanceOf(ctx, ctx.accountId)).toBe(INITIAL_BALANCE - 300);
+    });
+
+    it('долг попал в общий расчёт, пока удаление ждало: 409 без замка на соседа', async () => {
+      const input = { debtType: 'given', amount: 300 } as const;
+      const [neighbour, debtId] = [
+        await createDebt(ctx, input),
+        await createDebt(ctx, input),
+      ].sort();
+      const { settlementId } = await pay(neighbour, 100);
+      await pay(debtId, 100);
+      const joinSettlement = `
+        UPDATE transactions SET settlement_id = '${settlementId}'
+        FROM (SELECT id FROM debts WHERE id = ANY($1::uuid[]) FOR UPDATE) held
+        WHERE debt_id = held.id AND settlement_id IS NOT NULL`;
+      const remove = () => ctx.commandBus.execute(new DeleteDebtCommand(debtId, ctx.userId));
+
+      const beside = await besideOrdered('debts', [neighbour, debtId], async () => {
+        const { outcome } = await whileHeld(joinSettlement, [debtId], remove);
+        if (outcome.status === 'rejected') throw outcome.reason;
+      });
+
+      expect(beside.status).toBe('rejected');
+      expect((beside as PromiseRejectedResult).reason).toBeInstanceOf(ConflictException);
+      expect(await recordsOfSettlement(ctx, settlementId)).toHaveLength(2);
+
+      await remove();
+      expect(await debtOf(ctx, neighbour)).toMatchObject({ remainingAmount: 300 });
     });
   });
 

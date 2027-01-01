@@ -1,5 +1,4 @@
 import { ref, computed, watch, toValue, type MaybeRefOrGetter } from 'vue';
-import { CATEGORY_IDS } from '@/shared/config/categoryIds';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { getTodayISO } from '@/shared/lib/date';
 import type { DebtDirection } from './types';
@@ -44,16 +43,6 @@ export function makeDebtFormFields(initial?: Partial<DebtFormFields> | null): De
     skip_transaction: false,
     ...initial,
   };
-}
-
-/** Как долг двигает счёт: выдал — деньги ушли, взял — пришли. */
-export function debtTransactionType(direction: DebtDirection): 'expense' | 'income' {
-  return direction === 'given' ? 'expense' : 'income';
-}
-
-/** Категория операции долга. По ней он опознаётся в истории и аналитике. */
-export function debtCategoryId(direction: DebtDirection): string {
-  return direction === 'given' ? CATEGORY_IDS.DEBT_GIVEN : CATEGORY_IDS.DEBT_TAKEN;
 }
 
 export interface DebtFormModelOptions {

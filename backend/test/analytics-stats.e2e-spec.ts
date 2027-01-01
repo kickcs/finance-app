@@ -13,13 +13,17 @@ import {
   setupCryptoTestContext,
   type CryptoTestContext,
 } from './helpers/crypto-test-db';
+import {
+  EXCHANGE_RATE_CACHE,
+  type IExchangeRateCache,
+} from '../src/modules/exchange/application/services/exchange-rate-cache.service';
 import { UNRETURNED_DEBT_CATEGORY_ID } from '../src/modules/accounting/domain/constants/default-categories';
 
 const RANGE_START = new Date('2026-04-01T00:00:00Z');
 const RANGE_END = new Date('2026-04-30T23:59:59Z');
 const IN_RANGE = new Date('2026-04-15T12:00:00Z');
 
-describe('TransactionRepository.getAnalyticsStats — debt-offset for regular expenses', () => {
+describe('PeriodTotals.byCategory — debt-offset for regular expenses', () => {
   let ctx: AnalyticsTestContext;
 
   beforeEach(async () => {
@@ -58,7 +62,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     await seedDebtReturn({ ctx, amount: 35000, date: IN_RANGE, debtId: debt1 });
     await seedDebtReturn({ ctx, amount: 35000, date: IN_RANGE, debtId: debt2 });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -87,7 +91,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
 
     await seedDebtReturn({ ctx, amount: 30000, date: IN_RANGE, debtId: debt });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -117,7 +121,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     // from debts with different sources)
     await seedDebtReturn({ ctx, amount: 80000, date: IN_RANGE, debtId: debt });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -148,7 +152,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
 
     await seedDebtReturn({ ctx, amount: 50000, date: IN_RANGE, debtId: debt });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -191,7 +195,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       currency: 'USD',
     });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -230,7 +234,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     });
 
     // Filtering by account A: the return on account B must not offset A's expense.
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
       accountIds: [ctx.accountId],
@@ -240,7 +244,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     expect(stats.expenseByCurrency.UZS).toBe(100000);
   });
 
-  it('ignores debt returns dated outside the analytics period', async () => {
+  it('a return dated after the period still reduces the expense it pays back', async () => {
     const sourceTxId = await seedExpense({
       ctx,
       amount: 100000,
@@ -257,7 +261,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       isClosed: true,
     });
 
-    // Return is in May — outside the April range we'll query
+    // Возврат в мае уменьшает апрельскую трату: он относится к дню самой траты.
     await seedDebtReturn({
       ctx,
       amount: 50000,
@@ -265,13 +269,13 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       debtId: debt,
     });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
 
-    expect(stats.totalExpense).toBe(100000);
-    expect(stats.expenseByCurrency.UZS).toBe(100000);
+    expect(stats.totalExpense).toBe(50000);
+    expect(stats.expenseByCurrency.UZS).toBe(50000);
   });
 
   it('split returns do not shrink the unreturned-debts bucket', async () => {
@@ -310,7 +314,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       sourceTransactionId: loanTxId,
     });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -344,7 +348,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     });
     await seedDebtReturn({ ctx, amount: 20000, date: IN_RANGE, debtId: loanDebt });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -382,7 +386,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       debtId: loanDebt,
     });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -429,7 +433,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
     });
     await seedDebtReturn({ ctx, amount: 20000, date: IN_RANGE, debtId: loanBDebt });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -466,7 +470,7 @@ describe('TransactionRepository.getAnalyticsStats — debt-offset for regular ex
       debtId: loanDebt,
     });
 
-    const stats = await ctx.repository.getAnalyticsStats(ctx.userId, {
+    const stats = await ctx.totals.byCategory(ctx.userId, {
       startDate: RANGE_START,
       endDate: RANGE_END,
     });
@@ -617,10 +621,9 @@ describe('Аналитика и бюджеты: операции в крипто
     await expense(10, pepe);
     await setCryptoRate(ctx, btc, 120_000);
 
-    // Ряд строится по локальным суткам сервера: берём окно шире и ищем нужный день по ключу.
-    const res = await ctx.get('/transactions/stats/daily?startDate=2026-04-14&endDate=2026-04-16');
+    const res = await ctx.get('/transactions/stats/daily?startDate=2026-04-15&endDate=2026-04-15');
     expect(res.status).toBe(200);
-    const day = (res.body as DailyEntryBody[]).find((entry) => entry.date === '2026-04-15')!;
+    const [day] = res.body as DailyEntryBody[];
 
     expect(day.expenseByCurrency).toEqual({ USD: 90 });
     expect(day.isIncomplete).toBe(true);
@@ -671,6 +674,20 @@ describe('Аналитика и бюджеты: операции в крипто
       await expense(40, 'USD', 'groceries', new Date());
 
       expect(await currentBudget()).toMatchObject({ spent: 40, isIncomplete: true });
+    });
+
+    it('фиат без курса не входит в бюджет и историю, итог помечен неполным', async () => {
+      const rates = ctx.app.get<IExchangeRateCache>(EXCHANGE_RATE_CACHE);
+      const resolve = jest.spyOn(rates, 'resolve').mockImplementation(() => null);
+      await expense(100_000, 'UZS', 'groceries', new Date());
+      await expense(40, 'USD', 'groceries', new Date());
+
+      expect(await currentBudget()).toMatchObject({ spent: 40, isIncomplete: true });
+      const history = await ctx.get('/budgets/history?months=1');
+      expect((history.body as { items: BudgetBody[] }).items).toMatchObject([
+        { spent: 40, percentage: 4, isIncomplete: true },
+      ]);
+      resolve.mockRestore();
     });
   });
 });

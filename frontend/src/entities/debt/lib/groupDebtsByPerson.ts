@@ -1,3 +1,4 @@
+import { personKey } from '@/entities/person/lib/personKey';
 import { DEFAULT_CURRENCY } from '@/shared/config/currency';
 import { type Debt, type DebtDirection, getDebtDisplayName, isDebtOverdue } from '../model/types';
 
@@ -25,7 +26,7 @@ export function groupDebtsByPerson(
   for (const debt of debts) {
     if (debt.is_closed) continue;
     const personName = getDebtDisplayName(debt);
-    const key = `${personName}_${debt.debt_type}`;
+    const key = `${personKey(personName)}_${debt.debt_type}`;
     let group = grouped.get(key);
     if (!group) {
       group = {

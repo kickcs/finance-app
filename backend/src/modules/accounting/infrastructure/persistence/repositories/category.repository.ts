@@ -13,8 +13,9 @@ export class CategoryRepository implements ICategoryRepository {
     private readonly ormRepository: Repository<CategoryOrmEntity>,
   ) {}
 
-  async findById(id: string): Promise<Category | null> {
-    const ormEntity = await this.ormRepository.findOne({ where: { id } });
+  async findById(id: string, manager?: EntityManager): Promise<Category | null> {
+    const repo = manager ? manager.getRepository(CategoryOrmEntity) : this.ormRepository;
+    const ormEntity = await repo.findOne({ where: { id } });
 
     if (!ormEntity) {
       return null;

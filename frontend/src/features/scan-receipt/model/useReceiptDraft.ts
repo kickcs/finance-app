@@ -1,5 +1,6 @@
 import { computed } from 'vue';
 import { useLocalStorage, StorageSerializers } from '@vueuse/core';
+import type { RecordAttempt } from '@/shared/api/recordOnce';
 import type { Participant, ReceiptCharge, ReceiptItem, ScanReceiptFormData } from './types';
 
 export interface ReceiptDraft {
@@ -20,6 +21,10 @@ export interface ReceiptDraft {
   participants: Participant[];
   payerId: string | null;
   formData: ScanReceiptFormData;
+  /** Ключ записи, которая могла дойти до сервера: повтор идёт с ним и второй раз не пишет. */
+  recordKey?: RecordAttempt | null;
+  /** Операция импорта, к которой сняли чек: продолжать запись можно только по ней. */
+  importedId?: string | null;
   manualMode: boolean;
 }
 

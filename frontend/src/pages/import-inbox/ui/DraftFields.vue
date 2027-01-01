@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { CalendarDate, type DateValue } from '@internationalized/date';
+import type { DateValue } from '@internationalized/date';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/primitives/popover';
 import { Calendar } from '@/shared/ui/primitives/calendar';
+import { moveToCalendarDay, operationCalendarDay } from '@/shared/lib/date/calendar';
 import { formatDate } from '@/shared/lib/format/date';
 import type { ImportDraft } from '../model/importDraft';
 import { injectImportReview } from '../model/useImportReview';
@@ -28,14 +29,11 @@ const cashAccounts = computed(() => {
 });
 
 const calendarOpen = ref(false);
-const calendarValue = computed(() => {
-  const date = new Date(props.draft.formData.date);
-  return new CalendarDate(date.getFullYear(), date.getMonth() + 1, date.getDate());
-});
+const calendarValue = computed(() => operationCalendarDay(props.draft.formData.date));
 
 function selectDate(value: DateValue | undefined) {
   if (!value) return;
-  props.draft.updateField('date', new Date(value.year, value.month - 1, value.day).getTime());
+  props.draft.updateField('date', moveToCalendarDay(props.draft.formData.date, value));
   calendarOpen.value = false;
 }
 </script>
