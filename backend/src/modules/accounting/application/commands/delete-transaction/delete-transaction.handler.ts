@@ -6,17 +6,11 @@ import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
 } from '../../../domain/repositories/transaction.repository.interface';
-import {
-  IAccountRepository,
-  ACCOUNT_REPOSITORY,
-} from '../../../domain/repositories/account.repository.interface';
 import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { ReverseSettlementCommand } from '../../../../debt/application/commands/reverse-settlement/reverse-settlement.command';
-import { DomainEventPublisher } from '../../../../../shared';
-import type { AggregateRoot } from '../../../../../shared/domain/base';
 import { runInTransaction } from '../../../../../shared/infrastructure/run-in-transaction';
 import { lockTransactionWithSibling } from '../../helpers/lock-transaction';
-import { BalanceCalculationService, TransferDomainService } from '../../../domain/services';
+import { PostingService } from '../../posting';
 import type { Transaction } from '../../../domain/aggregates/transaction';
 
 @CommandHandler(DeleteTransactionCommand)
@@ -24,10 +18,8 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
   constructor(
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactionRepository: ITransactionRepository,
-    @Inject(ACCOUNT_REPOSITORY)
-    private readonly accountRepository: IAccountRepository,
     private readonly linkedRecords: LinkedRecordsService,
-    private readonly eventPublisher: DomainEventPublisher,
+    private readonly posting: PostingService,
     private readonly commandBus: CommandBus,
     private readonly dataSource: DataSource,
   ) {}
@@ -60,21 +52,16 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
     }
 
     // Откат балансов и удаление — одной транзакцией БД: внешней, если передана, иначе своей.
-    const changed = await runInTransaction(this.dataSource, outerManager, (manager) =>
+    await runInTransaction(this.dataSource, outerManager, (manager) =>
       this.removeLocked(command, found, manager),
     );
-
-    // События уходят после записи; во внешней транзакции коммит ещё за вызывающим.
-    for (const aggregate of changed) {
-      await this.eventPublisher.publishEvents(aggregate);
-    }
   }
 
   private async removeLocked(
     command: DeleteTransactionCommand,
     found: Transaction,
     manager: EntityManager,
-  ): Promise<AggregateRoot[]> {
+  ): Promise<void> {
     // Долги запираются раньше операции, как во всех операциях с Долгом.
     const debts = command.skipDebtCheck
       ? null
@@ -88,71 +75,9 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
 
     await debts?.remove();
 
-    // Informational transactions never modified the account balance, so we skip
-    // the reversal step entirely. Loading the account is also unnecessary.
-    const movesMoney = !transaction.isInformational;
-    await this.accountRepository.lockForUpdate(
-      [
-        movesMoney ? transaction.accountId : null,
-        movesMoney ? transaction.toAccountId : null,
-        sibling?.accountId,
-      ].filter((id): id is string => !!id),
-      manager,
-    );
-    const account = movesMoney
-      ? await this.accountRepository.findByIdForUpdate(transaction.accountId, manager)
-      : null;
-    // Части оплаты всегда на разных счетах, поэтому отдельная загрузка безопасна.
-    const siblingAccount = sibling
-      ? await this.accountRepository.findByIdForUpdate(sibling.accountId, manager)
-      : null;
-
-    // Mark transaction as deleted (raises event)
-    transaction.markDeleted();
-    sibling?.markDeleted();
-
-    if (account) {
-      if (transaction.type.isTransfer() && transaction.toAccountId) {
-        // Intra-account conversion: both sides must share one aggregate
-        // instance, otherwise the second save overwrites the first.
-        const toAccount =
-          transaction.toAccountId === transaction.accountId
-            ? account
-            : await this.accountRepository.findByIdForUpdate(transaction.toAccountId, manager);
-        if (!toAccount) {
-          throw new NotFoundException(
-            'Destination account not found, cannot safely delete transfer',
-          );
-        }
-        TransferDomainService.reverseTransfer(
-          account,
-          toAccount,
-          transaction.amountValue,
-          transaction.currency,
-          transaction.toAmountValue!,
-          transaction.toCurrency!,
-        );
-        if (toAccount !== account) {
-          await this.accountRepository.save(toAccount, manager);
-        }
-      } else {
-        BalanceCalculationService.reverseTransaction(account, transaction);
-      }
-      await this.accountRepository.save(account, manager);
-    }
-
-    if (sibling && siblingAccount) {
-      BalanceCalculationService.reverseTransaction(siblingAccount, sibling);
-      await this.accountRepository.save(siblingAccount, manager);
-    }
-
-    await this.transactionRepository.delete(command.id, manager);
-    if (sibling) {
-      await this.transactionRepository.delete(sibling.id, manager);
-    }
-
-    return [account, siblingAccount, transaction, sibling].filter(
-      (aggregate) => aggregate !== null,
-    );
+    const posting = this.posting.open(command.userId, manager);
+    posting.remove(transaction);
+    if (sibling) posting.remove(sibling);
+    await posting.commit();
   }
 }
