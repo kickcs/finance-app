@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Transaction } from '@/shared/api/database.types';
 import {
   buildPaymentSiblingRow,
+  firstPartAmount,
   paymentGroupIds,
   paymentTotal,
   planPaymentGroupEdit,
@@ -95,6 +96,24 @@ describe('paymentTotal', () => {
         makeTx({ amount: 0.1, payment_sibling: { id: 'tx-2', account_id: 'acc-2', amount: 0.2 } }),
       ),
     ).toBe(0.3);
+  });
+
+  const btcGroup = () =>
+    makeTx({
+      currency: 'CG:BITCOIN',
+      amount: 0.012,
+      payment_sibling: { id: 'tx-2', account_id: 'acc-2', amount: 0.013 },
+    });
+
+  it('криптовалюту не округляет до копеек', () => {
+    expect(paymentTotal(btcGroup())).toBe(0.025);
+  });
+
+  it('открыл правку и сохранил, не трогая сумму, — первая часть та же', () => {
+    for (const tx of [btcGroup(), grouped(), makeTx({ currency: 'USD', amount: 0.1 })]) {
+      const second = tx.payment_sibling?.amount ?? 0;
+      expect(firstPartAmount(paymentTotal(tx), second, tx.currency)).toBe(tx.amount);
+    }
   });
 });
 

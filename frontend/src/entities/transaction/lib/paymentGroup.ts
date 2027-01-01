@@ -1,4 +1,5 @@
 import type { Transaction } from '@/shared/api/database.types';
+import { roundAmount } from '@/shared/lib/format/currency';
 import type { TransactionUpdates } from '../api/transactionsApi';
 
 /** Поля, которые у двух частей оплаты всегда совпадают: правка строки повторяется на паре. */
@@ -18,11 +19,21 @@ export function buildPaymentSiblingRow(tx: Transaction): Transaction | null {
   };
 }
 
-/** Итог операции: сумма строки плюс её пары. */
-export function paymentTotal(tx: Pick<Transaction, 'amount' | 'payment_sibling'>): number {
+/** Итог операции: сумма строки плюс её пары, с точностью валюты операции. */
+export function paymentTotal(
+  tx: Pick<Transaction, 'amount' | 'currency' | 'payment_sibling'>,
+): number {
   const sibling = tx.payment_sibling;
-  // Суммы с копейками: без округления 0.1 + 0.2 оставит хвост float.
-  return sibling ? Math.round((tx.amount + sibling.amount) * 100) / 100 : tx.amount;
+  return sibling ? roundAmount(tx.amount + sibling.amount, tx.currency) : tx.amount;
+}
+
+/** Обратное к `paymentTotal`: первая часть — итог без второй. */
+export function firstPartAmount(
+  total: number,
+  secondAmount: number,
+  currency: string | null | undefined,
+): number {
+  return roundAmount(total - secondAmount, currency);
 }
 
 /** id строки и её пары: удаление любой части уносит обе. */
