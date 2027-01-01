@@ -1,25 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ref, nextTick } from 'vue';
-import {
-  useDebtFormModel,
-  makeDebtFormFields,
-  debtCategoryId,
-  debtTransactionType,
-  type DebtFormFields,
-} from './useDebtFormModel';
-import { CATEGORY_IDS } from '@/shared/config/categoryIds';
-
-describe('debtCategoryId / debtTransactionType', () => {
-  it('выданный долг — расход в категории «дал в долг»', () => {
-    expect(debtTransactionType('given')).toBe('expense');
-    expect(debtCategoryId('given')).toBe(CATEGORY_IDS.DEBT_GIVEN);
-  });
-
-  it('взятый долг — доход в категории «взял в долг»', () => {
-    expect(debtTransactionType('taken')).toBe('income');
-    expect(debtCategoryId('taken')).toBe(CATEGORY_IDS.DEBT_TAKEN);
-  });
-});
+import { useDebtFormModel, makeDebtFormFields, type DebtFormFields } from './useDebtFormModel';
 
 describe('useDebtFormModel', () => {
   const filled: Partial<DebtFormFields> = {

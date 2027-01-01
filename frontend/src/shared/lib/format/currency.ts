@@ -261,7 +261,8 @@ export function inputDecimalsFor(currency: string | null | undefined): number {
 /** Расчётная сумма (по курсу, недостача, доля): фиат до копеек, криптовалюта до 8 знаков. */
 export function roundAmount(value: number, currency: string | null | undefined): number {
   const factor = 10 ** (isNonFiat(currency) ? NON_FIAT_DECIMALS : 2);
-  return Math.round(value * factor) / factor;
+  // `+ 0`: минус ноль от двоичного хвоста показался бы как «−0».
+  return Math.round(value * factor) / factor + 0;
 }
 
 /** Целая часть суммы: больше 13 цифр не бывает, бэкенд принимает до 1 трлн. */

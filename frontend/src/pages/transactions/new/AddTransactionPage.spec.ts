@@ -8,7 +8,7 @@ import AddTransactionPage from './AddTransactionPage.vue';
 import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
-import { buildMockDebtResponse } from '@/test/mocks/handlers/debts';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 
 // Mock app router — vi.hoisted runs before vi.mock hoisting
 const { goBackOrMock } = vi.hoisted(() => ({
@@ -405,39 +405,11 @@ describe('AddTransactionPage', () => {
   // Split Expense
   // -----------------------------------------------------------------------
   describe('split expense submission', () => {
-    /** Reusable MSW interceptors that capture payloads for assertions */
-    function useSplitHandlers() {
-      const txPayloads: Record<string, unknown>[] = [];
-      const debtPayloads: Record<string, unknown>[] = [];
-      let txIdCounter = 0;
-      const deletedTxIds: string[] = [];
-
-      server.use(
-        http.post('*/api/transactions', async ({ request }) => {
-          const body = (await request.json()) as Record<string, unknown>;
-          txPayloads.push(body);
-          return HttpResponse.json({
-            ...mockTransactionResponse,
-            id: `tx-split-${++txIdCounter}`,
-            amount: body.amount,
-            categoryId: body.categoryId,
-          });
-        }),
-        http.post('*/api/debts', async ({ request }) => {
-          const body = (await request.json()) as Record<string, unknown>;
-          debtPayloads.push(body);
-          return HttpResponse.json(
-            buildMockDebtResponse(body, { id: `debt-${debtPayloads.length}` }),
-          );
-        }),
-        http.delete('*/api/transactions/:id', ({ params }) => {
-          deletedTxIds.push(params.id as string);
-          return new HttpResponse(null, { status: 204 });
-        }),
-      );
-
-      return { txPayloads, debtPayloads, deletedTxIds };
-    }
+    let ledger: ReturnType<typeof createDebtLedger>;
+    beforeEach(() => {
+      ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+    });
 
     /** Prepare form with amount + category + split enabled */
     async function prepareSplitForm(
@@ -453,347 +425,91 @@ describe('AddTransactionPage', () => {
       return formComp;
     }
 
-    // ------- Equal method -------
+    async function splitWith(wrapper: ReturnType<typeof renderWithProviders>, ...names: string[]) {
+      const formComp = await prepareSplitForm(wrapper, 10001);
+      for (const name of names) {
+        formComp.vm.$emit('addParticipant', name, false);
+        await nextTick();
+      }
+      return formComp;
+    }
 
-    it('equal split: 2 participants + included, creates 2 debts with correct amounts', async () => {
-      const { txPayloads, debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 30000);
-
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Мария', false);
-      await nextTick();
-
+    async function submitForm(wrapper: ReturnType<typeof renderWithProviders>) {
       await wrapper.find('form').trigger('submit');
       await flushPromises();
+    }
 
-      expect(txPayloads.length).toBe(1);
-      expect(txPayloads[0].amount).toBe(30000);
+    it('расход и доли участников уходят вместе, остаток — мне', async () => {
+      const wrapper = await renderPage();
+      await splitWith(wrapper, 'Алексей', 'Мария');
+      await submitForm(wrapper);
 
-      // 30000 / 3 = 10000 each
-      expect(debtPayloads.length).toBe(2);
-      expect(debtPayloads[0].totalAmount).toBe(10000);
-      expect(debtPayloads[0].personName).toBe('Алексей');
-      expect(debtPayloads[1].totalAmount).toBe(10000);
-      expect(debtPayloads[1].personName).toBe('Мария');
+      expect(ledger.bodies.split).toHaveLength(1);
+      expect(ledger.bodies.split[0]).toMatchObject({
+        transaction: { accountId: 'acc-1', amount: 10001, currency: 'UZS' },
+        participants: [
+          { personName: 'Алексей', amount: 3333 },
+          { personName: 'Мария', amount: 3333 },
+        ],
+      });
       expect(goBackOrMock).toHaveBeenCalled();
     });
 
-    it('equal split: 3 participants + included, remainder goes to user', async () => {
-      const { debtPayloads } = useSplitHandlers();
+    it('обрыв связи: экран остаётся, повтор не задваивает расход', async () => {
+      ledger.dropNext('after');
       const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
+      await splitWith(wrapper, 'Алексей');
+      await submitForm(wrapper);
+      expect(goBackOrMock).not.toHaveBeenCalled();
+      expect(findSubmitBtn(wrapper).attributes('disabled')).toBeUndefined();
 
-      formComp.vm.$emit('addParticipant', 'А', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Б', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'В', false);
-      await nextTick();
+      await submitForm(wrapper);
 
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 10000 / 4 = 2500 each, remainder 0
-      expect(debtPayloads.length).toBe(3);
-      expect(debtPayloads[0].totalAmount).toBe(2500);
-      expect(debtPayloads[1].totalAmount).toBe(2500);
-      expect(debtPayloads[2].totalAmount).toBe(2500);
+      expect(goBackOrMock).toHaveBeenCalled();
+      expect(ledger.expenses.size).toBe(1);
+      expect(ledger.debts.size).toBe(1);
     });
 
-    it('equal split: handles indivisible amount (remainder to user)', async () => {
-      const { debtPayloads } = useSplitHandlers();
+    it('передумал делить после обрыва: второй расход всё равно не пишется', async () => {
+      const txSpy = vi.fn();
+      server.use(
+        http.post('*/api/transactions', () => {
+          txSpy();
+          return HttpResponse.json(mockTransactionResponse);
+        }),
+      );
+      ledger.dropNext('after');
       const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10001);
-
-      formComp.vm.$emit('addParticipant', 'А', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Б', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'В', false);
+      const formComp = await splitWith(wrapper, 'Алексей');
+      await submitForm(wrapper);
+      formComp.vm.$emit('setSplitEnabled', false);
       await nextTick();
 
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
+      await submitForm(wrapper);
 
-      // floor(10001/4) = 2500 per participant, remainder 1 to user
-      expect(debtPayloads.length).toBe(3);
-      expect(debtPayloads.every((d) => d.totalAmount === 2500)).toBe(true);
+      expect(ledger.expenses.size).toBe(1);
+      expect(txSpy).not.toHaveBeenCalled();
     });
 
-    it('equal split: user NOT included, splits between participants only', async () => {
-      const { debtPayloads } = useSplitHandlers();
+    it('расход с участниками стал доходом: долгов не заводим', async () => {
       const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
+      await splitWith(wrapper, 'Алексей');
+      await switchTab(wrapper, 'income');
+      await selectCategory(wrapper, 'Зарплата');
+      await submitForm(wrapper);
 
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Мария', false);
-      await nextTick();
-      formComp.vm.$emit('setIsIncluded', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 10000 / 2 = 5000 each
-      expect(debtPayloads.length).toBe(2);
-      expect(debtPayloads[0].totalAmount).toBe(5000);
-      expect(debtPayloads[1].totalAmount).toBe(5000);
-    });
-
-    it('equal split: user NOT included, remainder to first participant', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'А', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Б', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'В', false);
-      await nextTick();
-      formComp.vm.$emit('setIsIncluded', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 10000 / 3 = 3333, remainder 1 → first participant gets 3334
-      expect(debtPayloads.length).toBe(3);
-      expect(debtPayloads[0].totalAmount).toBe(3334);
-      expect(debtPayloads[1].totalAmount).toBe(3333);
-      expect(debtPayloads[2].totalAmount).toBe(3333);
-    });
-
-    it('equal split: single participant + included', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 10000 / 2 = 5000, exactly 1 debt
-      expect(debtPayloads.length).toBe(1);
-      expect(debtPayloads[0].totalAmount).toBe(5000);
-      expect(debtPayloads[0].personName).toBe('Алексей');
-    });
-
-    // ------- Custom method -------
-
-    it('custom split: manual amounts per participant', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Мария', false);
-      await nextTick();
-
-      formComp.vm.$emit('setSplitMethod', 'custom');
-      await nextTick();
-      formComp.vm.$emit('setIsIncluded', false);
-      await nextTick();
-
-      const splitData = formComp.props('splitData');
-      formComp.vm.$emit('updateParticipantAmount', splitData.participants[0].id, 7000);
-      await nextTick();
-      formComp.vm.$emit('updateParticipantAmount', splitData.participants[1].id, 3000);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(debtPayloads.length).toBe(2);
-      expect(debtPayloads[0].totalAmount).toBe(7000);
-      expect(debtPayloads[0].personName).toBe('Алексей');
-      expect(debtPayloads[1].totalAmount).toBe(3000);
-      expect(debtPayloads[1].personName).toBe('Мария');
-    });
-
-    it('custom split: user included, myShare auto-calculated as remainder', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-      formComp.vm.$emit('setSplitMethod', 'custom');
-      await nextTick();
-
-      const splitData = formComp.props('splitData');
-      formComp.vm.$emit('updateParticipantAmount', splitData.participants[0].id, 4000);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(debtPayloads.length).toBe(1);
-      expect(debtPayloads[0].totalAmount).toBe(4000);
-    });
-
-    // ------- Zero & edge cases -------
-
-    it('filters out participants with zero amount (no debt created)', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'Алексей', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Мария', false);
-      await nextTick();
-
-      formComp.vm.$emit('setSplitMethod', 'custom');
-      await nextTick();
-      formComp.vm.$emit('setIsIncluded', false);
-      await nextTick();
-
-      const splitData = formComp.props('splitData');
-      formComp.vm.$emit('updateParticipantAmount', splitData.participants[0].id, 10000);
-      await nextTick();
-      formComp.vm.$emit('updateParticipantAmount', splitData.participants[1].id, 0);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // Мария filtered out (amount=0)
-      expect(debtPayloads.length).toBe(1);
-      expect(debtPayloads[0].personName).toBe('Алексей');
-      expect(debtPayloads[0].totalAmount).toBe(10000);
+      expect(goBackOrMock).toHaveBeenCalled();
+      expect(ledger.bodies.split).toHaveLength(0);
     });
 
     it('split enabled but no participants → submits as regular transaction', async () => {
       const wrapper = await renderPage();
+      await prepareSplitForm(wrapper, 5000);
+      await submitForm(wrapper);
 
-      await setAmount(wrapper, 5000);
-      await selectCategory(wrapper, 'Продукты');
-      await flushPromises();
-
-      const formComp = wrapper.findComponent({ name: 'TransactionForm' });
-      formComp.vm.$emit('setSplitEnabled', true);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 0 participants → treated as "no split" → no validation error, submits normally
       expect(wrapper.find('[data-testid="validation-error"]').exists()).toBe(false);
+      expect(ledger.bodies.split).toHaveLength(0);
       expect(goBackOrMock).toHaveBeenCalled();
-    });
-
-    // ------- Debt payload structure -------
-
-    it('debt payload has correct structure', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 20000);
-
-      formComp.vm.$emit('addParticipant', 'Иван Петров', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(debtPayloads.length).toBe(1);
-      const debt = debtPayloads[0];
-      expect(debt.name).toBe('Долг от Иван Петров');
-      expect(debt.totalAmount).toBe(10000); // 20000/2
-      expect(debt.remainingAmount).toBe(10000);
-      expect(debt.debtType).toBe('given');
-      expect(debt.personName).toBe('Иван Петров');
-      expect(debt.accountId).toBe('acc-1');
-      expect(debt.currency).toBe('UZS');
-      expect(debt.sourceTransactionId).toBe('tx-split-1');
-    });
-
-    it('all debts link to same transaction via sourceTransactionId', async () => {
-      const { debtPayloads } = useSplitHandlers();
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 9000);
-
-      formComp.vm.$emit('addParticipant', 'А', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Б', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'В', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(debtPayloads.length).toBe(3);
-      const txId = debtPayloads[0].sourceTransactionId;
-      expect(txId).toMatch(/^tx-split-/);
-      expect(debtPayloads.every((d) => d.sourceTransactionId === txId)).toBe(true);
-    });
-
-    // ------- Rollback -------
-
-    it('rolls back transaction when debt creation fails', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { deletedTxIds } = useSplitHandlers();
-      // Override debt handler to fail
-      server.use(
-        http.post('*/api/debts', () =>
-          HttpResponse.json({ message: 'Debt error' }, { status: 500 }),
-        ),
-      );
-
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'Петр', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(deletedTxIds).toContain('tx-split-1');
-      expect(goBackOrMock).not.toHaveBeenCalled();
-      expect(wrapper.text()).toContain('Не удалось создать долги');
-      consoleSpy.mockRestore();
-    });
-
-    it('rolls back transaction when second debt fails (first already created)', async () => {
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { deletedTxIds } = useSplitHandlers();
-      let debtCallCount = 0;
-      // Override debt handler: first call succeeds, second fails
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          debtCallCount++;
-          if (debtCallCount === 1) {
-            const body = (await request.json()) as Record<string, unknown>;
-            return HttpResponse.json(buildMockDebtResponse(body, { id: 'debt-ok' }));
-          }
-          return HttpResponse.json({ message: 'fail' }, { status: 500 });
-        }),
-      );
-
-      const wrapper = await renderPage();
-      const formComp = await prepareSplitForm(wrapper, 10000);
-
-      formComp.vm.$emit('addParticipant', 'А', false);
-      await nextTick();
-      formComp.vm.$emit('addParticipant', 'Б', false);
-      await nextTick();
-      formComp.vm.$emit('setIsIncluded', false);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      expect(deletedTxIds).toContain('tx-split-1');
-      expect(goBackOrMock).not.toHaveBeenCalled();
-      consoleSpy.mockRestore();
     });
 
     // ------- Validation errors -------
@@ -842,26 +558,13 @@ describe('AddTransactionPage', () => {
 
     it('add then remove all participants → submits as regular transaction', async () => {
       const wrapper = await renderPage();
-
-      await setAmount(wrapper, 5000);
-      await selectCategory(wrapper, 'Продукты');
-      await flushPromises();
-
-      const formComp = wrapper.findComponent({ name: 'TransactionForm' });
-      formComp.vm.$emit('setSplitEnabled', true);
+      const formComp = await splitWith(wrapper, 'Temp');
+      formComp.vm.$emit('removeParticipant', formComp.props('splitData').participants[0].id);
       await nextTick();
-      formComp.vm.$emit('addParticipant', 'Temp', false);
-      await nextTick();
+      await submitForm(wrapper);
 
-      const splitData = formComp.props('splitData');
-      formComp.vm.$emit('removeParticipant', splitData.participants[0].id);
-      await nextTick();
-
-      await wrapper.find('form').trigger('submit');
-      await flushPromises();
-
-      // 0 participants after removal → treated as "no split" → no validation error
       expect(wrapper.find('[data-testid="validation-error"]').exists()).toBe(false);
+      expect(ledger.bodies.split).toHaveLength(0);
       expect(goBackOrMock).toHaveBeenCalled();
     });
   });

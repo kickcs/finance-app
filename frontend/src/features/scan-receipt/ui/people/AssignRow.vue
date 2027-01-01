@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { cn } from '@/shared/lib/utils';
 import { personName } from '../../model/personName';
-import { splitEvenly } from '../../model/calcLineTotal';
+import { splitEvenly } from '@/features/split-expense/model/shares';
 import { decimalText, itemName, plainAmount } from '../../model/receiptText';
 import type { Participant, ReceiptItem } from '../../model/types';
 import { INK, MUTED, ROW_COVER, SURFACE, WARNING } from '../styles';

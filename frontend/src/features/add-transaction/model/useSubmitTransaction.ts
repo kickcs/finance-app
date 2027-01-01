@@ -3,24 +3,17 @@ import {
   transactionsApi,
   insertOperation,
   refreshAfterOperation,
-  removeTransactionsFromCaches,
-  transactionToastText,
-  accountBalanceChange,
-  balanceIn,
   transferFee,
-  useOperationToast,
+  undoOperation,
+  useOperationNotice,
   type OperationToast,
 } from '@/entities/transaction';
-import { accountQueryKeys } from '@/entities/account';
-import { debtsApi } from '@/entities/debt';
-import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { HttpError } from '@/shared/api/http';
 import type { ToastHandle } from '@/shared/ui';
 import { useFeatureHints } from '@/features/feature-hints';
-import { CATEGORY_IDS, categoryQueryKeys, getCategoryById } from '@/entities/category';
+import { CATEGORY_IDS } from '@/entities/category';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
 import type { TransactionFormData } from './useTransactionForm';
-import type { Transaction, AccountWithBalances, UserCategory } from '@/shared/api/database.types';
+import type { Transaction } from '@/shared/api/database.types';
 
 type NonDebtTransactionType = Exclude<TransactionFormData['type'], 'debt'>;
 
@@ -31,12 +24,6 @@ function assertNonDebt(
     throw new Error('useSubmitTransaction does not handle debt type; use useDebtForm instead');
   }
 }
-
-const TRANSACTION_TYPE_LABELS: Record<NonDebtTransactionType, string> = {
-  income: 'Доход',
-  expense: 'Расход',
-  transfer: 'Перевод',
-};
 
 interface SubmitPayload {
   userId: string;
@@ -107,15 +94,9 @@ function draftOperation(userId: string, formData: TransactionFormData): Transact
 }
 
 export function useSubmitTransaction() {
-  const operationToast = useOperationToast();
+  const operationNotice = useOperationNotice();
   const queryClient = useQueryClient();
   const { incrementCounter } = useFeatureHints();
-
-  function cachedAccount(userId: string, accountId: string | null) {
-    return queryClient
-      .getQueryData<AccountWithBalances[]>(accountQueryKeys.list(userId))
-      ?.find((account) => account.id === accountId);
-  }
 
   /**
    * До ответа сервера: операция в кэше и плашка. `shown` — плашка прошлой попытки: при повторе
@@ -126,7 +107,9 @@ export function useSubmitTransaction() {
     formData: TransactionFormData,
     { shown, quiet }: { shown?: ToastHandle; quiet?: boolean } = {},
   ): SubmitContext {
-    const before = cachedAccount(userId, formData.accountId);
+    assertNonDebt(formData);
+    // Плашка показывает остаток «до и после», поэтому она раньше правки кэша.
+    const notice = quiet ? undefined : operationNotice.start(userId, formData, shown);
     const undoDraft = shown
       ? undefined
       : insertOperation(
@@ -135,42 +118,7 @@ export function useSubmitTransaction() {
           draftOperation(userId, formData),
           transferFee(formData),
         );
-    const notice = quiet ? undefined : showPending(userId, formData, before, shown);
     return { undoDraft, notice };
-  }
-
-  /** `before` — счёт до правки кэша: плашка показывает остаток «до и после». */
-  function showPending(
-    userId: string,
-    formData: TransactionFormData,
-    before: AccountWithBalances | undefined,
-    shown?: ToastHandle,
-  ): OperationToast {
-    assertNonDebt(formData);
-    const { type, amount, currency, accountId, categoryId } = formData;
-    const after = cachedAccount(userId, accountId);
-    const accountName = after?.name ?? '';
-    // Категории пользователя живут под своими id: встроенный список их не знает.
-    const category =
-      queryClient
-        .getQueryData<UserCategory[]>(categoryQueryKeys.list(userId))
-        ?.find((c) => c.id === categoryId) ?? getCategoryById(categoryId);
-
-    const text = transactionToastText({
-      type,
-      amount,
-      currency,
-      category,
-      fallbackName: TRANSACTION_TYPE_LABELS[type],
-      accountName,
-    });
-    const balance = accountBalanceChange(
-      accountName,
-      balanceIn(before, currency),
-      balanceIn(after, currency),
-      currency,
-    );
-    return operationToast.start(text, balance, shown);
   }
 
   const mutation = useMutation({
@@ -197,7 +145,7 @@ export function useSubmitTransaction() {
         context?.undoDraft?.();
         insertOperation(queryClient, userId, data, transferFee(formData));
       });
-      context?.notice?.saved(() => rollbackTransaction(data.id, userId, data.payment_sibling?.id));
+      context?.notice?.saved(() => undo(data, userId));
     },
 
     onSettled: (_data, _error, { userId }) => {
@@ -216,72 +164,25 @@ export function useSubmitTransaction() {
     mutation.mutate({ userId, formData, prepared: begin(userId, formData, { shown }) });
   }
 
-  /**
-   * Awaitable submit: waits for API response (needed for split expense to get the created transaction).
-   * Optimistic updates applied via onMutate (mutateAsync awaits it).
-   */
-  async function submitAndWait(
+  /** Ждёт ответа и отдаёт ошибку вызывающему; `quiet` — без плашки, об итоге расскажет он же. */
+  function submitAndWait(
     userId: string,
     formData: TransactionFormData,
-  ): Promise<Transaction | null> {
-    try {
-      return await mutation.mutateAsync({ userId, formData });
-    } catch {
-      return null;
-    }
+    { quiet = false } = {},
+  ): Promise<Transaction> {
+    return mutation.mutateAsync({ userId, formData, quiet });
   }
 
-  /** Как `submitAndWait`, но без тостов и с ошибкой наружу — для записи нескольких операций подряд. */
-  function submitQuietly(userId: string, formData: TransactionFormData): Promise<Transaction> {
-    return mutation.mutateAsync({ userId, formData, quiet: true });
-  }
-
-  /**
-   * Rollback a created transaction and invalidate related caches.
-   * Used by the undo toast and when split debt creation fails after the
-   * transaction was already created. Returns false if the rollback failed.
-   * `siblingId` — second part of a payment group, dropped from the caches together with the first.
-   */
-  async function rollbackTransaction(
-    transactionId: string,
-    userId: string,
-    siblingId?: string | null,
-  ): Promise<boolean> {
+  async function undo(operation: Transaction, userId: string): Promise<boolean> {
     try {
-      // Open split debts linked to the transaction block its deletion on the
-      // backend — remove them first.
-      const debts = await debtsApi.getAll('active');
-      const linkedDebts = debts.filter(
-        (d) => d.source_transaction_id === transactionId && !d.is_closed,
-      );
-      for (const debt of linkedDebts) {
-        await debtsApi.delete(debt.id);
-      }
-
-      try {
-        await transactionsApi.delete(transactionId);
-      } catch (e) {
-        // Уже удалили из истории — отменять нечего.
-        if (!(e instanceof HttpError && e.status === 404)) throw e;
-      }
-      removeTransactionsFromCaches(
-        queryClient,
-        userId,
-        siblingId ? [transactionId, siblingId] : [transactionId],
-      );
-
-      if (linkedDebts.length > 0) {
-        await invalidateDebtRelated(queryClient, userId);
-      } else {
-        void refreshAfterOperation(queryClient, userId);
-      }
+      await undoOperation(queryClient, userId, operation);
       return true;
     } catch (e) {
-      console.error('Failed to rollback transaction:', e);
-      // Partial cleanup may have happened — sync caches with the server state.
-      await invalidateDebtRelated(queryClient, userId);
-      operationToast.undoFailed();
+      console.error('Failed to undo operation:', e);
+      operationNotice.undoFailed();
       return false;
+    } finally {
+      void refreshAfterOperation(queryClient, userId);
     }
   }
 
@@ -290,7 +191,5 @@ export function useSubmitTransaction() {
     error: mutation.error,
     submit,
     submitAndWait,
-    submitQuietly,
-    rollbackTransaction,
   };
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders, mockUser } from '@/test/test-utils';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useEditTransaction } from './useEditTransaction';
@@ -136,6 +137,45 @@ describe('useEditTransaction', () => {
       const result = await c.update(tx, { amount: 10000 });
 
       expect(result).toBe(true);
+    });
+
+    it('правка участников уходит вместе с операцией одним запросом', async () => {
+      const ledger = createDebtLedger();
+      const txPatch = vi.fn();
+      server.use(
+        ...ledger.handlers,
+        http.patch('*/api/transactions/:id', () => {
+          txPatch();
+          return HttpResponse.json(mockTransactionResponse);
+        }),
+      );
+      const { update } = mountComposable();
+
+      const ok = await update(
+        makeTransaction(),
+        { amount: 50000, date: '2026-12-10T09:30:00.000Z' },
+        { add: [{ id: 'debt-new', person_name: 'Иван', amount: 20000 }], remove: ['debt-old'] },
+      );
+
+      expect(ok).toBe(true);
+      expect(ledger.bodies.edit).toEqual([
+        {
+          transaction: { amount: 50000, date: '2026-12-10T09:30:00.000Z' },
+          add: [{ id: 'debt-new', personName: 'Иван', amount: 20000 }],
+          remove: ['debt-old'],
+        },
+      ]);
+      expect(txPatch).not.toHaveBeenCalled();
+    });
+
+    it('сервер отказал в правке участников — не записано ничего, причина его словами', async () => {
+      const ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+      ledger.refuseNext(409, 'У участника Иван уже есть платежи');
+      const { update, error } = mountComposable();
+
+      expect(await update(makeTransaction(), {}, { remove: ['debt-1'] })).toBe(false);
+      expect(error.value).toBe('У участника Иван уже есть платежи');
     });
 
     it('shows success toast after update', async () => {

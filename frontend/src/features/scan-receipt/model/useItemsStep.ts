@@ -1,12 +1,12 @@
 import { ref, computed } from 'vue';
 import { useHaptics } from '@/shared/lib/haptics';
+import { splitEvenly } from '@/features/split-expense/model/shares';
 import { roundAmount } from '@/shared/lib/format/currency';
 import {
   calcLineTotal,
   calcSplitAmounts,
   calcTotalsWithCharges,
   getTotalChargesAmount,
-  splitEvenly,
 } from './calcLineTotal';
 import { uid } from './uid';
 import type { ReceiptItem, ReceiptCharge, AmountReceiptCharge } from './types';

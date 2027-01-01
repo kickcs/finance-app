@@ -2,6 +2,7 @@ import { toRef, toValue, type MaybeRefOrGetter } from 'vue';
 import { useIssueDebt } from '@/entities/debt';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
+import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { useCloseAllDebts } from '@/features/pay-debt/model/useCloseAllDebts';
 import type { CryptoRecordResult } from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import { getServerErrorMessage } from '@/shared/api/http';
@@ -10,10 +11,6 @@ import { debtNetAmount } from './debtAssign';
 import type { RepaymentGroup } from './debtRepayment';
 import type { ImportDraft, ImportRecord } from './importDraft';
 import type { ImportDraftStore } from './importDraftStore';
-
-const SPLIT_ROLLED_BACK = 'Не удалось создать долги для раздельного счёта. Операция отменена.';
-const SPLIT_KEPT =
-  'Не удалось создать часть долгов. Транзакция сохранена — проверьте её в истории.';
 
 type ConfirmPayload = Pick<ImportRecord, 'transactionId' | 'accountId' | 'toAccountId'>;
 
@@ -39,7 +36,8 @@ export function useImportRecorder(options: {
   excessCategoryId: (group: RepaymentGroup) => string;
 }) {
   const { toast } = useToast();
-  const { submitAndWait, submitQuietly, rollbackTransaction } = useSubmitTransaction();
+  const { submitAndWait } = useSubmitTransaction();
+  const { recordSplit } = useSplitRecorder();
   const { closeAllDebts } = useCloseAllDebts();
   const { issueDebt } = useIssueDebt();
 
@@ -81,11 +79,7 @@ export function useImportRecorder(options: {
     }
   }
 
-  async function createDebt(
-    draft: ImportDraft,
-    userId: string,
-    accountId: string,
-  ): Promise<string | null> {
+  async function createDebt(draft: ImportDraft, userId: string): Promise<string | null> {
     const { formData, debtAssign, debtFee, debtDirection } = draft;
     try {
       const { transaction } = await issueDebt(
@@ -96,14 +90,18 @@ export function useImportRecorder(options: {
           amount: debtNetAmount(formData.amount, debtFee),
           fee: debtFee,
           currency: formData.currency,
-          account_id: accountId,
+          account_id: formData.accountId,
           date: new Date(formData.date).toISOString(),
           description: formData.description || null,
           moves_money: true,
         },
         toRef(draft, 'recordKey'),
       );
-      draft.record = { kind: 'transaction', transactionId: transaction!.id, accountId };
+      draft.record = {
+        kind: 'transaction',
+        transactionId: transaction!.id,
+        accountId: transaction!.account_id,
+      };
       return null;
     } catch (e) {
       return getServerErrorMessage(e) ?? 'Не удалось создать долг';
@@ -114,77 +112,41 @@ export function useImportRecorder(options: {
   async function createTransaction(
     draft: ImportDraft,
     userId: string,
-    accountId: string,
     quiet: boolean,
   ): Promise<string | null> {
-    let created;
+    const { formData, split } = draft;
+    const key = toRef(draft, 'recordKey');
     try {
-      created = quiet
-        ? await submitQuietly(userId, draft.formData)
-        : await submitAndWait(userId, draft.formData);
+      // Ключ остался — прошлая попытка могла дойти, и повторить надо её, даже если передумали делить.
+      const isSplit = formData.type === 'expense' && (split.shares.length > 0 || !!key.value);
+      const created = isSplit
+        ? (await recordSplit(userId, formData, split.shares, { key, quiet })).transaction
+        : await submitAndWait(userId, formData, { quiet });
+      draft.record = {
+        kind: 'transaction',
+        transactionId: created.id,
+        accountId: created.account_id,
+        toAccountId: formData.type === 'transfer' ? (formData.toAccountId ?? undefined) : undefined,
+      };
+      return null;
     } catch (e) {
+      if (!quiet) return '';
       return getServerErrorMessage(e) ?? 'Не удалось записать операцию';
     }
-    if (!created) return '';
-    draft.record = {
-      kind: 'transaction',
-      transactionId: created.id,
-      accountId,
-      toAccountId:
-        draft.formData.type === 'transfer' ? (draft.formData.toAccountId ?? undefined) : undefined,
-      siblingId: created.payment_sibling?.id ?? null,
-    };
-    return null;
-  }
-
-  async function createSplitDebts(draft: ImportDraft, userId: string): Promise<string | null> {
-    const record = draft.record!;
-    if (record.splitDebts === 'created') return null;
-    // Отмечаем заранее: если запись оборвётся, повтор не создаст те же долги второй раз.
-    record.splitDebts = 'partial';
-    const created = await draft.split.createDebtsForSplit(
-      record.transactionId,
-      userId,
-      record.accountId,
-      draft.formData.currency,
-      draft.formData.date,
-    );
-    if (created) {
-      record.splitDebts = 'created';
-      return null;
-    }
-    return (await rollbackSplit(draft, userId)) ? SPLIT_ROLLED_BACK : SPLIT_KEPT;
-  }
-
-  async function rollbackSplit(draft: ImportDraft, userId: string): Promise<boolean> {
-    const { transactionId, siblingId } = draft.record!;
-    const rolledBack = await rollbackTransaction(transactionId, userId, siblingId);
-    if (rolledBack) draft.record = null;
-    return rolledBack;
   }
 
   /** `quiet` — без тостов: итог показывает строка инбокса. */
   function record(draft: ImportDraft, { quiet = false } = {}): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
       if (draft.record?.kind === 'repayment') return closeRepayment(draft);
-      if (draft.record?.splitDebts === 'partial' && !(await rollbackSplit(draft, userId))) {
-        return fail(draft, SPLIT_KEPT);
-      }
-      if (draft.record?.kind !== 'crypto') {
-        const isDebt = draft.hasDebtAssign && !!draft.debtDirection;
-        if (!draft.record) {
-          const invalid = draft.validate();
-          if (invalid) return fail(draft, invalid);
-          const accountId = draft.formData.accountId!;
-          const reason = isDebt
-            ? await createDebt(draft, userId, accountId)
-            : await createTransaction(draft, userId, accountId, quiet);
-          if (reason !== null) return fail(draft, reason || null);
-        }
-        if (!isDebt && draft.hasSplit) {
-          const reason = await createSplitDebts(draft, userId);
-          if (reason) return fail(draft, reason);
-        }
+      if (!draft.record) {
+        const invalid = draft.validate();
+        if (invalid) return fail(draft, invalid);
+        const reason =
+          draft.hasDebtAssign && draft.debtDirection
+            ? await createDebt(draft, userId)
+            : await createTransaction(draft, userId, quiet);
+        if (reason !== null) return fail(draft, reason || null);
       }
       const outcome = await confirm(draft);
       if (outcome === 'unconfirmed' && !quiet) {

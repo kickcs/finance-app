@@ -71,7 +71,7 @@ export function useIssueDebt() {
         variant: 'warning',
       });
     }
-    return { ...recorded, synced: invalidateDebtRelated(queryClient, userId) };
+    return { ...recorded, synced: invalidateDebtRelated(queryClient, userId).catch(console.error) };
   }
 
   return { issueDebt };

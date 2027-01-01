@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue';
-import { debtsApi, buildDebtName } from '@/entities/debt';
-import { queryClient } from '@/shared/api/queryClient';
-import { invalidateDebtRelated } from '@/shared/api/invalidation';
+import type { SplitShareInput } from '@/entities/debt';
+import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
+import { sharesGap, splitEvenly, undividableReason } from './shares';
 import type { SplitExpenseData, SplitMethod } from './types';
 import { initialSplitData } from './types';
 
@@ -11,7 +11,7 @@ function generateParticipantId(): string {
   return `participant_${++participantIdCounter}_${Date.now()}`;
 }
 
-export function useSplitExpense(totalAmountRef: () => number) {
+export function useSplitExpense(totalAmountRef: () => number, currency: () => string) {
   const splitData = ref<SplitExpenseData>({
     ...initialSplitData,
     participants: [], // Create new array to avoid sharing reference
@@ -21,71 +21,41 @@ export function useSplitExpense(totalAmountRef: () => number) {
     return splitData.value.participants.reduce((sum, p) => sum + p.amount, 0);
   });
 
-  const isValid = computed(() => {
-    if (!splitData.value.enabled) return true;
-    // No participants = user opened split but decided not to add anyone — treat as valid (no split)
-    if (splitData.value.participants.length === 0) return true;
-
-    const totalAmount = totalAmountRef();
-    const totalSplit = splitData.value.myShare + totalToReturn.value;
-
-    // Allow small rounding differences (1 unit tolerance)
-    return Math.abs(totalSplit - totalAmount) <= 1;
-  });
+  /** Участники с долгом — как их ждёт запись расхода; пусто, если не делим. */
+  const shares = computed<SplitShareInput[]>(() =>
+    splitData.value.enabled
+      ? splitData.value.participants
+          .filter((p) => p.amount > 0)
+          .map((p) => ({ person_name: p.personName, amount: p.amount }))
+      : [],
+  );
 
   const validationError = computed(() => {
-    if (!splitData.value.enabled) return null;
-    // Removing the immediate error for 0 participants, it will be handled as a warning in UI
+    const { enabled, participants, myShare } = splitData.value;
+    // Открыли разделение и никого не выбрали — расход просто не делится.
+    if (!enabled || participants.length === 0) return null;
+    const undividable = undividableReason(currency());
+    if (undividable) return undividable;
 
-    const totalAmount = totalAmountRef();
-    const totalSplit = splitData.value.myShare + totalToReturn.value;
-    const diff = totalAmount - totalSplit;
-
-    if (splitData.value.participants.length > 0 && Math.abs(diff) > 1) {
-      if (diff > 0) {
-        return `Не распределено: ${Math.round(diff).toLocaleString()}`;
-      } else {
-        return `Превышение на: ${Math.round(Math.abs(diff)).toLocaleString()}`;
-      }
-    }
-
-    return null;
+    const amounts = [myShare, ...participants.map((p) => p.amount)];
+    const gap = sharesGap(totalAmountRef(), amounts, currency());
+    if (gap === 0) return null;
+    const amount = formatCurrency(Math.abs(gap), currency());
+    return gap > 0 ? `Не распределено: ${amount}` : `Превышение на: ${amount}`;
   });
 
+  const isValid = computed(() => validationError.value === null);
+
   function recalculateShares() {
-    const totalAmount = totalAmountRef();
-    if (totalAmount <= 0 || splitData.value.method !== 'equal') return;
+    const total = totalAmountRef();
+    const { participants, isIncluded, method } = splitData.value;
+    if (total <= 0 || method !== 'equal') return;
+    if (!isIncluded) splitData.value.myShare = 0;
 
-    if (!splitData.value.isIncluded) {
-      splitData.value.myShare = 0;
-    }
-
-    const participantCount =
-      splitData.value.participants.length + (splitData.value.isIncluded ? 1 : 0);
-
-    if (participantCount <= 0) return;
-
-    const sharePerPerson = Math.floor(totalAmount / participantCount);
-    const remainder = totalAmount - sharePerPerson * participantCount;
-
-    if (splitData.value.isIncluded) {
-      // Set my share (give remainder to me to avoid rounding issues)
-      splitData.value.myShare = sharePerPerson + remainder;
-    } else {
-      // Give remainder to the first participant if I am not included
-      if (splitData.value.participants.length > 0) {
-        splitData.value.participants[0].amount = sharePerPerson + remainder;
-        for (let i = 1; i < splitData.value.participants.length; i++) {
-          splitData.value.participants[i].amount = sharePerPerson;
-        }
-        return;
-      }
-    }
-
-    // Set participants' shares
-    splitData.value.participants.forEach((p) => {
-      p.amount = sharePerPerson;
-    });
+    // Остаток от деления — мне, а если я не участвую — первому участнику.
+    const parts = splitEvenly(total, participants.length + (isIncluded ? 1 : 0), currency());
+    if (isIncluded) splitData.value.myShare = parts.pop()!;
+    parts.reverse().forEach((share, i) => (participants[i].amount = share));
   }
 
   function addParticipant(name: string, fromContacts = false, personColor?: string) {
@@ -112,11 +82,8 @@ export function useSplitExpense(totalAmountRef: () => number) {
       return;
     }
 
-    const totalAmount = totalAmountRef();
-    const friendsTotal = splitData.value.participants.reduce((sum, p) => sum + p.amount, 0);
-    const newMyShare = totalAmount - friendsTotal;
-    // Set myShare to the remainder, even if it's negative (will show as error in validation)
-    splitData.value.myShare = newMyShare >= 0 ? newMyShare : 0;
+    const rest = roundAmount(totalAmountRef() - totalToReturn.value, currency());
+    splitData.value.myShare = Math.max(0, rest);
   }
 
   function removeParticipant(id: string) {
@@ -135,7 +102,7 @@ export function useSplitExpense(totalAmountRef: () => number) {
   function updateParticipantAmount(id: string, amount: number) {
     const participant = splitData.value.participants.find((p) => p.id === id);
     if (participant) {
-      participant.amount = Math.max(0, amount);
+      participant.amount = Math.max(0, roundAmount(amount, currency()));
       if (splitData.value.method === 'custom') {
         autoCalcMyShareInCustom();
       }
@@ -166,7 +133,7 @@ export function useSplitExpense(totalAmountRef: () => number) {
   }
 
   function setMyShare(amount: number) {
-    splitData.value.myShare = Math.max(0, amount);
+    splitData.value.myShare = Math.max(0, roundAmount(amount, currency()));
   }
 
   function setEnabled(enabled: boolean) {
@@ -184,68 +151,8 @@ export function useSplitExpense(totalAmountRef: () => number) {
     };
   }
 
-  async function createDebtsForSplit(
-    transactionId: string,
-    userId: string,
-    accountId: string,
-    currency: string,
-    transactionDate: number,
-  ): Promise<boolean> {
-    if (!splitData.value.enabled || splitData.value.participants.length === 0) {
-      return true;
-    }
-
-    // Filter out participants with zero or negative amounts
-    const validParticipants = splitData.value.participants.filter((p) => p.amount > 0);
-
-    if (validParticipants.length === 0) {
-      console.warn('No valid participants with amount > 0 for split expense');
-      return true; // Nothing to create, but not an error
-    }
-
-    let createdCount = 0;
-
-    try {
-      // Create debts one by one using the API
-      for (const participant of validParticipants) {
-        await debtsApi.create({
-          user_id: userId,
-          name: buildDebtName('given', participant.personName),
-          total_amount: participant.amount,
-          remaining_amount: participant.amount,
-          debt_type: 'given',
-          person_name: participant.personName,
-          account_id: accountId,
-          transaction_id: null,
-          source_transaction_id: transactionId,
-          is_closed: false,
-          currency: currency,
-          created_at: new Date(transactionDate).toISOString(),
-        });
-        createdCount++;
-      }
-
-      // Invalidate debt + transaction + account caches
-      await invalidateDebtRelated(queryClient, userId);
-
-      return true;
-    } catch (e) {
-      console.error(
-        `Failed to create debts for split expense (${createdCount}/${validParticipants.length} created):`,
-        e,
-      );
-
-      // Invalidate caches so any partially created debts are visible
-      await invalidateDebtRelated(queryClient, userId);
-
-      // Messaging is up to the caller: it decides whether to roll the
-      // transaction back (with its partially created debts) or keep it.
-      return false;
-    }
-  }
-
   // Watch for total amount changes and recalculate if in equal mode
-  watch(totalAmountRef, () => {
+  watch([totalAmountRef, currency], () => {
     if (splitData.value.enabled && splitData.value.method === 'equal') {
       recalculateShares();
     }
@@ -254,6 +161,7 @@ export function useSplitExpense(totalAmountRef: () => number) {
   return {
     splitData,
     totalToReturn,
+    shares,
     isValid,
     validationError,
     addParticipant,
@@ -265,7 +173,6 @@ export function useSplitExpense(totalAmountRef: () => number) {
     setIsIncluded,
     setEnabled,
     recalculateShares,
-    createDebtsForSplit,
     reset,
   };
 }

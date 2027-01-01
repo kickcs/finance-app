@@ -108,9 +108,9 @@ describe('useSubmitTransaction', () => {
     queryClient.clear();
   });
 
-  it('submitQuietly записывает без тоста и отдаёт ошибку вызывающему', async () => {
+  it('quiet: записывает без тоста и отдаёт ошибку вызывающему', async () => {
     const c = mountComposable();
-    await expect(c.submitQuietly(USER_ID, makeFormData())).resolves.toMatchObject({
+    await expect(c.submitAndWait(USER_ID, makeFormData(), { quiet: true })).resolves.toMatchObject({
       id: mockTransactionResponse.id,
     });
 
@@ -119,7 +119,7 @@ describe('useSubmitTransaction', () => {
         HttpResponse.json({ message: 'Счёт закрыт' }, { status: 400 }),
       ),
     );
-    await expect(c.submitQuietly(USER_ID, makeFormData())).rejects.toThrow();
+    await expect(c.submitAndWait(USER_ID, makeFormData(), { quiet: true })).rejects.toThrow();
     expect(toasts.value).toEqual([]);
   });
 
@@ -196,9 +196,8 @@ describe('useSubmitTransaction', () => {
 
     it('экран, который ждёт ответа, повторяет своей кнопкой — в тосте её нет', async () => {
       failOnce({ message: 'Недостаточно средств' }, 400);
-      const created = await mountComposable().submitAndWait(USER_ID, makeFormData());
+      await expect(mountComposable().submitAndWait(USER_ID, makeFormData())).rejects.toThrow();
 
-      expect(created).toBeNull();
       expect(toasts.value[0]).toMatchObject({ variant: 'error', title: 'Не записали' });
       expect(toasts.value[0]!.description).toContain('Недостаточно средств');
       expect(toasts.value[0]!.action).toBeUndefined();
@@ -217,10 +216,10 @@ describe('useSubmitTransaction', () => {
     const { submitAndWait } = mountComposable();
     const form = makeFormData();
 
-    expect(await submitAndWait(USER_ID, form)).toBeNull();
+    await expect(submitAndWait(USER_ID, form)).rejects.toThrow();
     isLost = false;
-    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
-    expect(await submitAndWait(USER_ID, form)).not.toBeNull();
+    await submitAndWait(USER_ID, form);
+    await submitAndWait(USER_ID, form);
 
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[1]);
@@ -491,62 +490,33 @@ describe('useSubmitTransaction', () => {
       expect(created?.payment_sibling?.id).toBe('tx-second');
     });
 
-    it('rollbackTransaction: операцию уже удалили — это тоже отмена', async () => {
+    const pair = {
+      ...mockTransactionResponse,
+      paymentGroupId: 'grp-1',
+      paymentSibling: { id: 'tx-second', accountId: 'acc-2', amount: 40000 },
+    };
+
+    it('«Отменить» убирает обе строки', async () => {
+      server.use(
+        http.post('*/api/transactions', () => HttpResponse.json(pair)),
+        http.delete('*/api/transactions/:id', () => new HttpResponse(null, { status: 204 })),
+      );
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), []);
+      await mountComposable().submitAndWait(USER_ID, groupForm());
+      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toHaveLength(2);
+
+      expect(await toasts.value[0].action!.onClick()).toBe(true);
+      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toEqual([]);
+    });
+
+    it('операцию уже удалили из истории — это тоже отмена', async () => {
       server.use(
         http.delete('*/api/transactions/:id', () =>
           HttpResponse.json({ message: 'Transaction not found' }, { status: 404 }),
         ),
       );
-      expect(await mountComposable().rollbackTransaction('tx-a', USER_ID)).toBe(true);
-    });
-
-    it('rollbackTransaction drops both rows from the caches', async () => {
-      server.use(
-        http.delete('*/api/transactions/:id', () => new HttpResponse(null, { status: 204 })),
-      );
-      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [
-        groupRow('tx-a', 'acc-1', 60000, { id: 'tx-b', account_id: 'acc-2', amount: 40000 }),
-        groupRow('tx-b', 'acc-2', 40000, { id: 'tx-a', account_id: 'acc-1', amount: 60000 }),
-      ]);
-      const c = mountComposable();
-
-      const ok = await c.rollbackTransaction('tx-a', USER_ID, 'tx-b');
-
-      expect(ok).toBe(true);
-      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toEqual([]);
+      await mountComposable().submitAndWait(USER_ID, groupForm());
+      expect(await toasts.value[0].action!.onClick()).toBe(true);
     });
   });
 });
-
-function groupRow(
-  id: string,
-  accountId: string,
-  amount: number,
-  sibling: Transaction['payment_sibling'],
-): Transaction {
-  return {
-    id,
-    user_id: USER_ID,
-    account_id: accountId,
-    category_id: 'cat-groceries',
-    amount,
-    currency: 'UZS',
-    type: 'expense',
-    description: null,
-    date: '2025-06-01T00:00:00.000Z',
-    created_at: '2025-06-01T12:00:00.000Z',
-    is_debt_related: false,
-    is_informational: false,
-    debt_id: null,
-    to_account_id: null,
-    to_amount: null,
-    to_currency: null,
-    returned_amount: 0,
-    net_amount: amount,
-    has_debt_returns: false,
-    payment_group_id: 'grp-1',
-    settlement_id: null,
-    usd_value: null,
-    payment_sibling: sibling,
-  };
-}

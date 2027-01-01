@@ -37,3 +37,4 @@ export {
   insertOperation,
   refreshAfterOperation,
 } from './transactionCache';
+export { undoOperation } from './undoOperation';

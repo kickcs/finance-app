@@ -6,6 +6,7 @@ import { formatCurrency, formatNumberWithSpaces } from '@/shared/lib/format/curr
 import { PersonPicker, personKey, usePeople } from '@/entities/person';
 import { useDebts } from '@/entities/debt';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
+import { sharesGap } from '../model/shares';
 import type { SplitExpenseData, SplitMethod } from '../model/types';
 
 const props = defineProps<{
@@ -42,19 +43,24 @@ const totalSplit = computed(() => {
   return props.splitData.myShare + totalToReturn.value;
 });
 
+const gap = computed(() =>
+  sharesGap(
+    props.totalAmount,
+    [props.splitData.myShare, ...props.splitData.participants.map((p) => p.amount)],
+    props.currency,
+  ),
+);
+
 const progressColor = computed(() => {
-  if (totalSplit.value > props.totalAmount + 1) return 'danger';
-  if (totalSplit.value >= props.totalAmount - 1) return 'success';
-  return 'primary';
+  if (gap.value < 0) return 'danger';
+  return gap.value === 0 ? 'success' : 'primary';
 });
 
-const isBalanced = computed(() => {
-  return Math.abs(totalSplit.value - props.totalAmount) <= 1;
-});
+const isBalanced = computed(() => gap.value === 0);
 
-const canApply = computed(() => {
-  return props.splitData.participants.length > 0 && isBalanced.value;
-});
+const canApply = computed(
+  () => props.splitData.participants.length > 0 && isBalanced.value && !props.validationError,
+);
 
 const sectionFade = {
   enterActiveClass: 'section-fade-enter-active',

@@ -1,6 +1,7 @@
 export { default as SplitExpenseDrawer } from './ui/SplitExpenseDrawer.vue';
 export { default as SplitParticipantList } from './ui/SplitParticipantList.vue';
 export { useSplitExpense } from './model/useSplitExpense';
+export { useSplitRecorder } from './model/useSplitRecorder';
 export {
   useSplitTransactionEdit,
   type SplitParticipantView,

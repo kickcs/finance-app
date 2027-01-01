@@ -20,6 +20,8 @@ export interface ReceiptDraft {
   participants: Participant[];
   payerId: string | null;
   formData: ScanReceiptFormData;
+  /** Ключ записи, которая могла дойти до сервера: повтор идёт с ним и второй раз не пишет. */
+  recordKey?: string | null;
   manualMode: boolean;
 }
 

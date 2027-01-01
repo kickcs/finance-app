@@ -530,7 +530,6 @@ export type AccountBalanceInsert = Database['public']['Tables']['account_balance
 export type TransactionInsert = Database['public']['Tables']['transactions']['Insert'];
 export type TransactionUpdate = Database['public']['Tables']['transactions']['Update'];
 export type GoalInsert = Database['public']['Tables']['goals']['Insert'];
-export type DebtInsert = Database['public']['Tables']['debts']['Insert'];
 export type UserCategory = Database['public']['Tables']['categories']['Row'];
 export type UserCategoryInsert = Database['public']['Tables']['categories']['Insert'];
 export type QuickAction = Database['public']['Tables']['quick_actions']['Row'];

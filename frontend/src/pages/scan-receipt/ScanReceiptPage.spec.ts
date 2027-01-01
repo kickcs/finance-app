@@ -3,6 +3,7 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { bodyText, createTestRouter, mockUser, renderWithProviders } from '@/test/test-utils';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { CaptureStage } from '@/features/scan-receipt';
@@ -153,23 +154,10 @@ const expandedStates = () =>
   splits().map((el) => el.querySelector('button')!.getAttribute('aria-expanded'));
 const testId = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
-/** Считает запросы на запись и по желанию роняет отдельные из них. */
-function trackWrites(failDebt: (attempt: number) => boolean = () => false) {
-  const writes = { transactions: [] as unknown[], debts: [] as Record<string, unknown>[] };
-  let attempts = 0;
-  server.use(
-    http.post('*/api/transactions', async ({ request }) => {
-      writes.transactions.push(await request.json());
-      return HttpResponse.json({ id: 'tx-1' });
-    }),
-    http.post('*/api/debts', async ({ request }) => {
-      const body = (await request.json()) as Record<string, unknown>;
-      if (failDebt(++attempts)) return new HttpResponse(null, { status: 500 });
-      writes.debts.push(body);
-      return HttpResponse.json({ id: `debt-${attempts}` });
-    }),
-  );
-  return writes;
+function serveLedger() {
+  const ledger = createDebtLedger();
+  server.use(...ledger.handlers);
+  return ledger;
 }
 
 beforeEach(() => {
@@ -410,7 +398,7 @@ describe('ScanReceiptPage — разбивка в «Итоге»', () => {
   });
 
   it('без счёта кнопка ведёт к выбору счёта и ничего не пишет', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     saveOldDraft({
       step: 4,
       formData: {
@@ -426,7 +414,7 @@ describe('ScanReceiptPage — разбивка в «Итоге»', () => {
     await press('Выберите счёт');
     const account = document.body.querySelector('[data-field="account"]');
     expect(account?.getAttribute('aria-expanded')).toBe('true');
-    expect(writes.transactions).toHaveLength(0);
+    expect(ledger.bodies.split).toHaveLength(0);
     expect(buttons().some((b) => b.getAttribute('aria-label') === 'Записать чек')).toBe(false);
   });
 });
@@ -443,7 +431,7 @@ describe('ScanReceiptPage — «назад»', () => {
   });
 
   it('после записи сначала закрывает «Ссылку на чек», потом уходит', async () => {
-    trackWrites();
+    serveLedger();
     saveOldDraft({ step: 4 });
     const { router } = await openDraft();
     await press('Записать чек');
@@ -481,7 +469,7 @@ describe('ScanReceiptPage — «назад»', () => {
 
 describe('ScanReceiptPage — запись', () => {
   it('печать сменяется экраном успеха, двойное нажатие пишет один раз', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     saveOldDraft();
     const { router } = await openDraft('Итог');
 
@@ -489,8 +477,10 @@ describe('ScanReceiptPage — запись', () => {
     record.click();
     record.click();
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
-    expect(writes.transactions).toHaveLength(1);
-    expect(writes.debts).toMatchObject([{ personName: 'Анна', debtType: 'given' }]);
+    expect(ledger.bodies.split).toHaveLength(1);
+    expect(ledger.bodies.split[0].participants).toEqual([
+      { personName: 'Анна', amount: 10000, name: 'Чек: Кафе' },
+    ]);
 
     await vi.waitFor(() => expect(bodyText()).toContain('На главную'), { timeout: 3000 });
     await press('На главную');
@@ -498,54 +488,55 @@ describe('ScanReceiptPage — запись', () => {
   });
 
   it('двойное нажатие «Дальше» открывает «Итог», но ничего не пишет', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     saveOldDraft({ step: 3 });
     await openDraft();
     await press('Дальше: итог');
     await press('Записать чек');
     expect(activeTab()).toBe('Итог');
-    expect(writes.transactions).toHaveLength(0);
+    expect(ledger.bodies.split).toHaveLength(0);
 
     // Осознанное нажатие после паузы записывает
     await new Promise((resolve) => setTimeout(resolve, 450));
     await press('Записать чек');
-    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
+    await vi.waitFor(() => expect(ledger.bodies.split).toHaveLength(1));
   });
 
-  it('после ошибки повтор дописывает только недостающее', async () => {
-    const writes = trackWrites((attempt) => attempt === 1);
+  it('ответ потерян, экран перезагрузили: повтор из черновика не пишет вторую операцию', async () => {
+    const ledger = serveLedger();
+    ledger.dropNext('after');
     saveOldDraft();
     await openDraft('Итог');
 
     await press('Записать чек');
-    await vi.waitFor(() => expect(bodyText()).toContain('Попробуйте ещё раз'));
+    await vi.waitFor(() => expect(bodyText()).toContain('Чек не записан: нет связи'));
     expect(testId('record-stamp')).toBeNull();
+    wrapper!.unmount();
+    document.body.innerHTML = '';
 
-    await press('Кто');
-    await press('Итог');
-    expect(bodyText()).not.toContain('Попробуйте ещё раз');
+    await openDraft('Итог');
     expect(plainText(testId('record-outcome'))).toContain('Запишем трату');
-
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
-    expect(writes.transactions).toHaveLength(1);
-    expect(writes.debts).toHaveLength(1);
+    expect(ledger.expenses.size).toBe(1);
+    expect(ledger.debts.size).toBe(1);
+    await vi.waitFor(() => expect(localStorage.getItem(DRAFT_KEY) ?? 'null').toBe('null'));
   });
 
-  it('без сети говорит об этом по-русски', async () => {
-    server.use(http.post('*/api/transactions', () => HttpResponse.error()));
+  it('отказ сервера объясняет его же словами', async () => {
+    serveLedger().refuseNext(400, 'Расход в криптовалюте разделить нельзя');
     saveOldDraft({ step: 4 });
     await openDraft();
     await press('Записать чек');
     await vi.waitFor(() =>
       expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
-        'Чек не записан: нет связи. Попробуйте ещё раз.',
+        'Чек не записан: Расход в криптовалюте разделить нельзя. Попробуйте ещё раз.',
       ),
     );
   });
 
   it('обещает столько долгов, сколько запишет, когда один платит за другого', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     const dima = { id: 'dima', name: 'Дима', color: '#f43f5e', isMe: false, paidById: 'anna' };
     saveOldDraft({
       step: 4,
@@ -557,25 +548,28 @@ describe('ScanReceiptPage — запись', () => {
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
-    expect(writes.debts).toMatchObject([{ personName: 'Анна', totalAmount: 10000 }]);
+    expect(ledger.bodies.split[0].participants).toMatchObject([
+      { personName: 'Анна', amount: 10000 },
+    ]);
   });
 
   it('«платил не я» создаёт только мой долг', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     saveOldDraft({ payerId: 'anna', step: 4 });
     await openDraft();
     expect(testId('record-outcome')?.textContent).toContain('Запишем только ваш долг: Анна');
 
     await press('Записать чек');
     await vi.waitFor(() => expect(testId('record-stamp')).not.toBeNull());
-    expect(writes.transactions).toHaveLength(0);
-    expect(writes.debts).toMatchObject([
-      { personName: 'Анна', debtType: 'taken', totalAmount: 40000 },
+    expect(ledger.bodies.split).toHaveLength(0);
+    expect(ledger.bodies.issue).toMatchObject([
+      { personName: 'Анна', debtType: 'taken', amount: 40000, name: 'Чек: Кафе' },
     ]);
+    expect(ledger.bodies.issue[0]).not.toHaveProperty('transactionId');
   });
 
   it('второй счёт из черновика, которого больше нет, не мешает записать', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     saveOldDraft({
       step: 4,
       formData: {
@@ -591,13 +585,14 @@ describe('ScanReceiptPage — запись', () => {
     server.use(http.get('*/api/accounts', () => HttpResponse.json([mockAccountResponse])));
     await openDraft();
     await press('Записать чек');
-    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
-    expect(writes.transactions[0]).toMatchObject({ amount: 50000 });
-    expect(writes.transactions[0]).not.toHaveProperty('secondPart');
+    await vi.waitFor(() => expect(ledger.bodies.split).toHaveLength(1));
+    expect(ledger.bodies.split[0].transaction).toMatchObject({ amount: 50000 });
+    expect(ledger.bodies.split[0].transaction).not.toHaveProperty('secondPart');
+    expect(ledger.bodies.split[0].participants).toEqual([]);
   });
 
   it('черновик с чужой оплатой, продолженный из импорта: платил владелец счёта', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     server.use(
       http.post('*/api/telegram-import/inbox/:id/confirm', () =>
         HttpResponse.json({ id: 'imp-1', status: 'confirmed' }),
@@ -608,11 +603,11 @@ describe('ScanReceiptPage — запись', () => {
     expect(plainText(testId('record-outcome'))).toContain('Запишем трату');
 
     await press('Записать чек');
-    await vi.waitFor(() => expect(writes.transactions).toHaveLength(1));
+    await vi.waitFor(() => expect(ledger.bodies.split).toHaveLength(1));
   });
 
   it('чек из импорта: предупреждает о расхождении и подтверждает операцию', async () => {
-    const writes = trackWrites();
+    const ledger = serveLedger();
     const confirmed: unknown[] = [];
     server.use(
       http.post('*/api/telegram-import/inbox/:id/confirm', async ({ request, params }) => {
@@ -626,8 +621,10 @@ describe('ScanReceiptPage — запись', () => {
 
     await press('Записать чек');
     await vi.waitFor(() => expect(bodyText()).toContain('К инбоксу'), { timeout: 3000 });
-    expect(writes.transactions).toHaveLength(1);
-    expect(confirmed).toEqual([{ id: 'imp-1', transactionId: 'tx-1', accountId: 'acc-1' }]);
+    expect(ledger.bodies.split).toHaveLength(1);
+    expect(confirmed).toEqual([
+      { id: 'imp-1', transactionId: [...ledger.expenses.keys()][0], accountId: 'acc-1' },
+    ]);
     await press('К инбоксу');
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('import-inbox'));
   });

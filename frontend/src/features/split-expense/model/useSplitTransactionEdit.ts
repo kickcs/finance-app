@@ -1,10 +1,9 @@
 // frontend/src/features/split-expense/model/useSplitTransactionEdit.ts
 import { ref, computed, watch, type MaybeRefOrGetter, toValue } from 'vue';
-import { debtsApi, buildDebtName, type Debt, type DebtUpdate } from '@/entities/debt';
-import { queryClient } from '@/shared/api/queryClient';
-import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { useToast } from '@/shared/ui';
-import { DEFAULT_CURRENCY } from '@/shared/config/currency';
+import { debtsApi, type Debt, type SplitExpenseChanges } from '@/entities/debt';
+import { roundAmount } from '@/shared/lib/format/currency';
+import { uuid } from '@/shared/lib/uuid';
+import { splitEvenly } from './shares';
 
 export interface SplitParticipantView {
   debtId: string;
@@ -30,6 +29,7 @@ interface PendingUpdate {
 }
 
 /**
+ * Правка состава копится здесь и уходит вместе с правкой операции одним запросом — через `changes`.
  * `transactionIds` — строки операции: редактируемая и, при оплате с двух счетов, её пара.
  * `transactionAmount` — итог операции, а не сумма одной строки.
  */
@@ -37,12 +37,8 @@ export function useSplitTransactionEdit(
   transactionIds: MaybeRefOrGetter<string[]>,
   userId: MaybeRefOrGetter<string | null>,
   transactionAmount: MaybeRefOrGetter<number>,
-  transactionAccountId?: MaybeRefOrGetter<string>,
-  transactionCurrency?: MaybeRefOrGetter<string>,
+  currency: MaybeRefOrGetter<string>,
 ) {
-  const { toast } = useToast();
-
-  let nextNewId = 0;
   const splitDebts = ref<Debt[]>([]);
   const isLoading = ref(false);
 
@@ -113,17 +109,33 @@ export function useSplitTransactionEdit(
 
   const hasSplit = computed(() => participants.value.length > 0);
 
-  const hasPendingChanges = computed(
-    () =>
-      pendingDeletes.value.size > 0 ||
-      pendingAdds.value.length > 0 ||
-      pendingUpdates.value.size > 0,
-  );
-
   const myShare = computed(() => {
-    const total = toValue(transactionAmount);
     const participantTotal = participants.value.reduce((sum, p) => sum + p.amount, 0);
-    return total - participantTotal;
+    return roundAmount(toValue(transactionAmount) - participantTotal, toValue(currency));
+  });
+
+  /** Почему такой состав не записать; `null` — можно. */
+  const problem = computed(() => {
+    if (participants.value.length === 0) return null;
+    if (myShare.value < 0) return 'Доли участников больше расхода';
+    const withoutShare = participants.value.find((p) => p.amount <= 0);
+    return withoutShare ? `Укажите долю: ${withoutShare.personName}` : null;
+  });
+
+  /** Разница с записанным составом; `undefined` — состав не трогали. */
+  const changes = computed<SplitExpenseChanges | undefined>(() => {
+    const add = pendingAdds.value.map(({ id, personName, amount }) => ({
+      id,
+      person_name: personName,
+      amount,
+    }));
+    const update = [...pendingUpdates.value].map(([debtId, { personName, amount }]) => ({
+      debt_id: debtId,
+      person_name: personName,
+      amount,
+    }));
+    const remove = [...pendingDeletes.value];
+    return add.length + update.length + remove.length > 0 ? { add, update, remove } : undefined;
   });
 
   function canEditParticipant(debtId: string): boolean {
@@ -164,7 +176,8 @@ export function useSplitTransactionEdit(
   function addParticipant(name: string, amount: number) {
     if (!name.trim()) return;
     pendingAdds.value.push({
-      id: `new-${nextNewId++}`,
+      // Он же id долга: повтор после потерянного ответа второй раз его не добавит.
+      id: uuid(),
       personName: name.trim(),
       amount: Math.max(0, amount),
     });
@@ -201,96 +214,9 @@ export function useSplitTransactionEdit(
     // Cannot redistribute: locked amounts already exceed new total
     if (availableForRedistribution <= 0) return;
 
-    // Count = unlocked participants + user's share
-    const count = unlocked.length + 1; // +1 for user
-    if (count <= 0) return;
-
-    const sharePerPerson = Math.floor(availableForRedistribution / count);
-
-    for (const p of unlocked) {
-      updateParticipantAmount(p.debtId, sharePerPerson);
-    }
-    // myShare is computed automatically as remainder
-  }
-
-  async function saveChanges(): Promise<boolean> {
-    const uid = toValue(userId);
-    // Новые долги — к той же части, что и прежние; без прежних — к редактируемой строке.
-    const txId = splitDebts.value[0]?.source_transaction_id ?? toValue(transactionIds)[0];
-    if (!uid || !txId) return false;
-
-    // Nothing to do — skip API calls and invalidation
-    if (!hasPendingChanges.value) return true;
-
-    try {
-      // 1. Delete removed debts (remove from set on success to avoid double-delete on retry)
-      for (const debtId of [...pendingDeletes.value]) {
-        await debtsApi.delete(debtId);
-        pendingDeletes.value.delete(debtId);
-      }
-
-      // 2. Update modified debts (remove from map on success to avoid double-update on retry)
-      for (const [debtId, update] of [...pendingUpdates.value]) {
-        const debt = splitDebts.value.find((d) => d.id === debtId);
-        if (!debt) {
-          pendingUpdates.value.delete(debtId);
-          continue;
-        }
-
-        const updates: DebtUpdate = {};
-        // Остаток за суммой двигает сервер: правило «возвращённое остаётся
-        // возвращённым» одно на всех.
-        if (update.amount !== undefined) updates.total_amount = update.amount;
-        if (update.personName !== undefined) {
-          updates.person_name = update.personName;
-          updates.name = buildDebtName(debt.debt_type as 'given' | 'taken', update.personName);
-        }
-
-        if (Object.keys(updates).length > 0) {
-          await debtsApi.update(debtId, updates);
-        }
-        pendingUpdates.value.delete(debtId);
-      }
-
-      // 3. Create new debts (shift from array on success to avoid duplicate creation on retry)
-      // Use transaction context first, then first non-deleted debt as fallback
-      const templateDebt = splitDebts.value.find((d) => !pendingDeletes.value.has(d.id));
-      const acctId = toValue(transactionAccountId) || templateDebt?.account_id || '';
-      const curr = toValue(transactionCurrency) || templateDebt?.currency || DEFAULT_CURRENCY;
-
-      while (pendingAdds.value.length > 0) {
-        const add = pendingAdds.value[0];
-        if (add.amount <= 0) {
-          pendingAdds.value.shift();
-          continue;
-        }
-
-        await debtsApi.create({
-          user_id: uid,
-          name: buildDebtName('given', add.personName),
-          total_amount: add.amount,
-          remaining_amount: add.amount,
-          debt_type: 'given',
-          person_name: add.personName,
-          account_id: acctId,
-          transaction_id: null,
-          source_transaction_id: txId,
-          is_closed: false,
-          currency: curr,
-          created_at: new Date().toISOString(),
-        });
-        pendingAdds.value.shift();
-      }
-
-      // 4. Invalidate debt + transaction + account caches
-      await invalidateDebtRelated(queryClient, uid);
-
-      resetLocal();
-      return true;
-    } catch {
-      toast({ title: 'Не удалось сохранить изменения', variant: 'error' });
-      return false;
-    }
+    // Последняя часть — моя, с остатком от деления: она считается сама.
+    const shares = splitEvenly(availableForRedistribution, unlocked.length + 1, toValue(currency));
+    unlocked.forEach((p, i) => updateParticipantAmount(p.debtId, shares[i]));
   }
 
   function resetLocal() {
@@ -307,15 +233,15 @@ export function useSplitTransactionEdit(
   return {
     isLoading,
     hasSplit,
-    hasPendingChanges,
     participants,
     myShare,
+    problem,
+    changes,
     updateParticipantAmount,
     updateParticipantName,
     addParticipant,
     removeParticipant,
     handleTransactionAmountChange,
-    saveChanges,
     reload,
   };
 }

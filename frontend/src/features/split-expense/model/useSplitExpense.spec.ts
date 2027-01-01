@@ -1,28 +1,22 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders } from '@/test/test-utils';
-import { server } from '@/test/mocks/server';
-import { http, HttpResponse } from 'msw';
 import { useSplitExpense } from './useSplitExpense';
-import { buildMockDebtResponse } from '@/test/mocks/handlers/debts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-const USER_ID = 'test-user-1';
-const ACCOUNT_ID = 'acc-1';
-const CURRENCY = 'UZS';
-const TX_ID = 'tx-source-1';
-const TX_DATE = new Date('2025-06-01T12:00:00.000Z').getTime();
-
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-function mountComposable(totalAmount = 90000) {
+function mountComposable(totalAmount = 90000, currency = 'UZS') {
   const totalRef = ref(totalAmount);
   let result!: ReturnType<typeof useSplitExpense>;
   const Stub = defineComponent({
     setup() {
-      result = useSplitExpense(() => totalRef.value);
+      result = useSplitExpense(
+        () => totalRef.value,
+        () => currency,
+      );
       return () => h('div');
     },
   });
@@ -34,7 +28,6 @@ function mountComposable(totalAmount = 90000) {
 
 describe('useSplitExpense', () => {
   afterEach(async () => {
-    server.resetHandlers();
     currentWrapper?.unmount();
     currentWrapper = null;
     await flushPromises();
@@ -146,15 +139,32 @@ describe('useSplitExpense', () => {
       });
     });
 
-    it('gives remainder to me when total is not evenly divisible', () => {
-      const { result } = mountComposable(100);
+    const amounts = (result: ReturnType<typeof useSplitExpense>) =>
+      result.splitData.value.participants.map((p) => p.amount);
+
+    it('остаток от деления — мне', () => {
+      const { result } = mountComposable(10001);
       result.setEnabled(true);
       result.addParticipant('Алексей');
-      // 2 people → floor(100/2)=50, remainder=0; actually 50 each exactly
-      // Use 101 to create remainder
-      expect(result.splitData.value.myShare + result.splitData.value.participants[0].amount).toBe(
-        100,
-      );
+      result.addParticipant('Мария');
+      expect(amounts(result)).toEqual([3333, 3333]);
+      expect(result.splitData.value.myShare).toBe(3335);
+    });
+
+    it('я не участвую: остаток — первому участнику', () => {
+      const { result } = mountComposable(10000);
+      result.setEnabled(true);
+      ['А', 'Б', 'В'].forEach((name) => result.addParticipant(name));
+      result.setIsIncluded(false);
+      expect(amounts(result)).toEqual([3334, 3333, 3333]);
+    });
+
+    it('в долларах делит до центов', () => {
+      const { result } = mountComposable(25.5, 'USD');
+      result.setEnabled(true);
+      result.addParticipant('Алексей');
+      expect(amounts(result)).toEqual([12.75]);
+      expect(result.splitData.value.myShare).toBe(12.75);
     });
 
     it('excludes me when isIncluded=false', () => {
@@ -282,21 +292,38 @@ describe('useSplitExpense', () => {
       expect(result.validationError.value).toMatch(/превышение/i);
     });
 
-    it('allows 1 unit tolerance for rounding differences', () => {
+    it('доли больше расхода хотя бы на единицу — уже ошибка', () => {
       const { result } = mountComposable(100);
       result.setEnabled(true);
       result.addParticipant('Алексей');
       result.setMethod('custom');
-      const id = result.splitData.value.participants[0].id;
-      result.updateParticipantAmount(id, 33);
-      result.setMyShare(67); // 100 ✓ exact
-      expect(result.isValid.value).toBe(true);
-
-      result.setMyShare(66); // 99 — off by 1 → still within tolerance
-      expect(result.isValid.value).toBe(true);
-
-      result.setMyShare(64); // 97 — off by 3 → invalid
+      result.updateParticipantAmount(result.splitData.value.participants[0].id, 101);
       expect(result.isValid.value).toBe(false);
+      expect(result.validationError.value).toMatch(/превышение/i);
+    });
+
+    it('расход в криптовалюте не делится', () => {
+      const { result } = mountComposable(0.5, 'CG:BITCOIN');
+      result.setEnabled(true);
+      expect(result.isValid.value).toBe(true);
+      result.addParticipant('Алексей');
+      expect(result.validationError.value).toBe('Расход в криптовалюте разделить нельзя');
+    });
+  });
+
+  describe('shares', () => {
+    it('участники с долгом; без разделения и с нулём — никого', () => {
+      const { result } = mountComposable(90000);
+      result.addParticipant('Алексей');
+      expect(result.shares.value).toEqual([]);
+
+      result.setEnabled(true);
+      result.addParticipant('Мария');
+      result.setMethod('custom');
+      const [alexey, maria] = result.splitData.value.participants;
+      result.updateParticipantAmount(alexey.id, 90000);
+      result.updateParticipantAmount(maria.id, 0);
+      expect(result.shares.value).toEqual([{ person_name: 'Алексей', amount: 90000 }]);
     });
   });
 
@@ -350,252 +377,6 @@ describe('useSplitExpense', () => {
       expect(result.splitData.value.myShare).toBe(0);
       expect(result.splitData.value.method).toBe('equal');
       expect(result.splitData.value.isIncluded).toBe(true);
-    });
-  });
-
-  // ── createDebtsForSplit ────────────────────────────────────────────────
-
-  describe('createDebtsForSplit', () => {
-    it('returns true and does nothing when split is not enabled', async () => {
-      const debtPostSpy = vi.fn();
-      server.use(
-        http.post('*/api/debts', () => {
-          debtPostSpy();
-          return HttpResponse.json(buildMockDebtResponse({}, {}));
-        }),
-      );
-
-      const { result } = mountComposable();
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-
-      expect(ok).toBe(true);
-      expect(debtPostSpy).not.toHaveBeenCalled();
-    });
-
-    it('returns true when enabled but participants list is empty', async () => {
-      const debtPostSpy = vi.fn();
-      server.use(
-        http.post('*/api/debts', () => {
-          debtPostSpy();
-          return HttpResponse.json(buildMockDebtResponse({}, {}));
-        }),
-      );
-
-      const { result } = mountComposable();
-      result.setEnabled(true);
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-
-      expect(ok).toBe(true);
-      expect(debtPostSpy).not.toHaveBeenCalled();
-    });
-
-    it('creates one debt per participant with amount > 0', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(
-            buildMockDebtResponse(body as Record<string, unknown>, {
-              id: `debt-split-${debtBodies.length}`,
-            }),
-          );
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      result.addParticipant('Мария');
-      // Equal split: 3 people → 30000 each
-
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(ok).toBe(true);
-      // 2 participants with amount > 0
-      expect(debtBodies).toHaveLength(2);
-    });
-
-    it('skips participants with zero amount', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(buildMockDebtResponse(body as Record<string, unknown>, {}));
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      result.addParticipant('Мария');
-      result.setMethod('custom');
-      const ids = result.splitData.value.participants.map((p) => p.id);
-      result.updateParticipantAmount(ids[0], 90000);
-      result.updateParticipantAmount(ids[1], 0); // zero → should be skipped
-
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(ok).toBe(true);
-      expect(debtBodies).toHaveLength(1); // only Алексей
-    });
-
-    it('sends correct payload to the API', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(buildMockDebtResponse(body as Record<string, unknown>, {}));
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      // Equal: 2 people → 45000 each
-
-      await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(debtBodies).toHaveLength(1);
-      const body = debtBodies[0] as Record<string, unknown>;
-      expect(body.debtType).toBe('given');
-      expect(body.personName).toBe('Алексей');
-      expect(body.totalAmount).toBe(45000);
-      expect(body.remainingAmount).toBe(45000);
-      // isClosed is not sent in create payload — backend defaults it to false
-      expect(body.currency).toBe(CURRENCY);
-      expect(body.accountId).toBe(ACCOUNT_ID);
-      expect(body.sourceTransactionId).toBe(TX_ID);
-    });
-
-    it('returns false when API call fails', async () => {
-      server.use(
-        http.post('*/api/debts', () =>
-          HttpResponse.json({ message: 'Internal Server Error' }, { status: 500 }),
-        ),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(ok).toBe(false);
-    });
-
-    it('creates debts with correct name using buildDebtName', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(buildMockDebtResponse(body as Record<string, unknown>, {}));
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Мария');
-
-      await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      const body = debtBodies[0] as Record<string, unknown>;
-      expect(body.name).toBe('Долг от Мария');
-    });
-
-    it('uses transactionDate for debt createdAt', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(buildMockDebtResponse(body as Record<string, unknown>, {}));
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-
-      await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      const body = debtBodies[0] as Record<string, unknown>;
-      expect(body.createdAt).toBe(new Date(TX_DATE).toISOString());
-    });
-  });
-
-  // ── Full lifecycle: enable → add → create debts ────────────────────────
-
-  describe('full split lifecycle', () => {
-    it('creates debts for 3 participants with equal split', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(
-            buildMockDebtResponse(body as Record<string, unknown>, {
-              id: `debt-split-${debtBodies.length}`,
-            }),
-          );
-        }),
-      );
-
-      const { result } = mountComposable(120000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      result.addParticipant('Мария');
-      result.addParticipant('Сергей');
-      // 4 people (me + 3): 30000 each
-
-      expect(result.isValid.value).toBe(true);
-
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(ok).toBe(true);
-      expect(debtBodies).toHaveLength(3);
-      const amounts = (debtBodies as Array<Record<string, unknown>>).map((b) => b.totalAmount);
-      amounts.forEach((a) => expect(a).toBe(30000));
-    });
-
-    it('creates debts with custom amounts and validates total matches', async () => {
-      const debtBodies: unknown[] = [];
-      server.use(
-        http.post('*/api/debts', async ({ request }) => {
-          const body = await request.json();
-          debtBodies.push(body);
-          return HttpResponse.json(buildMockDebtResponse(body as Record<string, unknown>, {}));
-        }),
-      );
-
-      const { result } = mountComposable(90000);
-      result.setEnabled(true);
-      result.addParticipant('Алексей');
-      result.addParticipant('Мария');
-      result.setMethod('custom');
-      const ids = result.splitData.value.participants.map((p) => p.id);
-      result.updateParticipantAmount(ids[0], 50000);
-      result.updateParticipantAmount(ids[1], 30000);
-      // myShare auto-calculates to 10000
-      // total: 10000 + 50000 + 30000 = 90000 ✓
-
-      expect(result.isValid.value).toBe(true);
-
-      const ok = await result.createDebtsForSplit(TX_ID, USER_ID, ACCOUNT_ID, CURRENCY, TX_DATE);
-      await flushPromises();
-
-      expect(ok).toBe(true);
-      expect(debtBodies).toHaveLength(2);
     });
   });
 });

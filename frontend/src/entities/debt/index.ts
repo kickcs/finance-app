@@ -19,8 +19,6 @@ export * from './model/types';
 export {
   useDebtFormModel,
   makeDebtFormFields,
-  debtCategoryId,
-  debtTransactionType,
   type DebtFormFields,
   type DebtFormModelOptions,
 } from './model/useDebtFormModel';

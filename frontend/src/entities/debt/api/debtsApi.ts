@@ -1,5 +1,5 @@
 import { http, HttpError } from '@/shared/api/http';
-import type { Debt, DebtInsert, Transaction } from '@/shared/api/database.types';
+import type { Debt, Transaction } from '@/shared/api/database.types';
 import {
   transactionUpdatesToServer,
   transformTransaction,
@@ -339,29 +339,6 @@ export const debtsApi = {
       remove,
     });
     return transformSplitExpense(data);
-  },
-
-  async create(debt: DebtInsert): Promise<Debt> {
-    // Backend gets userId from JWT token
-    // Note: closeTransactionId is not in CreateDebtDto, only in UpdateDebtDto
-    const data = await http.post<DebtResponse>('/debts', {
-      name: debt.name,
-      totalAmount: debt.total_amount,
-      remainingAmount: debt.remaining_amount,
-      monthlyPayment: debt.monthly_payment,
-      nextPaymentDate: debt.next_payment_date ?? undefined,
-      debtType: debt.debt_type ?? 'taken',
-      personName: debt.person_name,
-      accountId: debt.account_id,
-      transactionId: debt.transaction_id ?? undefined,
-      currency: debt.currency,
-      sourceTransactionId: debt.source_transaction_id,
-      description: debt.description,
-      createdAt: debt.created_at,
-      isPrivate: debt.is_private ?? false,
-      feeAmount: debt.fee_amount ?? 0,
-    });
-    return transformDebt(data);
   },
 
   async update(id: string, updates: DebtUpdate): Promise<Debt> {

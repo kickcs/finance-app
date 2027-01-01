@@ -19,6 +19,8 @@ export {
 export { useGroupedTransactions } from './model/useGroupedTransactions';
 export type { UseGroupedTransactionsOptions } from './model/useGroupedTransactions';
 
+export { useOperationNotice } from './model/useOperationNotice';
+
 // Lib
 export { buildPaymentSiblingRow, paymentGroupIds, paymentTotal } from './lib/paymentGroup';
 export {
