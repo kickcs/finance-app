@@ -24,7 +24,7 @@ export function assertSharesFit(
 
 export function sumOf(amounts: readonly number[], currency: string): number {
   return roundToCurrency(
-    amounts.reduce((sum, amount) => sum + amount, 0),
+    amounts.reduce((sum, amount) => sum + roundToCurrency(amount, currency), 0),
     currency,
   );
 }

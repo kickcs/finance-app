@@ -1,7 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
-import type { Debt } from '../../domain/aggregates/debt';
-import type { IDebtRepository } from '../../domain/repositories';
+import type { Debt } from '../domain/aggregates/debt';
+import type { IDebtRepository } from '../domain/repositories';
 
 /** Долги под замком, уже свежие. Чужих и несуществующих id здесь нет. */
 export type LockedDebts = ReadonlyMap<string, Debt>;

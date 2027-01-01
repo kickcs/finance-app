@@ -14,8 +14,8 @@ import {
   type CloseAllPreviewDto,
   type CloseAllResultDto,
 } from './close-all';
-import { lockDebts } from './debt-lock';
-import { removeDebtWithRecords } from './debt-removal';
+import { lockDebts } from '../debt-lock';
+import { removeDebtWithRecords, type RemoveDebtOptions } from './debt-removal';
 import { planOffset, planPayment } from './settlement-plan';
 import type { SettlementDeps } from './settlement-deps';
 import {
@@ -190,8 +190,8 @@ export class DebtSettlementService {
   }
 
   /** Удаление долга со всеми его записями; общие расчёты с другими долгами отменяются штатно. */
-  removeDebt(userId: string, debtId: string): Promise<void> {
-    return removeDebtWithRecords(this.deps(), userId, debtId);
+  removeDebt(userId: string, debtId: string, options?: RemoveDebtOptions): Promise<void> {
+    return removeDebtWithRecords(this.deps(), userId, debtId, options);
   }
 
   private writer(manager: EntityManager, userId: string): SettlementWriter {

@@ -4,7 +4,7 @@ import type { Debt } from '../../domain/aggregates/debt';
 import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
 import { DeleteTransactionCommand } from '../../../accounting/application/commands/delete-transaction/delete-transaction.command';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
-import { loadOwnedDebt, lockDebts } from './debt-lock';
+import { loadOwnedDebt, lockDebts } from '../debt-lock';
 import type { SettlementDeps } from './settlement-deps';
 import { displayName, round2 } from './settlement-plan';
 

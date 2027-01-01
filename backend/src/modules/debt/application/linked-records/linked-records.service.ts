@@ -87,6 +87,16 @@ export class LinkedDebts {
     private readonly debts: readonly Debt[],
   ) {}
 
+  /** Долги, выделенные из этого расхода. */
+  get participants(): Debt[] {
+    return this.debts.filter((debt) => this.isMine(debt.sourceTransactionId));
+  }
+
+  /** За записью стоит сам Долг, а не доли участников: выдача, комиссия, платёж. */
+  get isDebtRecord(): boolean {
+    return this.debts.some((debt) => !this.isMine(debt.sourceTransactionId));
+  }
+
   /** Отказ 400/409 или правка, повторённая на Долге. Вызывать до правки самой записи. */
   async edit(record: Transaction, sibling: Transaction | null, data: RecordChanges): Promise<void> {
     if (record.isInformational) {
@@ -128,7 +138,7 @@ export class LinkedDebts {
     sibling: Transaction | null,
     data: RecordChanges,
   ): Promise<void> {
-    const participants = this.debts.filter((debt) => this.isMine(debt.sourceTransactionId));
+    const { participants } = this;
     if (participants.length === 0) return;
 
     if (differs(data.type, record.typeValue) || differs(data.currency, record.currency)) {
