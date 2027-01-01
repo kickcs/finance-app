@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { AppHeader } from '@/widgets/header';
 import { navigateBack } from '@/app/router';
 import { CreditCardDebtLine, type AccountWithBalances } from '@/entities/account';

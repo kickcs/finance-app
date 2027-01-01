@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import { SidebarNav } from '@/widgets/sidebar-nav';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useLayoutData } from '../model/useLayoutData';
 import AppShell from './AppShell.vue';
 

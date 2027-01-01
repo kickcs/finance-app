@@ -14,7 +14,7 @@ import {
   type PackedPrefetchMap,
   type PrefetchMap,
 } from './prefetchModules';
-import { ROUTE_NAMES } from './routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { installPageTransitions, requestBackTransition } from './viewTransition';
 
 export {

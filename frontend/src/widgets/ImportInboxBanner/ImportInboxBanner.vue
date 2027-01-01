@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { UIcon } from '@/shared/ui';
 import { pluralize } from '@/shared/lib/format/pluralize';

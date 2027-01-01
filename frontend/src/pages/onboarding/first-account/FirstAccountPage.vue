@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { UButton, UIcon } from '@/shared/ui';
 import { AccountForm, useCreateAccount } from '@/features/create-account';
 import { queryClient, profileQueryKeys } from '@/shared/api';

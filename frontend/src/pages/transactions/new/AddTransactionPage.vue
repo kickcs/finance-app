@@ -5,7 +5,7 @@ import { Skeleton } from '@/shared/ui/primitives/skeleton';
 import { AppHeader } from '@/widgets/header';
 import { TransactionForm } from '@/features/add-transaction';
 import { goBackOr, usePageTransitionDone } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useAddTransactionPage } from './model/useAddTransactionPage';
 
 const router = useRouter();

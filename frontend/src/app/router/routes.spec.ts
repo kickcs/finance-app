@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { router } from './index';
-import { ROUTE_NAMES } from './routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 
 /**
  * Тесты страниц монтируют компоненты напрямую и сами задают meta, поэтому

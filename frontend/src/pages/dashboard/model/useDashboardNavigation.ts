@@ -1,5 +1,5 @@
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Debt, DebtDirection } from '@/entities/debt';
 

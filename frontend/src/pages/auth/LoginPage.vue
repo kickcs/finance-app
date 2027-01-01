@@ -2,7 +2,7 @@
 import { ref, watch, computed } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { UButton, UInput, UIcon } from '@/shared/ui';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useAuth } from '@/shared/api/composables/useAuth';
 import { DemoSetupScreen, useDemoSetup } from '@/features/demo-mode';
 import { profileApi } from '@/shared/api/services/profileApi';

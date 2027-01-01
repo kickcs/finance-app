@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import BottomNav from '@/widgets/bottom-nav/ui/BottomNav.vue';
 import LiquidGlassBottomNav from '@/widgets/bottom-nav/ui/LiquidGlassBottomNav.vue';
 import { isPageTransitioning, isSlideOrMorph } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { isBottomNavSuppressed, useNavbarStyle } from '@/shared/lib/composables';
 import { useFeatureHints } from '@/features/feature-hints';
 import AppShell from './AppShell.vue';

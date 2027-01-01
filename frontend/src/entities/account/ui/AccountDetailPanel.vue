@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { UButton, UIcon, UCard, EmptyState, USpinner } from '@/shared/ui';
 import { formatCurrency, getCurrencyLabel } from '@/shared/lib/format/currency';
 import { CurrencyAmount } from '@/shared/ui/amount';

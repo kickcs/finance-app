@@ -16,7 +16,7 @@ import { computed, ref } from 'vue';
 import { useScrollTop } from '@/shared/lib/hooks/useScrollTop';
 import { AppHeader } from '@/widgets/header';
 import { goBackOr } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { UButton, UCard, UIcon, EmptyState, PullToRefresh, Skeleton } from '@/shared/ui';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { usePortfolioCurrencyPage } from './model/usePortfolioCurrencyPage';

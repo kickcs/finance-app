@@ -8,7 +8,7 @@ const ConversionSheet = lazyComponent(() => import('@/features/add-crypto/ui/Con
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { RouterLink, useRouter, useRoute } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { UButton, UIcon, UCard, EmptyState, USpinner, NotFoundState } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
