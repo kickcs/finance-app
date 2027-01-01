@@ -564,7 +564,7 @@ export class TransactionRepository implements ITransactionRepository {
     const scope = accountIds?.length ? accountIds : null;
     const accounts = scope ? '$5::uuid[]' : undefined;
 
-    // Возврат уменьшает саму операцию, с которой начался Долг, и не больше её суммы: тогда любой
+    // Платёж уменьшает саму операцию, с которой начался Долг, и не больше её суммы: тогда любой
     // срез — по категориям, за месяц, по дням — складывается в одно и то же число.
     const returned = `CASE t.type
       WHEN 'expense' THEN ${returnedSql('t', { accountIds: accounts })}
@@ -626,7 +626,7 @@ export class TransactionRepository implements ITransactionRepository {
     return result;
   }
 
-  /** Возвраты по операциям страницы; операций без возвратов в карте нет. */
+  /** Сколько вернули по операциям страницы; операций без платежей по Долгу в карте нет. */
   private async findReturnedAmounts(ids: string[]): Promise<Map<string, number>> {
     if (ids.length === 0) return new Map();
     const rows: { id: string; returned: string }[] = await this.ormRepository.query(
@@ -648,7 +648,7 @@ export class TransactionRepository implements ITransactionRepository {
         query.andWhere('t.isDebtRelated = true');
       } else {
         query.andWhere('t.type = :type', { type: filter.type }).andWhere('t.isDebtRelated = false');
-        // Расход, который возвраты покрыли целиком, в расходы не входит. Отсев в SQL, а не после
+        // Расход, который вернули целиком, в расходы не входит. Отсев в SQL, а не после
         // выборки страницы: иначе страницы приходят неполными, а итог расходится с лентой.
         if (filter.type === 'expense') {
           query.andWhere(`t.amount > ${returnedSql('t')}`);

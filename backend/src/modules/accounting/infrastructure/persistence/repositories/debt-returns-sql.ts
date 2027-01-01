@@ -2,15 +2,15 @@ import { DEBT_CATEGORY_IDS } from '../../../domain/constants/default-categories'
 import { assertSqlAlias } from './sql-alias';
 
 interface ReturnsScope {
-  /** Чей возврат: по умолчанию вернули мне, `RETURN_FROM_ME` — вернул я. */
+  /** Чьи платежи: по умолчанию платили мне, `RETURN_FROM_ME` — платил я. */
   category?: typeof DEBT_CATEGORY_IDS.RETURN_TO_ME | typeof DEBT_CATEGORY_IDS.RETURN_FROM_ME;
-  /** SQL-выражение `uuid[]`: учесть только возвраты на эти счета. */
+  /** SQL-выражение `uuid[]`: учесть только платежи на эти счета. */
   accountIds?: string;
 }
 
 /**
- * Возвраты по Долгам, начатым операцией `alias`: не все связи Долга (их список — `debt-links`), а
- * только платежи, у старых долгов — закрытие. OR, а не COALESCE, чтобы работали индексы `debts`.
+ * Платежи по Долгам, начатым операцией `alias`: не все связи Долга (их список — `debt-links`), а
+ * только сами платежи, у старых долгов — закрытие. OR, а не COALESCE, чтобы работали индексы `debts`.
  */
 function ownReturnedSql(alias: string, scope: ReturnsScope): string {
   return `COALESCE((
@@ -28,8 +28,8 @@ function ownReturnedSql(alias: string, scope: ReturnsScope): string {
 }
 
 /**
- * Сколько вернули по операции `alias`. Часть Оплаты с двух счетов берёт свои возвраты плюс
- * излишек второй части, но не больше своей суммы: сумма остатков двух частей = итог − возвраты.
+ * Сколько вернули по операции `alias`. Часть Оплаты с двух счетов берёт свои платежи плюс
+ * излишек второй части, но не больше своей суммы: сумма остатков двух частей = итог − платежи.
  */
 export function returnedSql(alias: string, scope: ReturnsScope = {}): string {
   assertSqlAlias(alias, ['nd', 'nr', 'ns']);

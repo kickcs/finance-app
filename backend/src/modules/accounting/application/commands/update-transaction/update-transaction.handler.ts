@@ -80,7 +80,7 @@ export class UpdateTransactionHandler implements ICommandHandler<UpdateTransacti
       if (!keepsSecondPart) transaction.leavePaymentGroup();
       transaction.update({ ...fields, date });
     });
-    // Перевод без получателя остаётся только от удалённого счёта, правкой таким не стать.
+    // Перевод, у которого удалили счёт зачисления, правится и так; потерять получателя правкой нельзя.
     if (!keepsLostDestination && lacksDestination(transaction)) {
       throw new BadRequestException('toAccountId and toAmount are required for transfers');
     }

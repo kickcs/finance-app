@@ -91,7 +91,7 @@ export type PeriodUnit = 'day' | 'week' | 'month';
 export interface PeriodRowsOptions {
   startDate: Date;
   endDate: Date;
-  /** Операции этих счетов; возвраты считаются тоже только на них. */
+  /** Операции этих счетов; платежи по Долгам считаются тоже только на них. */
   accountIds?: string[];
   /** Разложить по суткам, неделям или месяцам в поясе пользователя. */
   bucket?: { unit: PeriodUnit; timezone: string };
@@ -99,7 +99,7 @@ export interface PeriodRowsOptions {
 
 /**
  * Обычные траты и доходы и выдача Долгов (`debt_given`, `debt_taken`) за период, сложенные по
- * категории и валюте. Сумма — после возвратов; операция со снимком — в USD по снимку (ADR 0003).
+ * категории и валюте. Сумма — за вычетом платежей по Долгу; операция со снимком — в USD по снимку (ADR 0003).
  */
 export interface PeriodRow {
   /** Первый день корзины `YYYY-MM-DD`; без `bucket` — `null`. */
@@ -120,7 +120,7 @@ export interface HashtagResult {
 }
 
 export interface TransactionWithReturns extends Transaction {
-  /** У части оплаты с двух счетов — её доля возвратов группы. */
+  /** Сколько вернули по операции; у части оплаты с двух счетов — её доля. */
   returnedAmount: number;
   paymentSibling: Transaction | null;
   /** Строка вне массовой правки (предикат `lockedForBulkSql`). */

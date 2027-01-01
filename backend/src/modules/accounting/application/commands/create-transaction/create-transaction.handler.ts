@@ -228,12 +228,7 @@ function createIncomeOrExpense(
     : Transaction.createExpense(...fields);
 }
 
-/**
- * The fee is always a standalone `commission` expense on the same account,
- * currency and date. Deliberately not debt-related and without a debtId:
- * linked to a debt it would show up in that debt's payment timeline and
- * count as money repaid.
- */
+/** Комиссия — отдельный расход без связи с Долгом: со связью она считалась бы платежом по нему. */
 function createFee(command: CreateTransactionCommand): Transaction | null {
   const { userId, accountId, feeAmount, currency, date } = command;
   if (!feeAmount || feeAmount <= 0) return null;

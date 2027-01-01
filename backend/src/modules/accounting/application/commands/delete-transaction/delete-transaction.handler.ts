@@ -25,8 +25,7 @@ export class DeleteTransactionHandler implements ICommandHandler<DeleteTransacti
   ) {}
 
   async execute(command: DeleteTransactionCommand): Promise<void> {
-    // Внешний менеджер: все чтения идут через него, иначе вторая запись того же
-    // счёта перечитает баланс мимо открытой транзакции и затрёт первую.
+    // Операция могла измениться в ещё открытой транзакции вызывающего: читаем через неё же.
     const outerManager = command.manager;
     const found = await this.transactionRepository.findById(command.id, outerManager);
 

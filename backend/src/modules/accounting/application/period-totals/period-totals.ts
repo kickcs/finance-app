@@ -113,9 +113,8 @@ function bucketDates(period: Period, unit: PeriodUnit, timezone: string): string
 }
 
 /**
- * Итоги периода: категории, месяц и ряд — срезы одних и тех же строк. Возврат уменьшает операцию,
- * с которой начался Долг, в её день и не больше её суммы. Поэтому сумма обычных трат ряда равна
- * сумме обычных категорий.
+ * Итоги периода: категории, месяц и ряд — срезы одних и тех же строк, поэтому их суммы сходятся.
+ * Платёж по Долгу уменьшает операцию, с которой он начался, в её день и не больше её суммы.
  */
 @Injectable()
 export class PeriodTotals {
@@ -130,7 +129,7 @@ export class PeriodTotals {
    */
   async byCategory(userId: string, period: Period): Promise<CategoryTotals> {
     const rows = await this.transactions.getPeriodRows(userId, period);
-    // Долг и его возврат часто лежат на разных счетах: по части счетов остаток долга не посчитать.
+    // Выдача и платежи часто лежат на разных счетах: по части счетов остаток Долга не посчитать.
     const loans = period.accountIds?.length ? [] : rows.filter(isLoan);
     const ordinary = rows.filter((row) => !isLoan(row));
 
