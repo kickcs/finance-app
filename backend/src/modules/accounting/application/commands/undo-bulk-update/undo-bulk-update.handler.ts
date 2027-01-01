@@ -3,25 +3,15 @@ import { ConflictException, ForbiddenException, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { UndoBulkUpdateCommand } from './undo-bulk-update.command';
-import {
-  bulkUndoKey,
-  verifyBulkUndoToken,
-  type BulkUndoRowState,
-} from '../../bulk/bulk-undo.token';
-import { sameRowState, snapshotRow, undoBalanceDeltas } from '../../bulk/bulk-row-state';
-import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
+import { bulkUndoKey, verifyBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
+import { sameRowState, snapshotRow } from '../../bulk/bulk-row-state';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
-import { runBulkTransaction } from '../../bulk/bulk-transaction';
+import { PostingService } from '../../posting';
 import type { Transaction } from '../../../domain/aggregates/transaction';
 import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
 } from '../../../domain/repositories/transaction.repository.interface';
-import {
-  IAccountRepository,
-  ACCOUNT_REPOSITORY,
-} from '../../../domain/repositories/account.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
 
 @CommandHandler(UndoBulkUpdateCommand)
 export class UndoBulkUpdateHandler implements ICommandHandler<
@@ -31,9 +21,7 @@ export class UndoBulkUpdateHandler implements ICommandHandler<
   constructor(
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactionRepository: ITransactionRepository,
-    @Inject(ACCOUNT_REPOSITORY)
-    private readonly accountRepository: IAccountRepository,
-    private readonly eventPublisher: DomainEventPublisher,
+    private readonly posting: PostingService,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
   ) {}
@@ -49,7 +37,7 @@ export class UndoBulkUpdateHandler implements ICommandHandler<
       throw new ForbiddenException('Undo token was issued to another user');
     }
 
-    await runBulkTransaction(this.dataSource, this.eventPublisher, async (manager, changed) => {
+    await this.dataSource.transaction(async (manager) => {
       await lockBulkOperations(manager, userId);
 
       const locked = await this.transactionRepository.findByIdsForUpdate(
@@ -70,18 +58,14 @@ export class UndoBulkUpdateHandler implements ICommandHandler<
         );
       }
 
-      const restored = payload.rows.map((row) => {
+      const posting = this.posting.open(userId, manager);
+      for (const row of payload.rows) {
         const transaction = byId.get(row.id)!;
-        restoreRow(transaction, row.before);
-        return transaction;
-      });
-
-      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-      await accounts.apply(undoBalanceDeltas(payload.rows));
-      changed.push(...(await accounts.saveChanged()));
-
-      await this.transactionRepository.saveMany(restored, manager);
-      changed.push(...restored);
+        posting.edit(transaction, () => {
+          restoreRow(transaction, row);
+        });
+      }
+      await posting.commit();
     });
 
     return { restored: payload.rows.length };
@@ -89,7 +73,8 @@ export class UndoBulkUpdateHandler implements ICommandHandler<
 }
 
 /** Возвращает поля, которые меняла массовая правка; сумма и валюта правкой не менялись. */
-function restoreRow(transaction: Transaction, before: BulkUndoRowState): void {
+function restoreRow(transaction: Transaction, { before, usdValue }: BulkUndoRow): void {
+  const snapshot = usdValue === undefined ? transaction.usdValue : usdValue;
   // Из пары выходят до правки, в пару возвращаются после: агрегат пускает в неё только доход и расход.
   if (before.paymentGroupId === null) transaction.leavePaymentGroup();
   transaction.update({
@@ -103,4 +88,6 @@ function restoreRow(transaction: Transaction, before: BulkUndoRowState): void {
     toCurrency: before.toCurrency,
   });
   if (before.paymentGroupId !== null) transaction.joinPaymentGroup(before.paymentGroupId);
+  // Прежний курс, а не сегодняшний: операция та же, что до правки.
+  transaction.revalue(snapshot);
 }
