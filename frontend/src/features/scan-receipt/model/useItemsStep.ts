@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue';
 import { useHaptics } from '@/shared/lib/haptics';
-import { splitEvenly } from '@/features/split-expense/model/shares';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
 import { roundAmount } from '@/shared/lib/format/currency';
 import {
   calcLineTotal,

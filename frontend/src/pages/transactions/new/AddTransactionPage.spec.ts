@@ -9,6 +9,7 @@ import { mockAccountResponse, mockSecondAccountResponse } from '@/test/mocks/han
 import { mockProfileResponse } from '@/test/mocks/handlers/profiles';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
+import { useToast } from '@/shared/lib/composables/useToast';
 
 // Mock app router — vi.hoisted runs before vi.mock hoisting
 const { goBackOrMock } = vi.hoisted(() => ({
@@ -32,6 +33,7 @@ const routes = [
   { path: '/accounts/new', component: { template: '<div />' }, name: 'new-account' },
 ];
 
+const { toasts, dismissAll } = useToast();
 let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 
 async function renderPage(queryParams: Record<string, string> = {}) {
@@ -121,6 +123,7 @@ describe('AddTransactionPage', () => {
     server.resetHandlers();
     currentWrapper?.unmount();
     currentWrapper = null;
+    dismissAll();
     await flushPromises();
   });
 
@@ -470,14 +473,7 @@ describe('AddTransactionPage', () => {
       expect(ledger.debts.size).toBe(1);
     });
 
-    it('передумал делить после обрыва: второй расход всё равно не пишется', async () => {
-      const txSpy = vi.fn();
-      server.use(
-        http.post('*/api/transactions', () => {
-          txSpy();
-          return HttpResponse.json(mockTransactionResponse);
-        }),
-      );
+    it('передумал делить после обрыва: второй расход не пишется, записанный назван', async () => {
       ledger.dropNext('after');
       const wrapper = await renderPage();
       const formComp = await splitWith(wrapper, 'Алексей');
@@ -488,7 +484,30 @@ describe('AddTransactionPage', () => {
       await submitForm(wrapper);
 
       expect(ledger.expenses.size).toBe(1);
-      expect(txSpy).not.toHaveBeenCalled();
+      expect(toasts.value.map((t) => t.title)).toContain('Уже записано');
+      expect(toasts.value.some((t) => t.variant === 'success')).toBe(false);
+      expect(goBackOrMock).toHaveBeenCalled();
+    });
+
+    it('долг записан, ответ потерян, форма стала расходом: второй операции нет', async () => {
+      const wrapper = await renderPage();
+      await setAmount(wrapper, 10001);
+      await switchTab(wrapper, 'debt');
+      const picker = () => wrapper.findComponent({ name: 'PersonPicker' });
+      await vi.waitFor(() => expect(picker().exists()).toBe(true));
+      picker().vm.$emit('select', 'Иван');
+      await nextTick();
+      ledger.dropNext('after');
+      await wrapper.get('[data-testid="debt-submit"]').trigger('click');
+      await flushPromises();
+      expect(ledger.debts.size).toBe(1);
+
+      await switchTab(wrapper, 'expense');
+      await selectCategory(wrapper, 'Продукты');
+      await submitForm(wrapper);
+
+      expect(ledger.expenses.size).toBe(1);
+      expect(toasts.value.map((t) => t.title)).toContain('Уже записано');
     });
 
     it('расход с участниками стал доходом: долгов не заводим', async () => {

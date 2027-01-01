@@ -25,6 +25,7 @@ import {
 } from '@/test/fixtures/importInbox';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import ImportInboxPage from './ImportInboxPage.vue';
+import type { ImportDraft } from './model/importDraft';
 import { importDraftStore } from './model/importDraftStore';
 
 const { toastSpy } = vi.hoisted(() => ({ toastSpy: vi.fn() }));
@@ -126,6 +127,7 @@ afterEach(async () => {
   wrapper = null;
   document.body.innerHTML = '';
   await flushPromises();
+  localStorage.clear();
 });
 
 describe('ImportInboxPage: группы', () => {
@@ -592,6 +594,92 @@ describe('ImportInboxPage: вопросы', () => {
       await button('Повторить').trigger('click');
       await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
       expect(ledger.debts.size).toBe(1);
+    });
+  });
+
+  describe('вид записи сменили после потерянного ответа', () => {
+    async function loseFirst(
+      item: Body,
+      prepare: (draft: ImportDraft) => void = () => {},
+    ): Promise<{
+      calls: ReturnType<typeof serveImports>;
+      ledger: ReturnType<typeof createDebtLedger>;
+      draft: ImportDraft;
+    }> {
+      const calls = serveImports({ inbox: [item] });
+      const ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+      const queryClient = createTestQueryClient();
+      await renderPage(null, { queryClient });
+      const draft = importDraftStore(queryClient).drafts.get('imp-1')!;
+      prepare(draft);
+      await flushPromises();
+      ledger.dropNext('after');
+      await recordAll().trigger('click');
+      await vi.waitFor(() => expect(draft.error).not.toBeNull());
+      expect(calls.confirms).toEqual([]);
+      return { calls, ledger, draft };
+    }
+
+    const warnings = () =>
+      toastSpy.mock.calls.map(([t]) => t).filter((t) => t.variant === 'warning');
+
+    it('расход → «Разделить»: участники дописаны к тому же расходу', async () => {
+      const { calls, ledger, draft } = await loseFirst(inboxItem('imp-1'));
+      draft.split.setEnabled(true);
+      draft.split.addParticipant('Алексей');
+      await flushPromises();
+      await button('Повторить').trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      const [expense] = [...ledger.expenses.values()];
+      expect(ledger.expenses.size).toBe(1);
+      expect([...ledger.debts.values()]).toMatchObject([
+        { personName: 'Алексей', totalAmount: 22_500, sourceTransactionId: expense.id },
+      ]);
+      expect(calls.confirms[0].body).toMatchObject({ transactionId: expense.id });
+      expect(warnings()).toEqual([]);
+    });
+
+    it('«В долг» → обычный доход: импорт закрыт записанным долгом, о нём сказано', async () => {
+      const { calls, ledger, draft } = await loseFirst(
+        inboxItem('imp-1', { type: 'income', amount: 500_000, suggestedCategoryId: 'cat-salary' }),
+        (d) => d.applyDebtAssign({ personName: 'Иван', fee: 0 }),
+      );
+      draft.resetDebtAssign();
+      await flushPromises();
+      await button('Повторить').trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(ledger.expenses.size).toBe(1);
+      const [debt] = [...ledger.debts.values()];
+      expect(calls.confirms[0].body).toMatchObject({ transactionId: debt.transactionId });
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0].title).toBe('Уже записано');
+      expect(warnings()[0].description.replace(/\s/g, ' ')).toContain('500 000');
+      expect(warnings()[0].description).toContain('Иван');
+    });
+
+    it('страницу перезагрузили: повтор узнаёт записанный расход', async () => {
+      const { calls, ledger } = await loseFirst(inboxItem('imp-1'));
+      page().unmount();
+      await renderPage();
+      await recordAll().trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(ledger.expenses.size).toBe(1);
+    });
+
+    it('расход → «В долг»: второго списания нет', async () => {
+      const { calls, ledger, draft } = await loseFirst(inboxItem('imp-1'));
+      draft.applyDebtAssign({ personName: 'Иван', fee: 0 });
+      await flushPromises();
+      await button('Повторить').trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(ledger.expenses.size).toBe(1);
+      expect(ledger.debts.size).toBe(0);
+      expect(warnings()).toMatchObject([{ title: 'Уже записано' }]);
     });
   });
 

@@ -1,7 +1,8 @@
 import { ref, computed, watch } from 'vue';
 import type { SplitShareInput } from '@/entities/debt';
 import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
-import { sharesGap, splitEvenly, undividableReason } from './shares';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
+import { sharesGap, undividableReason } from './shares';
 import type { SplitExpenseData, SplitMethod } from './types';
 import { initialSplitData } from './types';
 
@@ -43,8 +44,6 @@ export function useSplitExpense(totalAmountRef: () => number, currency: () => st
     const amount = formatCurrency(Math.abs(gap), currency());
     return gap > 0 ? `Не распределено: ${amount}` : `Превышение на: ${amount}`;
   });
-
-  const isValid = computed(() => validationError.value === null);
 
   function recalculateShares() {
     const total = totalAmountRef();
@@ -162,7 +161,6 @@ export function useSplitExpense(totalAmountRef: () => number, currency: () => st
     splitData,
     totalToReturn,
     shares,
-    isValid,
     validationError,
     addParticipant,
     removeParticipant,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
@@ -110,8 +110,9 @@ describe('useSubmitTransaction', () => {
 
   it('quiet: записывает без тоста и отдаёт ошибку вызывающему', async () => {
     const c = mountComposable();
-    await expect(c.submitAndWait(USER_ID, makeFormData(), { quiet: true })).resolves.toMatchObject({
-      id: mockTransactionResponse.id,
+    const quiet = { key: ref(null), quiet: true };
+    await expect(c.submitAndWait(USER_ID, makeFormData(), quiet)).resolves.toMatchObject({
+      transaction: { id: mockTransactionResponse.id },
     });
 
     server.use(
@@ -119,7 +120,7 @@ describe('useSubmitTransaction', () => {
         HttpResponse.json({ message: 'Счёт закрыт' }, { status: 400 }),
       ),
     );
-    await expect(c.submitAndWait(USER_ID, makeFormData(), { quiet: true })).rejects.toThrow();
+    await expect(c.submitAndWait(USER_ID, makeFormData(), quiet)).rejects.toThrow();
     expect(toasts.value).toEqual([]);
   });
 
@@ -180,8 +181,9 @@ describe('useSubmitTransaction', () => {
       form.amount = 0;
       server.use(
         http.post('*/api/transactions', async ({ request }) => {
-          bodies.push((await request.json()) as (typeof bodies)[number]);
-          return HttpResponse.json(mockTransactionResponse);
+          const body = (await request.json()) as (typeof bodies)[number];
+          bodies.push(body);
+          return HttpResponse.json({ ...mockTransactionResponse, ...body });
         }),
       );
       toasts.value[0]!.action!.onClick();
@@ -196,7 +198,9 @@ describe('useSubmitTransaction', () => {
 
     it('экран, который ждёт ответа, повторяет своей кнопкой — в тосте её нет', async () => {
       failOnce({ message: 'Недостаточно средств' }, 400);
-      await expect(mountComposable().submitAndWait(USER_ID, makeFormData())).rejects.toThrow();
+      await expect(
+        mountComposable().submitAndWait(USER_ID, makeFormData(), { key: ref(null) }),
+      ).rejects.toThrow();
 
       expect(toasts.value[0]).toMatchObject({ variant: 'error', title: 'Не записали' });
       expect(toasts.value[0]!.description).toContain('Недостаточно средств');
@@ -215,11 +219,12 @@ describe('useSubmitTransaction', () => {
     );
     const { submitAndWait } = mountComposable();
     const form = makeFormData();
+    const key = ref(null);
 
-    await expect(submitAndWait(USER_ID, form)).rejects.toThrow();
+    await expect(submitAndWait(USER_ID, form, { key })).rejects.toThrow();
     isLost = false;
-    await submitAndWait(USER_ID, form);
-    await submitAndWait(USER_ID, form);
+    await submitAndWait(USER_ID, form, { key });
+    await submitAndWait(USER_ID, form, { key });
 
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[1]);
@@ -484,10 +489,10 @@ describe('useSubmitTransaction', () => {
         ),
       );
       const c = mountComposable();
-      const created = await c.submitAndWait(USER_ID, groupForm());
+      const { transaction } = await c.submitAndWait(USER_ID, groupForm(), { key: ref(null) });
 
-      expect(created?.id).toBe(mockTransactionResponse.id);
-      expect(created?.payment_sibling?.id).toBe('tx-second');
+      expect(transaction?.id).toBe(mockTransactionResponse.id);
+      expect(transaction?.payment_sibling?.id).toBe('tx-second');
     });
 
     const pair = {
@@ -502,7 +507,7 @@ describe('useSubmitTransaction', () => {
         http.delete('*/api/transactions/:id', () => new HttpResponse(null, { status: 204 })),
       );
       queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), []);
-      await mountComposable().submitAndWait(USER_ID, groupForm());
+      await mountComposable().submitAndWait(USER_ID, groupForm(), { key: ref(null) });
       expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toHaveLength(2);
 
       expect(await toasts.value[0].action!.onClick()).toBe(true);
@@ -515,7 +520,7 @@ describe('useSubmitTransaction', () => {
           HttpResponse.json({ message: 'Transaction not found' }, { status: 404 }),
         ),
       );
-      await mountComposable().submitAndWait(USER_ID, groupForm());
+      await mountComposable().submitAndWait(USER_ID, groupForm(), { key: ref(null) });
       expect(await toasts.value[0].action!.onClick()).toBe(true);
     });
   });

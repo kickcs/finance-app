@@ -1,12 +1,13 @@
 import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
-import type { ImportedTransaction } from '@/entities/imported-transaction';
+import { importRecordKey, type ImportedTransaction } from '@/entities/imported-transaction';
 import {
   useTransactionForm,
   type TransactionFormData,
 } from '@/features/add-transaction/model/useTransactionForm';
 import { useSplitExpense } from '@/features/split-expense/model/useSplitExpense';
+import { roundAmount } from '@/shared/lib/format/currency';
 import { detectCashFee, findCashAccount, withCashTotal } from './cashWithdrawal';
 import { decideCategoryPrefill } from './categoryPrefill';
 import { emptyCryptoTicket } from './cryptoPurchase';
@@ -59,8 +60,7 @@ export function createImportDraft(source: ImportedTransaction) {
   const status = ref<'idle' | 'saving' | 'done'>('idle');
   const error = ref<string | null>(null);
   const record = ref<ImportRecord | null>(null);
-  /** Ключ повтора: им черновик узнаёт запись, ответ на которую потерялся. */
-  const recordKey = ref<string | null>(null);
+  const recordKey = importRecordKey(source.id);
   /** Вопрос на момент начала записи: пока она идёт, строка не должна сменить группу. */
   const heldQuestion = ref<QuestionKind | null>(null);
   const isOnFullScreen = ref(false);
@@ -165,7 +165,7 @@ export function createImportDraft(source: ImportedTransaction) {
     }
     const part = formData.value.secondPart;
     if (part && secondPartAnchor.value === 'primary') {
-      const second = Math.max(0, Math.round((value - bankAmount.value) * 100) / 100);
+      const second = Math.max(0, roundAmount(value - bankAmount.value, formData.value.currency));
       updateField('secondPart', { ...part, amount: second });
     }
     updateField('amount', value);

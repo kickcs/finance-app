@@ -88,15 +88,11 @@ export function getDebtProgress(debt: Debt): number {
 export type DebtUpdate = Partial<
   Pick<
     Debt,
-    | 'name'
     | 'total_amount'
-    | 'monthly_payment'
     | 'next_payment_date'
     | 'debt_type'
     | 'person_name'
     | 'account_id'
-    | 'transaction_id'
-    | 'source_transaction_id'
     | 'description'
     | 'is_private'
     | 'created_at'

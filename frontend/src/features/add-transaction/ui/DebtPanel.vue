@@ -157,8 +157,7 @@ watch(
 
 async function handleSubmit() {
   if (!userId.value) return;
-  const debtId = await createDebt(userId.value);
-  if (debtId) {
+  if (await createDebt(userId.value)) {
     trigger('success');
     emit('submitted');
   }

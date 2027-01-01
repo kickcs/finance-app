@@ -1,4 +1,4 @@
-import { http, wasRejected } from '@/shared/api/http';
+import { http } from '@/shared/api/http';
 import type {
   Transaction,
   TransactionInsert,
@@ -349,27 +349,6 @@ function transformBulkResult(data: BulkResultResponse): BulkResult {
 import type { Hashtag } from '../model/types';
 export type { Hashtag };
 
-/** Запросы, о которых неизвестно, дошли ли они, и id, с которым они ушли. */
-const unanswered = new Map<string, string | undefined>();
-
-/**
- * Запись могла пройти, даже если ответ потерялся. Повтор того же запроса идёт с тем же id,
- * и сервер вернёт уже записанное, а не запишет второй раз.
- */
-async function postOnce(body: Record<string, unknown>): Promise<TransactionResponse> {
-  const key = JSON.stringify(body);
-  // Без https (dev по локальной сети) `randomUUID` нет — тогда id выдаст сервер.
-  const id = unanswered.get(key) ?? crypto.randomUUID?.();
-  // На время запроса забираем: такая же операция, посланная рядом, — уже другая.
-  unanswered.delete(key);
-  try {
-    return await http.post<TransactionResponse>('/transactions', { id, ...body });
-  } catch (e) {
-    if (!wasRejected(e)) unanswered.set(key, id);
-    throw e;
-  }
-}
-
 export function transactionUpdatesToServer(updates: TransactionUpdates) {
   return {
     accountId: updates.account_id,
@@ -379,8 +358,6 @@ export function transactionUpdatesToServer(updates: TransactionUpdates) {
     type: updates.type,
     description: updates.description,
     date: updates.date,
-    isDebtRelated: updates.is_debt_related,
-    debtId: updates.debt_id,
     toAccountId: updates.to_account_id,
     toAmount: updates.to_amount,
     toCurrency: updates.to_currency,
@@ -435,9 +412,11 @@ export const transactionsApi = {
     return data.map(transformTransaction);
   },
 
-  async create(transaction: TransactionInsert): Promise<Transaction> {
+  /** `id` даёт `recordOnce`: повтор с ним вернёт уже записанное. */
+  async create(transaction: TransactionInsert & { id: string }): Promise<Transaction> {
     // Backend gets userId from JWT token
-    const data = await postOnce({
+    const data = await http.post<TransactionResponse>('/transactions', {
+      id: transaction.id,
       accountId: transaction.account_id,
       categoryId: transaction.category_id,
       amount: transaction.amount,
@@ -445,9 +424,6 @@ export const transactionsApi = {
       type: transaction.type,
       description: transaction.description,
       date: transaction.date,
-      isDebtRelated: transaction.is_debt_related ?? false,
-      isInformational: transaction.is_informational ?? false,
-      debtId: transaction.debt_id,
       toAccountId: transaction.to_account_id,
       toAmount: transaction.to_amount,
       toCurrency: transaction.to_currency,

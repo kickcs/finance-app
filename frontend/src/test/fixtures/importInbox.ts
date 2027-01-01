@@ -99,6 +99,8 @@ export function serveImports(options: {
         ...mockTransactionResponse,
         id: `tx-${calls.transactions.length}`,
         type: body.type,
+        accountId: body.accountId,
+        toAccountId: body.toAccountId ?? null,
       });
     }),
     http.post('*/api/telegram-import/inbox/:id/confirm', async ({ params, request }) => {

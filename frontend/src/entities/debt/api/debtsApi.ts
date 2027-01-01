@@ -14,6 +14,7 @@ import type {
   DebtUpdate,
   PaginatedDebtsResult,
 } from '../model/types';
+import type { RecordedEntry } from '../lib/recordedEntry';
 
 // Response type from NestJS backend (camelCase)
 interface DebtResponse {
@@ -126,7 +127,6 @@ export interface IssueDebtInput {
   currency: string;
   account_id: string | null;
   date: string;
-  /** По умолчанию «Долг от X» / «Долг для X». */
   name?: string;
   description?: string | null;
   is_private?: boolean;
@@ -135,15 +135,9 @@ export interface IssueDebtInput {
   fee_amount?: number;
 }
 
-export interface IssuedDebt {
-  debt: Debt;
-  transaction: Transaction | null;
-}
-
 export interface SplitShareInput {
   person_name: string;
   amount: number;
-  /** По умолчанию «Долг от X». */
   name?: string;
 }
 
@@ -179,6 +173,11 @@ export interface SplitExpenseResult {
 interface SplitExpenseBackendResponse {
   transaction: TransactionResponse;
   debts: DebtResponse[];
+}
+
+interface AlreadyRecordedBody {
+  code?: string;
+  recorded?: { transaction: TransactionResponse | null; debts: DebtResponse[] };
 }
 
 function transformSplitExpense(data: SplitExpenseBackendResponse): SplitExpenseResult {
@@ -217,6 +216,17 @@ function transformDebt(debt: DebtResponse): Debt {
     // Долги, созданные до появления комиссии, приезжают без поля
     fee_amount: debt.feeAmount ?? 0,
     fee_transaction_id: debt.feeTransactionId ?? null,
+  };
+}
+
+/** Под id запроса уже лежит запись другого вида — сервер отдаёт её вместе с отказом. */
+export function recordedUnderSameId(error: unknown): RecordedEntry | null {
+  if (!(error instanceof HttpError) || error.status !== 409) return null;
+  const { code, recorded } = (error.data ?? {}) as AlreadyRecordedBody;
+  if (code !== 'ALREADY_RECORDED' || !recorded) return null;
+  return {
+    transaction: recorded.transaction && transformTransaction(recorded.transaction),
+    debts: recorded.debts.map(transformDebt),
   };
 }
 
@@ -275,8 +285,7 @@ export const debtsApi = {
     }
   },
 
-  /** Операция, Долг, комиссия и их связи одной записью: либо всё, либо ничего. */
-  async issue(input: IssueDebtInput): Promise<IssuedDebt> {
+  async issue(input: IssueDebtInput): Promise<RecordedEntry> {
     const data = await http.post<{ debt: DebtResponse; transaction: TransactionResponse | null }>(
       '/debts/issue',
       {
@@ -296,12 +305,11 @@ export const debtsApi = {
       },
     );
     return {
-      debt: transformDebt(data.debt),
       transaction: data.transaction && transformTransaction(data.transaction),
+      debts: [transformDebt(data.debt)],
     };
   },
 
-  /** Расход и долги участников одной записью; без участников — обычный расход. */
   async split({ transaction, participants }: SplitExpenseInput): Promise<SplitExpenseResult> {
     const data = await http.post<SplitExpenseBackendResponse>('/debts/split', {
       transaction: {
@@ -322,7 +330,6 @@ export const debtsApi = {
     return transformSplitExpense(data);
   },
 
-  /** Операция и состав участников одной записью; убранный участник расход не уносит. */
   async editSplit(
     transactionId: string,
     { add, update, remove }: SplitExpenseChanges,
@@ -344,17 +351,16 @@ export const debtsApi = {
   async update(id: string, updates: DebtUpdate): Promise<Debt> {
     // Build payload with only defined keys (keep null — needed to clear nullable fields via PATCH)
     const payload: Record<string, unknown> = {};
-    if (updates.name !== undefined) payload.name = updates.name;
-    if (updates.total_amount !== undefined) payload.totalAmount = updates.total_amount;
-    if (updates.monthly_payment !== undefined) payload.monthlyPayment = updates.monthly_payment;
+    if (updates.total_amount !== undefined) {
+      payload.totalAmount = updates.total_amount;
+      // Доля участника не станет больше расхода; остальным долгам флаг безразличен.
+      payload.withinExpense = true;
+    }
     if (updates.next_payment_date !== undefined)
       payload.nextPaymentDate = updates.next_payment_date;
     if (updates.debt_type !== undefined) payload.debtType = updates.debt_type;
     if (updates.person_name !== undefined) payload.personName = updates.person_name;
     if (updates.account_id !== undefined) payload.accountId = updates.account_id;
-    if (updates.transaction_id !== undefined) payload.transactionId = updates.transaction_id;
-    if (updates.source_transaction_id !== undefined)
-      payload.sourceTransactionId = updates.source_transaction_id;
     if (updates.description !== undefined) payload.description = updates.description;
     if (updates.is_private !== undefined) payload.isPrivate = updates.is_private;
     if (updates.created_at !== undefined) payload.createdAt = updates.created_at;

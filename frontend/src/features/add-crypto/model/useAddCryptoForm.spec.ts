@@ -61,6 +61,8 @@ function serve(
     accounts?: Body[];
     inbox?: Body[];
     failTransfer?: number;
+    /** Сколько первых переводов запишется, но ответ потеряется. */
+    loseTransfer?: number;
     failConfirm?: number;
     failDelete?: number;
   } = {},
@@ -72,7 +74,8 @@ function serve(
     openings: [] as Body[],
     confirms: [] as { id: string; body: Body }[],
   };
-  let { failTransfer = 0, failConfirm = 0, failDelete = 0 } = options;
+  let { failTransfer = 0, loseTransfer = 0, failConfirm = 0, failDelete = 0 } = options;
+  const recorded = new Map<unknown, Body>();
   const inbox = options.inbox ?? [];
   const boom = () => HttpResponse.json({ message: 'boom' }, { status: 500 });
 
@@ -106,12 +109,15 @@ function serve(
     http.post('*/api/transactions', async ({ request }) => {
       const body = (await request.json()) as Body;
       calls.transfers.push(body);
-      if (failTransfer-- > 0) return boom();
-      return HttpResponse.json({
-        ...mockTransactionResponse,
-        id: `tx-${calls.transfers.length}`,
-        type: 'transfer',
-      });
+      if (failTransfer-- > 0) return HttpResponse.json({ message: 'Отказ' }, { status: 400 });
+      const known = recorded.get(body.id) ?? { ...mockTransactionResponse, ...body };
+      recorded.set(body.id, known);
+      if (loseTransfer-- > 0) return HttpResponse.error();
+      return HttpResponse.json({ ...known, id: `tx-${recorded.size}` });
+    }),
+    http.get('*/api/transactions/:id', ({ params }) => {
+      const known = recorded.get(params.id as string);
+      return known ? HttpResponse.json(known) : HttpResponse.json({}, { status: 404 });
     }),
     http.post('*/api/transactions/opening-position', async ({ request }) => {
       calls.openings.push((await request.json()) as Body);
@@ -282,6 +288,51 @@ describe('useAddCryptoForm', () => {
 
     expect(calls.createdAccounts).toHaveLength(1);
     expect(calls.transfers.at(-1)).toMatchObject({ toAccountId: 'new-1' });
+  });
+
+  it('ответ потерян: счёт места остаётся, повтор идёт с тем же id и второго перевода не пишет', async () => {
+    const calls = serve({ loseTransfer: 1 });
+    const form = await mountForm();
+    fillTransfer(form);
+
+    await expect(form.submit()).resolves.toBe(false);
+    // Вместе со счётом сервер удалил бы и перевод, а карта осталась бы списанной.
+    expect(calls.deleted).toEqual([]);
+
+    await expect(form.submit()).resolves.toBe(true);
+    expect(calls.createdAccounts).toHaveLength(1);
+    expect(calls.transfers[1].id).toBe(calls.transfers[0].id);
+    expect(toastSpy).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'success' }));
+  });
+
+  it('ответ потерян, сумму исправили: записанный перевод назван, нового нет', async () => {
+    const calls = serve({ loseTransfer: 1 });
+    const form = await mountForm();
+    fillTransfer(form);
+    await form.submit();
+    fillTransfer(form, 1_250_000);
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(calls.transfers[1].id).toBe(calls.transfers[0].id);
+    const [toast] = toastSpy.mock.calls.at(-1)!;
+    expect(toast).toMatchObject({ title: 'Уже записано', variant: 'warning' });
+    expect(toast.description).toMatch(/^Перевод 1\s300\s000/);
+  });
+
+  it('ответ потерян, покупку сменили на начальную позицию: монеты не зачислены дважды', async () => {
+    const calls = serve({ loseTransfer: 1 });
+    const form = await mountForm();
+    fillTransfer(form);
+    await form.submit();
+    form.mode.value = 'opening';
+
+    await expect(form.submit()).resolves.toBe(true);
+
+    expect(calls.openings).toEqual([]);
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: 'Уже записано', variant: 'warning' }),
+    );
   });
 
   it('уведомление не закрылось — повтор только закрывает его, перевод второй раз не пишется', async () => {

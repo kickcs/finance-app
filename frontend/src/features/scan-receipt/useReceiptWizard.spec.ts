@@ -4,7 +4,9 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
+import { importRecordKey } from '@/entities/imported-transaction';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
+import { useToast } from '@/shared/lib/composables/useToast';
 import { operationDay } from '@/shared/lib/date';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -15,6 +17,7 @@ const { hapticsMock } = vi.hoisted(() => ({
 
 vi.mock('@/shared/lib/haptics', () => ({
   useHaptics: () => hapticsMock,
+  trigger: vi.fn(),
 }));
 
 // ── Imports after mocks ──────────────────────────────────────────────────────
@@ -36,6 +39,7 @@ import type { ScanReceiptResponse } from './api/receiptApi';
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const USER_ID = 'test-user-1';
+const { toasts, dismissAll } = useToast();
 
 function makeReceiptItem(overrides: Partial<ReceiptItem> = {}): ReceiptItem {
   return {
@@ -92,6 +96,7 @@ afterEach(async () => {
   server.resetHandlers();
   wrappers.forEach((w) => w.unmount());
   wrappers.length = 0;
+  dismissAll();
   await flushPromises();
 });
 
@@ -878,13 +883,17 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
     expect(wizard.isFormValid.value).toBe(true);
   });
 
-  async function readyWizard() {
-    const ledger = createDebtLedger();
+  async function readyWizard(ledger = createDebtLedger(), importedId: string | null = null) {
     server.use(
       http.post('*/api/receipts/scan', () => HttpResponse.json(makeOcrResponse())),
       ...ledger.handlers,
     );
-    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    const wizard = mountComposable(() =>
+      useReceiptWizard(
+        () => USER_ID,
+        () => importedId,
+      ),
+    );
     wizard.addFile(new File(['data'], 'r.jpg', { type: 'image/jpeg' }));
     wizard.scanReceipt();
     await flushPromises();
@@ -926,6 +935,28 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
       transaction: { amount: 13000, secondPart: { accountId: 'acc-2', amount: 5000 } },
       participants: [],
     });
+  });
+
+  it('операция импорта: ключ общий с инбоксом, чек заново её не записывает', async () => {
+    const confirms: unknown[] = [];
+    server.use(
+      http.post('*/api/telegram-import/inbox/:id/confirm', async ({ request }) => {
+        confirms.push(await request.json());
+        return HttpResponse.json({ success: true, counterpartId: null });
+      }),
+    );
+    const { wizard, ledger } = await readyWizard(undefined, 'imp-1');
+    ledger.dropNext('after');
+    await wizard.handleSubmit();
+    const [expense] = [...ledger.expenses.values()];
+    expect(importRecordKey('imp-1').value).toBe(expense.id);
+
+    const { wizard: rescanned } = await readyWizard(ledger, 'imp-1');
+    await rescanned.handleSubmit();
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(confirms).toEqual([expect.objectContaining({ transactionId: expense.id })]);
+    expect(importRecordKey('imp-1').value).toBeNull();
   });
 
   it('другой чек после сбоя пишется отдельно от прежнего', async () => {
@@ -1107,6 +1138,46 @@ describe('useSubmitStep via useReceiptWizard — «Платил не я»', () =
       name: 'Чек: Korzinka',
     });
     expect(operationDay(debt.createdAt)).toBe('2026-03-20');
+  });
+
+  describe('плательщика сменили после потерянного ответа', () => {
+    async function readyReceipt() {
+      const { wizard, ledger } = await setupWizardWithPayer();
+      wizard.assignAllToEveryone();
+      wizard.formData.value.accountId = 'acc-1';
+      wizard.formData.value.categoryId = 'cat-groceries';
+      const anya = wizard.participants.value.find((p) => p.name === 'Аня')!;
+      ledger.dropNext('after');
+      return { wizard, ledger, anya };
+    }
+
+    it('«Платил я» → «Платила Аня»: моего долга поверх расхода нет', async () => {
+      const { wizard, ledger, anya } = await readyReceipt();
+      await wizard.handleSubmit();
+      wizard.setPayer(anya.id);
+
+      await wizard.handleSubmit();
+
+      expect(ledger.expenses.size).toBe(1);
+      expect([...ledger.debts.values()]).toMatchObject([{ debtType: 'given', personName: 'Аня' }]);
+      expect(wizard.isRecorded.value).toBe(true);
+      expect(toasts.value).toMatchObject([{ variant: 'warning', title: 'Уже записано' }]);
+      expect(toasts.value[0].description).toMatch(/^Расход 18\s000.*вам должны: Аня/);
+    });
+
+    it('«Платила Аня» → «Платил я»: расхода поверх моего долга нет', async () => {
+      const { wizard, ledger, anya } = await readyReceipt();
+      wizard.setPayer(anya.id);
+      await wizard.handleSubmit();
+      wizard.setPayer(null);
+
+      await wizard.handleSubmit();
+
+      expect(ledger.expenses.size).toBe(0);
+      expect([...ledger.debts.values()]).toMatchObject([{ debtType: 'taken', personName: 'Аня' }]);
+      expect(toasts.value).toMatchObject([{ variant: 'warning', title: 'Уже записано' }]);
+      expect(toasts.value[0].description).toMatch(/^Вы должны 9\s000.*Аня/);
+    });
   });
 
   it('невалиден, когда моя доля пуста', async () => {
