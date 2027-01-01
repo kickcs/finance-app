@@ -13,7 +13,7 @@ import {
 import { balanceEffects, type BalanceEffect } from '../../domain/services';
 import { UsdValuationService } from '../../../crypto/application/services/usd-valuation.service';
 import { assertAccountOwnership } from '../helpers/assert-account-ownership';
-import { BalanceLedger } from './balance-ledger';
+import { BalanceLedger, type BalanceDelta } from './balance-ledger';
 
 /** Единственный путь, которым операции двигают остатки счетов. */
 @Injectable()
@@ -107,6 +107,11 @@ export class Posting {
     this.removed.push(record);
   }
 
+  /** На сколько проводка сдвинет остатки; нулевых сдвигов нет. */
+  get deltas(): BalanceDelta[] {
+    return this.ledger.deltas();
+  }
+
   /** Последовательно: транзакция БД идёт по одному соединению. */
   async commit(): Promise<void> {
     await this.lock([...this.moved]);
@@ -117,7 +122,7 @@ export class Posting {
     }
 
     const changed = new Set(this.opened);
-    for (const { accountId, currency, delta } of this.ledger.deltas()) {
+    for (const { accountId, currency, delta } of this.deltas) {
       (await this.load(accountId)).applyDelta(delta, currency);
       changed.add(accountId);
     }

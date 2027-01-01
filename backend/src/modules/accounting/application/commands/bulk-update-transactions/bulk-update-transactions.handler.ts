@@ -9,24 +9,14 @@ import {
   type BulkSelectionInput,
   type BulkUpdateResult,
 } from './bulk-update-transactions.command';
-import {
-  planBulk,
-  type BulkContext,
-  type BulkItem,
-  type BulkPlan,
-  type BulkWrite,
-} from './bulk-plan';
+import { planBulk, type BulkContext, type BulkItem } from './bulk-plan';
+import { postPlan } from './post-plan';
 import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
 import { RecordChangedException } from '../../helpers/lock-transaction';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
-import { bulkUndoKey, signBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
-import { snapshotRow } from '../../bulk/bulk-row-state';
-import { PostingService, type Posting } from '../../posting';
-import type { Transaction } from '../../../domain/aggregates/transaction';
-import {
-  getDefaultCategoryById,
-  TRANSFER_CATEGORY_ID,
-} from '../../../domain/constants/default-categories';
+import { bulkUndoKey, signBulkUndoToken } from '../../bulk/bulk-undo.token';
+import { PostingService } from '../../posting';
+import { getDefaultCategoryById } from '../../../domain/constants/default-categories';
 import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
@@ -85,10 +75,16 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
       if (loaded.changedMeanwhile) throw new RecordChangedException();
       const items = this.toItems(loaded);
       const plan = planBulk(items, action, context);
-      if (dryRun) return toResult(plan);
-
+      // Предпросмотр берёт цифры у той же проводки, только без `commit`: до базы правка не доходит.
       const posting = this.posting.open(userId, manager);
       const undoRows = postPlan(plan, items, posting);
+      const result: BulkUpdateResult = {
+        changed: plan.changed,
+        skipped: plan.skipped,
+        balanceDeltas: posting.deltas,
+      };
+      if (dryRun) return result;
+
       await posting.commit();
       await fees?.removed(plan.writes.map((write) => write.id));
 
@@ -100,7 +96,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
               bulkUndoKey(this.configService),
               new Date(),
             );
-      return { ...toResult(plan), undoToken };
+      return { ...result, undoToken };
     });
   }
 
@@ -197,51 +193,6 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     }
     return items;
   }
-}
-
-/** Проводит план; удаление отменить нельзя, поэтому строк отмены у него нет. */
-function postPlan(plan: BulkPlan, items: BulkItem[], posting: Posting): BulkUndoRow[] {
-  const byId = new Map<string, Transaction>(
-    items.flatMap((item) => item.rows.map((row) => [row.id, row] as const)),
-  );
-  const undoRows: BulkUndoRow[] = [];
-
-  for (const write of plan.writes) {
-    const transaction = byId.get(write.id)!;
-    if (write.kind === 'delete') {
-      posting.remove(transaction);
-      continue;
-    }
-
-    const before = snapshotRow(transaction);
-    const usdValue = transaction.usdValue;
-    posting.edit(transaction, () => {
-      applyWrite(transaction, write);
-    });
-    undoRows.push({ id: transaction.id, before, after: snapshotRow(transaction), usdValue });
-  }
-  return undoRows;
-}
-
-function applyWrite(transaction: Transaction, write: Exclude<BulkWrite, { kind: 'delete' }>): void {
-  if (write.kind === 'update') {
-    transaction.update(write.changes);
-    return;
-  }
-  // Из пары строка выходит до правки: агрегат не даёт части пары стать переводом.
-  transaction.leavePaymentGroup();
-  transaction.update({
-    type: 'transfer',
-    categoryId: TRANSFER_CATEGORY_ID,
-    isDebtRelated: false,
-    toAccountId: write.toAccountId,
-    toAmount: write.toAmount,
-    toCurrency: write.toCurrency,
-  });
-}
-
-function toResult(plan: BulkPlan): BulkUpdateResult {
-  return { changed: plan.changed, skipped: plan.skipped, balanceDeltas: plan.balanceDeltas };
 }
 
 /** Число строк, которые правка тронула бы, должно совпасть с тем, что пользователь видел в итоге. */

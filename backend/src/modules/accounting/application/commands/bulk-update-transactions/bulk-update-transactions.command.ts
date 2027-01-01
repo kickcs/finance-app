@@ -1,5 +1,6 @@
 import type { TransactionFilter } from '../../../domain/repositories/transaction.repository.interface';
-import type { BalanceDelta, BulkAction, SkippedCount } from './bulk-plan';
+import type { BalanceDelta } from '../../posting';
+import type { BulkAction, SkippedCount } from './bulk-plan';
 
 export { BULK_ACTION_KINDS, type BulkAction, type BulkActionKind } from './bulk-plan';
 

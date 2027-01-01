@@ -11,6 +11,12 @@ import {
   type BulkItem,
   type BulkPlan,
 } from './bulk-plan';
+import { postPlan } from './post-plan';
+import { PostingService, type BalanceDelta } from '../../posting';
+import type { ITransactionRepository } from '../../../domain/repositories/transaction.repository.interface';
+import type { IAccountRepository } from '../../../domain/repositories/account.repository.interface';
+import type { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
+import type { EntityManager } from 'typeorm';
 
 const NOW = new Date('2026-10-31T12:00:00Z');
 const USER = 'user-1';
@@ -88,21 +94,35 @@ const item = (rows: Transaction[], selected?: string[], locked = false): BulkIte
 
 const single = (tx: Transaction): BulkItem => item([tx]);
 
+type PostedPlan = BulkPlan & { balanceDeltas: BalanceDelta[] };
+
+/** План вместе с настоящей проводкой: сдвиги остатков считает она. До базы дело не доходит. */
+const run = (items: BulkItem[], action: BulkAction, ctx: BulkContext): PostedPlan => {
+  const plan = planBulk(items, action, ctx);
+  const posting = new PostingService(
+    {} as ITransactionRepository,
+    {} as IAccountRepository,
+    {} as UsdValuationService,
+  ).open(USER, {} as EntityManager);
+  postPlan(plan, items, posting);
+  return { ...plan, balanceDeltas: posting.deltas };
+};
+
 const category = (categoryId: string): BulkAction => ({ kind: 'category', categoryId });
 const ctxFor = (id: string, type: string) => ({ targetCategory: { id, type } });
 
 const skippedOf = (plan: BulkPlan, reason: string): number =>
   plan.skipped.find((s) => s.reason === reason)?.count ?? 0;
 
-const deltaOf = (plan: BulkPlan, accountId: string, currency: string): number =>
+const deltaOf = (plan: PostedPlan, accountId: string, currency: string): number =>
   plan.balanceDeltas.find((d) => d.accountId === accountId && d.currency === currency)?.delta ?? 0;
 
-describe('planBulk', () => {
+describe('planBulk + postPlan', () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe('категория', () => {
     it('расход уходит в расходную категорию: запись update, балансы не двигаются', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 100))],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -117,7 +137,7 @@ describe('planBulk', () => {
     });
 
     it('доход уходит в доходную категорию со slug-id', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(income('i1', 'A', 100))],
         category('gifts_income'),
         ctxFor('gifts_income', 'income'),
@@ -130,13 +150,13 @@ describe('planBulk', () => {
 
     it('пользовательская категория (uuid) принимается так же', () => {
       const id = '7b6f8a52-1d6e-4b57-9c3a-0d4f2e8a1b11';
-      const plan = planBulk([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense'));
+      const plan = run([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense'));
 
       expect(plan.changed).toBe(1);
     });
 
     it('категория другого типа, чем строка: пропуск wrong_type, остальные строки идут', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 100)), single(income('i1', 'A', 50))],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -147,7 +167,7 @@ describe('planBulk', () => {
     });
 
     it('перевод в расходную категорию становится расходом со счёта списания', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(transfer('t1', 'A', 'B', 100, 'USD', 1_200_000, 'UZS'))],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -163,7 +183,7 @@ describe('planBulk', () => {
     });
 
     it('перевод в доходную категорию не переносится: wrong_type', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(transfer('t1', 'A', 'B', 100))],
         category('gifts_income'),
         ctxFor('gifts_income', 'income'),
@@ -175,7 +195,7 @@ describe('planBulk', () => {
     });
 
     it('строка уже в целевой категории: пропуск already_in_category', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 100, { category: 'transport' }))],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -188,7 +208,7 @@ describe('planBulk', () => {
 
     it('пара, одна половина уже в целевой категории: пишется только вторая', () => {
       const rows = pair(expense('e1', 'A', 60, { category: 'transport' }), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows)], category('transport'), ctxFor('transport', 'expense'));
+      const plan = run([item(rows)], category('transport'), ctxFor('transport', 'expense'));
 
       expect(plan.writes).toEqual([
         { kind: 'update', id: 'e2', changes: { categoryId: 'transport' } },
@@ -198,7 +218,7 @@ describe('planBulk', () => {
 
     it('позиция с замком пропускается как locked, счёт идёт в строках', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk(
+      const plan = run(
         [item(rows, undefined, true), item([expense('e3', 'A', 5)], undefined, true)],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -210,11 +230,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина: категория пишется в обе, в changed — только выбранная', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk(
-        [item(rows, ['e1'])],
-        category('transport'),
-        ctxFor('transport', 'expense'),
-      );
+      const plan = run([item(rows, ['e1'])], category('transport'), ctxFor('transport', 'expense'));
 
       expect(plan.writes).toEqual([
         { kind: 'update', id: 'e1', changes: { categoryId: 'transport' } },
@@ -226,11 +242,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина, а она уже в целевой категории: пишется вторая, changed 0', () => {
       const rows = pair(expense('e1', 'A', 60, { category: 'transport' }), expense('e2', 'B', 40));
-      const plan = planBulk(
-        [item(rows, ['e1'])],
-        category('transport'),
-        ctxFor('transport', 'expense'),
-      );
+      const plan = run([item(rows, ['e1'])], category('transport'), ctxFor('transport', 'expense'));
 
       expect(plan.writes).toEqual([
         { kind: 'update', id: 'e2', changes: { categoryId: 'transport' } },
@@ -241,7 +253,7 @@ describe('planBulk', () => {
 
     it('пара под замком, выбрана одна половина: locked считает только её', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk(
+      const plan = run(
         [item(rows, ['e1'], true)],
         category('transport'),
         ctxFor('transport', 'expense'),
@@ -253,35 +265,31 @@ describe('planBulk', () => {
 
     it('цель не найдена: отказ всей операции', () => {
       expect(() =>
-        planBulk([single(expense('e1', 'A', 100))], category('nope'), { targetCategory: null }),
+        run([single(expense('e1', 'A', 100))], category('nope'), { targetCategory: null }),
       ).toThrow(BadRequestException);
-      expect(() => planBulk([single(expense('e1', 'A', 100))], category('nope'), {})).toThrow(
+      expect(() => run([single(expense('e1', 'A', 100))], category('nope'), {})).toThrow(
         BadRequestException,
       );
     });
 
     it.each([...ALL_DEBT_CATEGORY_IDS])('долговая категория %s: отказ всей операции', (id) => {
       expect(() =>
-        planBulk([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense')),
+        run([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense')),
       ).toThrow(BadRequestException);
     });
 
     it.each([...INFORMATIONAL_ONLY_CATEGORY_IDS])('маркер %s: отказ всей операции', (id) => {
       expect(() =>
-        planBulk([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense')),
+        run([single(expense('e1', 'A', 100))], category(id), ctxFor(id, 'expense')),
       ).toThrow(BadRequestException);
     });
 
     it('transfer и balance_adjustment: отказ всей операции', () => {
       expect(() =>
-        planBulk(
-          [single(expense('e1', 'A', 1))],
-          category('transfer'),
-          ctxFor('transfer', 'transfer'),
-        ),
+        run([single(expense('e1', 'A', 1))], category('transfer'), ctxFor('transfer', 'transfer')),
       ).toThrow(BadRequestException);
       expect(() =>
-        planBulk(
+        run(
           [single(expense('e1', 'A', 1))],
           category('balance_adjustment'),
           ctxFor('balance_adjustment', 'adjustment'),
@@ -291,12 +299,12 @@ describe('planBulk', () => {
 
     it('категория не расходного и не доходного типа: отказ', () => {
       expect(() =>
-        planBulk([single(expense('e1', 'A', 1))], category('weird'), ctxFor('weird', 'transfer')),
+        run([single(expense('e1', 'A', 1))], category('weird'), ctxFor('weird', 'transfer')),
       ).toThrow(BadRequestException);
     });
 
     it('отказ приходит и при пустой выборке: предпросмотр и запись ведут себя одинаково', () => {
-      expect(() => planBulk([], category('debt_given'), ctxFor('debt_given', 'expense'))).toThrow(
+      expect(() => run([], category('debt_given'), ctxFor('debt_given', 'expense'))).toThrow(
         BadRequestException,
       );
     });
@@ -306,7 +314,7 @@ describe('planBulk', () => {
     const toT: BulkAction = { kind: 'transfer', toAccountId: 'T' };
 
     it('расход становится переводом в своей сумме и валюте; приход только на целевой счёт', () => {
-      const plan = planBulk([single(expense('e1', 'A', 100, { currency: 'USD' }))], toT, {});
+      const plan = run([single(expense('e1', 'A', 100, { currency: 'USD' }))], toT, {});
 
       expect(plan.writes).toEqual([
         { kind: 'toTransfer', id: 'e1', toAccountId: 'T', toAmount: 100, toCurrency: 'USD' },
@@ -318,16 +326,16 @@ describe('planBulk', () => {
     it('комиссия долга переводом не становится, остальное с ней можно', () => {
       const fee = (): BulkItem => ({ ...single(expense('fee', 'A', 50)), debtFee: true });
 
-      expect(planBulk([fee()], toT, {})).toMatchObject({
+      expect(run([fee()], toT, {})).toMatchObject({
         writes: [],
         skipped: [{ reason: 'locked', count: 1 }],
       });
-      expect(planBulk([fee()], { kind: 'delete' }, {}).changed).toBe(1);
-      expect(planBulk([fee()], { kind: 'account', accountId: 'B' }, {}).changed).toBe(1);
+      expect(run([fee()], { kind: 'delete' }, {}).changed).toBe(1);
+      expect(run([fee()], { kind: 'account', accountId: 'B' }, {}).changed).toBe(1);
     });
 
     it('доход, перевод и корректировка: wrong_type / locked', () => {
-      const plan = planBulk(
+      const plan = run(
         [
           single(income('i1', 'A', 10)),
           single(transfer('t1', 'A', 'B', 10)),
@@ -343,7 +351,7 @@ describe('planBulk', () => {
     });
 
     it('расход уже на целевом счёте: same_account', () => {
-      const plan = planBulk([single(expense('e1', 'T', 100))], toT, {});
+      const plan = run([single(expense('e1', 'T', 100))], toT, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'same_account')).toBe(1);
@@ -352,7 +360,7 @@ describe('planBulk', () => {
 
     it('пара: два перевода, каждый в валюте своей половины; целевой счёт получает сумму половин', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows)], toT, {});
+      const plan = run([item(rows)], toT, {});
 
       expect(plan.writes).toEqual([
         { kind: 'toTransfer', id: 'e1', toAccountId: 'T', toAmount: 60, toCurrency: 'UZS' },
@@ -365,7 +373,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина: переводами становятся обе, в changed — только выбранная', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows, ['e2'])], toT, {});
+      const plan = run([item(rows, ['e2'])], toT, {});
 
       expect(plan.writes.map((w) => w.kind === 'toTransfer' && w.id)).toEqual(['e1', 'e2']);
       expect(plan.changed).toBe(1);
@@ -375,7 +383,7 @@ describe('planBulk', () => {
 
     it('пара с разными валютами половин: приход на целевой счёт раздельно по валютам', () => {
       const rows = pair(expense('e1', 'A', 60, { currency: 'USD' }), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows)], toT, {});
+      const plan = run([item(rows)], toT, {});
 
       expect(plan.writes).toEqual([
         { kind: 'toTransfer', id: 'e1', toAccountId: 'T', toAmount: 60, toCurrency: 'USD' },
@@ -388,7 +396,7 @@ describe('planBulk', () => {
 
     it('пара, у которой одна половина уже на целевом счёте: пропуск всей пары', () => {
       const rows = pair(expense('e1', 'T', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows)], toT, {});
+      const plan = run([item(rows)], toT, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'pair_on_target')).toBe(2);
@@ -397,7 +405,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина, другая на целевом счёте: pair_on_target считает только выбранную', () => {
       const rows = pair(expense('e1', 'T', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows, ['e2'])], toT, {});
+      const plan = run([item(rows, ['e2'])], toT, {});
 
       expect(plan.writes).toEqual([]);
       expect(plan.skipped).toEqual([{ reason: 'pair_on_target', count: 1 }]);
@@ -405,21 +413,21 @@ describe('planBulk', () => {
 
     it('пара из доходов, выбрана одна половина: wrong_type 1', () => {
       const rows = pair(income('i1', 'A', 60), income('i2', 'B', 40));
-      const plan = planBulk([item(rows, ['i1'])], toT, {});
+      const plan = run([item(rows, ['i1'])], toT, {});
 
       expect(plan.skipped).toEqual([{ reason: 'wrong_type', count: 1 }]);
     });
 
     it('пара из доходов: wrong_type на обе половины', () => {
       const rows = pair(income('i1', 'A', 60), income('i2', 'B', 40));
-      const plan = planBulk([item(rows)], toT, {});
+      const plan = run([item(rows)], toT, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'wrong_type')).toBe(2);
     });
 
     it('приходы с нескольких позиций складываются в один счёт и валюту', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 10.1)), single(expense('e2', 'B', 20.2))],
         toT,
         {},
@@ -433,7 +441,7 @@ describe('planBulk', () => {
     const toB: BulkAction = { kind: 'account', accountId: 'B' };
 
     it('расход: старый счёт получает сумму обратно, новый списывается', () => {
-      const plan = planBulk([single(expense('e1', 'A', 100))], toB, {});
+      const plan = run([single(expense('e1', 'A', 100))], toB, {});
 
       expect(plan.writes).toEqual([{ kind: 'update', id: 'e1', changes: { accountId: 'B' } }]);
       expect(plan.balanceDeltas).toEqual([
@@ -443,21 +451,21 @@ describe('planBulk', () => {
     });
 
     it('доход: старый счёт теряет сумму, новый получает', () => {
-      const plan = planBulk([single(income('i1', 'A', 100, { currency: 'USD' }))], toB, {});
+      const plan = run([single(income('i1', 'A', 100, { currency: 'USD' }))], toB, {});
 
       expect(deltaOf(plan, 'A', 'USD')).toBe(-100);
       expect(deltaOf(plan, 'B', 'USD')).toBe(100);
     });
 
     it('перевод: transfer_not_movable', () => {
-      const plan = planBulk([single(transfer('t1', 'A', 'C', 100))], toB, {});
+      const plan = run([single(transfer('t1', 'A', 'C', 100))], toB, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'transfer_not_movable')).toBe(1);
     });
 
     it('строка уже на целевом счёте: same_account', () => {
-      const plan = planBulk([single(expense('e1', 'B', 100))], toB, {});
+      const plan = run([single(expense('e1', 'B', 100))], toB, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'same_account')).toBe(1);
@@ -466,7 +474,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина: переезжает она, группа остаётся', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'C', 40));
-      const plan = planBulk([item(rows, ['e1'])], toB, {});
+      const plan = run([item(rows, ['e1'])], toB, {});
 
       expect(plan.writes).toEqual([{ kind: 'update', id: 'e1', changes: { accountId: 'B' } }]);
       expect(plan.changed).toBe(1);
@@ -476,7 +484,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина, а вторая уже на целевом счёте: pair_on_target', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows, ['e1'])], toB, {});
+      const plan = run([item(rows, ['e1'])], toB, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'pair_on_target')).toBe(1);
@@ -485,7 +493,7 @@ describe('planBulk', () => {
 
     it('пара, выбранная половина уже на целевом счёте: same_account', () => {
       const rows = pair(expense('e1', 'B', 60), expense('e2', 'C', 40));
-      const plan = planBulk([item(rows, ['e1'])], toB, {});
+      const plan = run([item(rows, ['e1'])], toB, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'same_account')).toBe(1);
@@ -493,7 +501,7 @@ describe('planBulk', () => {
 
     it('пара, выбраны обе половины: pair_split, обе не переезжают', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'C', 40));
-      const plan = planBulk([item(rows, ['e1', 'e2'])], toB, {});
+      const plan = run([item(rows, ['e1', 'e2'])], toB, {});
 
       expect(plan.writes).toEqual([]);
       expect(plan.skipped).toEqual([{ reason: 'pair_split', count: 2 }]);
@@ -502,13 +510,13 @@ describe('planBulk', () => {
 
     it('пара, выбраны обе половины и одна уже на целевом счёте: тоже pair_split', () => {
       const rows = pair(expense('e1', 'B', 60), expense('e2', 'C', 40));
-      const plan = planBulk([item(rows, ['e1', 'e2'])], toB, {});
+      const plan = run([item(rows, ['e1', 'e2'])], toB, {});
 
       expect(plan.skipped).toEqual([{ reason: 'pair_split', count: 2 }]);
     });
 
     it('дельты нескольких позиций суммируются по счёту и валюте', () => {
-      const plan = planBulk(
+      const plan = run(
         [
           single(expense('e1', 'A', 100)),
           single(expense('e2', 'A', 50)),
@@ -527,11 +535,7 @@ describe('planBulk', () => {
     });
 
     it('расход и доход одной суммы между теми же счетами взаимно гасятся: нулевые записи опущены', () => {
-      const plan = planBulk(
-        [single(expense('e1', 'A', 100)), single(income('i1', 'A', 100))],
-        toB,
-        {},
-      );
+      const plan = run([single(expense('e1', 'A', 100)), single(income('i1', 'A', 100))], toB, {});
 
       expect(plan.changed).toBe(2);
       expect(plan.balanceDeltas).toEqual([]);
@@ -542,11 +546,7 @@ describe('planBulk', () => {
     const tag = (t: string): BulkAction => ({ kind: 'tag', tag: t });
 
     it('дописывает тег в описание', () => {
-      const plan = planBulk(
-        [single(expense('e1', 'A', 1, { description: 'обед' }))],
-        tag('кафе'),
-        {},
-      );
+      const plan = run([single(expense('e1', 'A', 1, { description: 'обед' }))], tag('кафе'), {});
 
       expect(plan.writes).toEqual([
         { kind: 'update', id: 'e1', changes: { description: 'обед #кафе' } },
@@ -555,7 +555,7 @@ describe('planBulk', () => {
     });
 
     it('вход нормализуется: #Кафе с пробелами пишется как #Кафе', () => {
-      const plan = planBulk([single(expense('e1', 'A', 1))], tag('  #Кафе '), {});
+      const plan = run([single(expense('e1', 'A', 1))], tag('  #Кафе '), {});
 
       expect(plan.writes).toEqual([
         { kind: 'update', id: 'e1', changes: { description: '#Кафе' } },
@@ -563,7 +563,7 @@ describe('planBulk', () => {
     });
 
     it('тег уже есть без учёта регистра и со знаком после: already_tagged', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 1, { description: 'обед #Кафе, с коллегами' }))],
         tag('кафе'),
         {},
@@ -574,7 +574,7 @@ describe('planBulk', () => {
     });
 
     it('#кафе2 не считается тегом #кафе: строка получает тег', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(expense('e1', 'A', 1, { description: 'обед #кафе2' }))],
         tag('кафе'),
         {},
@@ -586,7 +586,7 @@ describe('planBulk', () => {
     });
 
     it('переводы тоже получают тег', () => {
-      const plan = planBulk(
+      const plan = run(
         [single(transfer('t1', 'A', 'B', 10, 'UZS', 10, 'UZS', 'на карту'))],
         tag('копилка'),
         {},
@@ -599,7 +599,7 @@ describe('planBulk', () => {
 
     it('пара, выбрана одна половина: тег пишется в обе, в changed — только выбранная', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows, ['e2'])], tag('кафе'), {});
+      const plan = run([item(rows, ['e2'])], tag('кафе'), {});
 
       expect(plan.writes.map((w) => w.kind === 'update' && w.id)).toEqual(['e1', 'e2']);
       expect(plan.changed).toBe(1);
@@ -610,7 +610,7 @@ describe('planBulk', () => {
         expense('e1', 'A', 60, { description: 'обед #кафе' }),
         expense('e2', 'B', 40, { description: 'обед' }),
       );
-      const plan = planBulk([item(rows, ['e1'])], tag('кафе'), {});
+      const plan = run([item(rows, ['e1'])], tag('кафе'), {});
 
       expect(plan.writes.map((w) => w.kind === 'update' && w.id)).toEqual(['e2']);
       expect(plan.changed).toBe(0);
@@ -618,7 +618,7 @@ describe('planBulk', () => {
     });
 
     it('позиция с замком: locked', () => {
-      const plan = planBulk([item([expense('e1', 'A', 1)], undefined, true)], tag('кафе'), {});
+      const plan = run([item([expense('e1', 'A', 1)], undefined, true)], tag('кафе'), {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'locked')).toBe(1);
@@ -627,8 +627,8 @@ describe('planBulk', () => {
     it.each(['', '   ', '#', 'два слова', 'с.точкой', 'со,запятой', 'с)скобкой'])(
       'недопустимый тег %j: отказ всей операции, и при пустой выборке тоже',
       (bad) => {
-        expect(() => planBulk([], tag(bad), {})).toThrow(BadRequestException);
-        expect(() => planBulk([single(expense('e1', 'A', 1))], tag(bad), {})).toThrow(
+        expect(() => run([], tag(bad), {})).toThrow(BadRequestException);
+        expect(() => run([single(expense('e1', 'A', 1))], tag(bad), {})).toThrow(
           BadRequestException,
         );
       },
@@ -639,7 +639,7 @@ describe('planBulk', () => {
     const del: BulkAction = { kind: 'delete' };
 
     it('расход: счёт получает сумму обратно', () => {
-      const plan = planBulk([single(expense('e1', 'A', 100))], del, {});
+      const plan = run([single(expense('e1', 'A', 100))], del, {});
 
       expect(plan.writes).toEqual([{ kind: 'delete', id: 'e1' }]);
       expect(plan.changed).toBe(1);
@@ -647,17 +647,13 @@ describe('planBulk', () => {
     });
 
     it('доход: счёт теряет сумму', () => {
-      const plan = planBulk([single(income('i1', 'A', 100))], del, {});
+      const plan = run([single(income('i1', 'A', 100))], del, {});
 
       expect(plan.balanceDeltas).toEqual([{ accountId: 'A', currency: 'UZS', delta: -100 }]);
     });
 
     it('перевод: источник получает сумму, получатель теряет сумму прихода в своей валюте', () => {
-      const plan = planBulk(
-        [single(transfer('t1', 'A', 'B', 100, 'USD', 1250000, 'UZS'))],
-        del,
-        {},
-      );
+      const plan = run([single(transfer('t1', 'A', 'B', 100, 'USD', 1250000, 'UZS'))], del, {});
 
       expect(plan.balanceDeltas).toEqual([
         { accountId: 'A', currency: 'USD', delta: 100 },
@@ -667,7 +663,7 @@ describe('planBulk', () => {
 
     it('пара: удаляются обе половины, даже если выбрана одна; в changed — только выбранная', () => {
       const rows = pair(expense('e1', 'A', 60), expense('e2', 'B', 40));
-      const plan = planBulk([item(rows, ['e1'])], del, {});
+      const plan = run([item(rows, ['e1'])], del, {});
 
       expect(plan.writes).toEqual([
         { kind: 'delete', id: 'e1' },
@@ -679,7 +675,7 @@ describe('planBulk', () => {
     });
 
     it('позиции с замком не удаляются', () => {
-      const plan = planBulk([item([expense('e1', 'A', 5)], undefined, true)], del, {});
+      const plan = run([item([expense('e1', 'A', 5)], undefined, true)], del, {});
 
       expect(plan.writes).toEqual([]);
       expect(skippedOf(plan, 'locked')).toBe(1);
@@ -687,7 +683,7 @@ describe('planBulk', () => {
     });
 
     it('дельты разных позиций суммируются и взаимно гасящиеся записи опускаются', () => {
-      const plan = planBulk(
+      const plan = run(
         [
           single(expense('e1', 'A', 100)),
           single(income('i1', 'A', 100)),
@@ -705,11 +701,7 @@ describe('planBulk', () => {
     });
 
     it('суммы округляются до копеек: 0.1 + 0.2 даёт 0.3', () => {
-      const plan = planBulk(
-        [single(expense('e1', 'A', 0.1)), single(expense('e2', 'A', 0.2))],
-        del,
-        {},
-      );
+      const plan = run([single(expense('e1', 'A', 0.1)), single(expense('e2', 'A', 0.2))], del, {});
 
       expect(plan.balanceDeltas).toEqual([{ accountId: 'A', currency: 'UZS', delta: 0.3 }]);
     });
@@ -717,7 +709,7 @@ describe('planBulk', () => {
 
   describe('пропуски', () => {
     it('одинаковые причины с разных позиций складываются, порядок причин стабилен', () => {
-      const plan = planBulk(
+      const plan = run(
         [
           single(expense('e2', 'A', 1, { category: 'transport' })),
           single(income('i1', 'A', 1)),
@@ -761,7 +753,7 @@ describe('planBulk', () => {
         const items = selection();
         const rowCount = items.reduce((sum, it) => sum + it.selectedIds.length, 0);
 
-        const plan = planBulk(items, action, ctx);
+        const plan = run(items, action, ctx);
 
         const skippedCount = plan.skipped.reduce((sum, s) => sum + s.count, 0);
         expect(plan.changed + skippedCount).toBe(rowCount);
@@ -769,7 +761,7 @@ describe('planBulk', () => {
     });
 
     it('пустая выборка: пустой план', () => {
-      expect(planBulk([], { kind: 'delete' }, {})).toEqual({
+      expect(run([], { kind: 'delete' }, {})).toEqual({
         writes: [],
         changed: 0,
         skipped: [],

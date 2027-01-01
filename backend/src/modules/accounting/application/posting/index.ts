@@ -1,2 +1,2 @@
 export * from './posting';
-export * from './balance-ledger';
+export type { BalanceDelta } from './balance-ledger';
