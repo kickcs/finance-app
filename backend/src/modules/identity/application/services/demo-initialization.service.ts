@@ -321,7 +321,6 @@ export class DemoInitializationService {
     );
 
     await Promise.all(debts.map((debt) => this.debtRepository.save(debt)));
-    await this.eventPublisher.publishEventsFromMultiple(debts);
   }
 
   private async createPeople(userId: string, lang: string): Promise<void> {

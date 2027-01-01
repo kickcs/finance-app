@@ -1,7 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { DataSource } from 'typeorm';
-import { DomainEventPublisher } from '../../../../shared';
 import type { toTransactionResponse } from '../../../accounting/application/helpers/to-transaction-response';
 import { GetTransactionByIdQuery } from '../../../accounting/application/queries/get-transaction-by-id/get-transaction-by-id.query';
 import type { Debt } from '../../domain/aggregates/debt';
@@ -48,14 +47,12 @@ export class DebtIssuanceService {
     dataSource: DataSource,
     linkedRecords: LinkedRecordsService,
     settlement: DebtSettlementService,
-    private readonly eventPublisher: DomainEventPublisher,
   ) {
     this.deps = { debtRepository, commandBus, dataSource, linkedRecords, settlement };
   }
 
   async issue(command: IssueDebtCommand): Promise<IssueDebtResultDto> {
     const debt = await this.orRecorded(command.userId, issueDebt(this.deps, command));
-    await this.eventPublisher.publishEvents(debt);
     return {
       debt: DebtResponseMapper.toResponse(debt),
       transaction: debt.transactionId
@@ -66,9 +63,7 @@ export class DebtIssuanceService {
 
   /** Долг без своей операции или с операцией, которую клиент записал сам. */
   async record(command: CreateDebtCommand): Promise<DebtResponseDto> {
-    const debt = await recordDebt(this.deps, command);
-    await this.eventPublisher.publishEvents(debt);
-    return DebtResponseMapper.toResponse(debt);
+    return DebtResponseMapper.toResponse(await recordDebt(this.deps, command));
   }
 
   async edit(command: UpdateDebtCommand): Promise<DebtResponseDto> {
@@ -103,7 +98,6 @@ export class DebtIssuanceService {
     userId: string,
     debts: Debt[],
   ): Promise<SplitExpenseResultDto> {
-    for (const debt of debts) await this.eventPublisher.publishEvents(debt);
     return {
       transaction: await this.loadTransaction(transactionId, userId),
       debts: DebtResponseMapper.toResponseList(debts),
