@@ -231,19 +231,24 @@ export class DebtsController {
   async update(
     @CurrentUser('sub') userId: string,
     @Param('id') id: string,
-    @Body() dto: UpdateDebtDto,
+    @Body() { withinExpense, ...dto }: UpdateDebtDto,
   ): Promise<unknown> {
     return this.commandBus.execute(
-      new UpdateDebtCommand(id, userId, {
-        ...dto,
-        nextPaymentDate:
-          dto.nextPaymentDate !== undefined
-            ? dto.nextPaymentDate
-              ? new Date(dto.nextPaymentDate)
-              : null
-            : undefined,
-        createdAt: dto.createdAt ? new Date(dto.createdAt) : undefined,
-      }),
+      new UpdateDebtCommand(
+        id,
+        userId,
+        {
+          ...dto,
+          nextPaymentDate:
+            dto.nextPaymentDate !== undefined
+              ? dto.nextPaymentDate
+                ? new Date(dto.nextPaymentDate)
+                : null
+              : undefined,
+          createdAt: dto.createdAt ? new Date(dto.createdAt) : undefined,
+        },
+        withinExpense,
+      ),
     );
   }
 

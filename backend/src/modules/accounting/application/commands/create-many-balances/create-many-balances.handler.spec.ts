@@ -26,8 +26,7 @@ describe('CreateManyBalancesHandler', () => {
     findAllWithBalances: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),
-    exists: jest.fn(),
-    existsForUser: jest.fn(),
+    findOwner: jest.fn(),
     updateOrder: jest.fn(),
   };
 
@@ -45,7 +44,7 @@ describe('CreateManyBalancesHandler', () => {
   });
 
   it('should create multiple balances and return response', async () => {
-    mockAccountRepository.existsForUser.mockResolvedValue(true);
+    mockAccountRepository.findOwner.mockResolvedValue('user-1');
 
     const now = new Date();
     mockAccountBalanceRepository.createMany.mockResolvedValue([
@@ -75,8 +74,7 @@ describe('CreateManyBalancesHandler', () => {
   });
 
   it('should throw NotFoundException if account does not exist', async () => {
-    mockAccountRepository.existsForUser.mockResolvedValue(false);
-    mockAccountRepository.exists.mockResolvedValue(false);
+    mockAccountRepository.findOwner.mockResolvedValue(null);
 
     const command = new CreateManyBalancesCommand(
       'acc-nonexistent',
@@ -88,8 +86,7 @@ describe('CreateManyBalancesHandler', () => {
   });
 
   it('should throw ForbiddenException if account belongs to different user', async () => {
-    mockAccountRepository.existsForUser.mockResolvedValue(false);
-    mockAccountRepository.exists.mockResolvedValue(true);
+    mockAccountRepository.findOwner.mockResolvedValue('user-1');
 
     const command = new CreateManyBalancesCommand(
       'acc-1',

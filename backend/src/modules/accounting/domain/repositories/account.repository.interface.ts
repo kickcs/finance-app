@@ -25,8 +25,10 @@ export interface IAccountRepository {
   /** Pass `manager` to participate in an open DB transaction. */
   save(account: Account, manager?: EntityManager): Promise<Account>;
   delete(id: string, manager?: EntityManager): Promise<void>;
-  /** Внутри открытой транзакции передавайте `manager`: иначе запрос займёт второе соединение пула. */
-  exists(id: string, manager?: EntityManager): Promise<boolean>;
-  existsForUser(id: string, userId: string, manager?: EntityManager): Promise<boolean>;
+  /**
+   * Чей счёт; `null` — счёта нет. Внутри открытой транзакции передавайте `manager`: иначе запрос
+   * займёт второе соединение пула.
+   */
+  findOwner(id: string, manager?: EntityManager): Promise<string | null>;
   updateOrder(accountIds: string[]): Promise<void>;
 }

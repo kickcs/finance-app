@@ -9,8 +9,8 @@ interface ReturnsScope {
 }
 
 /**
- * Возвраты по Долгам, начатым операцией `alias`: связь через `debt_id`, у старых записей — через
- * закрывающую операцию. Развёрнуто в OR, а не в COALESCE, чтобы работали индексы `debts`.
+ * Возвраты по Долгам, начатым операцией `alias`: не все связи Долга (их список — `debt-links`), а
+ * только платежи, у старых долгов — закрытие. OR, а не COALESCE, чтобы работали индексы `debts`.
  */
 function ownReturnedSql(alias: string, scope: ReturnsScope): string {
   return `COALESCE((

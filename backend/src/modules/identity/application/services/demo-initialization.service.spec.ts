@@ -82,7 +82,6 @@ describe('DemoInitializationService', () => {
 
   const mockEventPublisher = {
     publishEvents: jest.fn().mockResolvedValue(undefined),
-    publishEventsFromMultiple: jest.fn().mockResolvedValue(undefined),
   };
 
   const mockI18n = {
@@ -121,7 +120,6 @@ describe('DemoInitializationService', () => {
     mockPersonRepo.save.mockImplementation((person: AnyObject) => Promise.resolve(person));
     mockTransactionRepo.saveMany.mockResolvedValue(undefined);
     mockEventPublisher.publishEvents.mockResolvedValue(undefined);
-    mockEventPublisher.publishEventsFromMultiple.mockResolvedValue(undefined);
   });
 
   it('should call i18n.translate for all three demo account names', async () => {

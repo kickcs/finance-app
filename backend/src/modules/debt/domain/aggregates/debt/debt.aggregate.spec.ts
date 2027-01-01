@@ -62,13 +62,6 @@ describe('Debt Aggregate', () => {
       expect(debt.accountId).toBe('account-1');
     });
 
-    it('should emit DebtCreatedEvent on creation', () => {
-      const debt = Debt.create(defaultProps);
-      const events = debt.domainEvents;
-      expect(events).toHaveLength(1);
-      expect(events[0].eventName).toBe('debt.created');
-    });
-
     it('should trim person name', () => {
       const debt = Debt.create({ ...defaultProps, personName: '  John Doe  ' });
       expect(debt.personName).toBe('John Doe');
@@ -100,26 +93,14 @@ describe('Debt Aggregate', () => {
   describe('makePayment', () => {
     it('should reduce remaining amount by payment', () => {
       const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
 
       debt.makePayment(300);
 
       expect(debt.remainingAmountValue).toBe(700);
     });
 
-    it('should emit DebtPaymentMadeEvent', () => {
-      const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
-
-      debt.makePayment(300);
-
-      const events = debt.domainEvents;
-      expect(events.some((e) => e.eventName === 'debt.payment-made')).toBe(true);
-    });
-
     it('should auto-close debt when remaining reaches zero', () => {
       const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
 
       debt.makePayment(1000);
 
@@ -130,23 +111,11 @@ describe('Debt Aggregate', () => {
 
     it('should auto-close debt when payment exceeds remaining', () => {
       const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
 
       debt.makePayment(1500);
 
       expect(debt.isClosed).toBe(true);
       expect(debt.remainingAmountValue).toBe(0);
-    });
-
-    it('should emit both payment and closed events when auto-closing', () => {
-      const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
-
-      debt.makePayment(1000);
-
-      const events = debt.domainEvents;
-      expect(events.some((e) => e.eventName === 'debt.payment-made')).toBe(true);
-      expect(events.some((e) => e.eventName === 'debt.closed')).toBe(true);
     });
 
     it('should throw error when making payment on closed debt', () => {
@@ -162,34 +131,12 @@ describe('Debt Aggregate', () => {
   describe('close', () => {
     it('should close an open debt', () => {
       const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
 
       debt.close();
 
       expect(debt.isClosed).toBe(true);
       expect(debt.remainingAmountValue).toBe(0);
       expect(debt.closedAt).toBeInstanceOf(Date);
-    });
-
-    it('should emit DebtClosedEvent', () => {
-      const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
-
-      debt.close();
-
-      const events = debt.domainEvents;
-      expect(events).toHaveLength(1);
-      expect(events[0].eventName).toBe('debt.closed');
-    });
-
-    it('should not emit event if already closed (idempotent)', () => {
-      const debt = Debt.create(defaultProps);
-      debt.close();
-      debt.clearDomainEvents();
-
-      debt.close();
-
-      expect(debt.domainEvents).toHaveLength(0);
     });
   });
 
@@ -238,7 +185,6 @@ describe('Debt Aggregate', () => {
 
     it('should close debt when isClosed is set to true via update', () => {
       const debt = Debt.create(defaultProps);
-      debt.clearDomainEvents();
       debt.update({ isClosed: true });
 
       expect(debt.isClosed).toBe(true);

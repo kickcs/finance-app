@@ -1,27 +1,13 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { type IAccountRepository } from '../../domain/repositories/account.repository.interface';
+import { assertAccountOwner } from './account-rows';
 
-/**
- * Verifies that the account exists and belongs to the given user.
- * Uses a lightweight COUNT query instead of full entity hydration.
- */
+/** Счёт есть и принадлежит пользователю; иначе 404 или 403. */
 export async function assertAccountOwnership(
   accountRepository: IAccountRepository,
   accountId: string,
   userId: string,
   manager?: EntityManager,
 ): Promise<void> {
-  const existsForUser = await accountRepository.existsForUser(accountId, userId, manager);
-
-  if (existsForUser) return;
-
-  // Distinguish "not found" from "wrong user" for proper HTTP status
-  const exists = await accountRepository.exists(accountId, manager);
-
-  if (!exists) {
-    throw new NotFoundException('Account not found');
-  }
-
-  throw new ForbiddenException('Access denied');
+  assertAccountOwner(await accountRepository.findOwner(accountId, manager), userId);
 }

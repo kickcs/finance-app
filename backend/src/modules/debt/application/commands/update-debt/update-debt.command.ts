@@ -18,5 +18,7 @@ export class UpdateDebtCommand {
       /** Комиссия за выдачу: меняет и число на долге, и его расходную запись. */
       feeAmount?: number;
     },
+    /** Доля участника вместе с остальными должна уложиться в расход; прежний клиент шлёт без этого. */
+    public readonly withinExpense: boolean = false,
   ) {}
 }

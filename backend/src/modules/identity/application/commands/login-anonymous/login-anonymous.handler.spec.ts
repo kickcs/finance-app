@@ -22,7 +22,6 @@ describe('LoginAnonymousHandler', () => {
   };
   const mockEventPublisher = {
     publishEvents: jest.fn(),
-    publishEventsFromMultiple: jest.fn(),
   };
   const mockDemoInitService = {
     initializeDemoData: jest.fn(),

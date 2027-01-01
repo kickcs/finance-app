@@ -4,16 +4,23 @@ import type { Debt } from '../../domain/aggregates/debt';
 import { UpdateTransactionCommand } from '../../../accounting/application/commands/update-transaction/update-transaction.command';
 import { changeAmount, changeDirection } from '../change-debt';
 import type { UpdateDebtCommand } from '../commands/update-debt/update-debt.command';
-import { lockRecordsWithAccounts } from '../record-locks';
+import { assertSharesFit } from '../linked-records';
+import {
+  findRecord,
+  findRecordParts,
+  lockRecordsWithAccounts,
+  type LedgerRecord,
+} from '../record-locks';
 import { loadOwnedDebt, lockDebts } from '../debt-lock';
 import { changeFee } from './debt-fee';
 import { assertOwnAccount, assertOwnRecords } from './issue-debt';
 import { issueRecordOf } from './issue-record';
 import type { IssuanceDeps } from './issuance-deps';
+import { sharesOf } from './split-expense';
 
 /** Правка Долга вместе с его операцией и комиссией: одна транзакция под замком долга. */
 export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promise<Debt> {
-  const { id, userId, data } = command;
+  const { id, userId, data, withinExpense } = command;
   const { debtRepository, commandBus } = deps;
 
   return deps.dataSource.transaction(async (manager) => {
@@ -24,9 +31,10 @@ export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promis
       await assertOwnAccount(manager, userId, data.accountId);
     }
 
+    const source = withinExpense ? await expensePartsOf(manager, debt) : [];
     const records = await lockRecordsWithAccounts(
       manager,
-      [debt.transactionId, debt.feeTransactionId],
+      [debt.transactionId, debt.feeTransactionId, ...source.map((part) => part.id)],
       [debt.accountId, data.accountId],
     );
     // Ссылка бывает висячей: запись удалили до того, как Долг стал следить за ней.
@@ -39,6 +47,8 @@ export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promis
     const before = snapshotOf(debt);
     applyChanges(debt, data);
     const changes = changesSince(before, debt);
+    const expense = records.find((record) => record.id === source[0]?.id);
+    if (expense) await assertShareFits(deps, expense, debt, manager);
 
     if (issue && Object.keys(changes).length > 0) {
       await commandBus.execute(
@@ -62,6 +72,29 @@ export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promis
     );
     return debtRepository.save(debt, manager);
   });
+}
+
+/** Расход, из которого выделена доля, со второй частью оплаты. */
+async function expensePartsOf(manager: EntityManager, debt: Debt): Promise<LedgerRecord[]> {
+  const { sourceTransactionId } = debt;
+  const expense = sourceTransactionId && (await findRecord(manager, sourceTransactionId));
+  return expense ? findRecordParts(manager, expense) : [];
+}
+
+/** Остальные доли читаются без замка: взятый после операций, он нарушил бы порядок замков. */
+async function assertShareFits(
+  { linkedRecords }: IssuanceDeps,
+  expense: LedgerRecord,
+  debt: Debt,
+  manager: EntityManager,
+): Promise<void> {
+  const before = await linkedRecords.debtsUnder(expense.id, expense, debt.userId, manager);
+  const after = before.map((share) => (share.id === debt.id ? debt : share));
+  assertSharesFit(
+    await sharesOf(manager, expense, after),
+    expense.currency,
+    await sharesOf(manager, expense, before),
+  );
 }
 
 /** То, что Долг делит со своей операцией. */
