@@ -11,7 +11,7 @@ import {
   type CloseAllBody,
   type MockDebtResponse,
 } from '@/test/mocks/handlers/debts';
-import { debtQueryKeys, type Debt } from '@/entities/debt';
+import { debtQueryKeys, foldDebtsIntoPeople, type Debt } from '@/entities/debt';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { hasSharedElement } from '@/shared/lib/view-transition';
@@ -99,7 +99,10 @@ const routes = [
 
 let wrapper: ReturnType<typeof renderWithProviders> | null = null;
 
-async function render({ cached = [tickets, laptop, counter] as Debt[] | null } = {}) {
+async function render({
+  cached = [tickets, laptop, counter] as Debt[] | null,
+  person = 'Алексей',
+} = {}) {
   // Кэш живёт, пока тест не кончится: иначе gcTime 0 снёс бы его до монтирования.
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity, staleTime: Infinity } },
@@ -109,7 +112,7 @@ async function render({ cached = [tickets, laptop, counter] as Debt[] | null } =
   const router = createTestRouter(routes);
   await router.push({
     name: 'debt-person',
-    params: { person: 'Алексей' },
+    params: { person },
     query: { direction: 'given' },
   });
   wrapper = renderWithProviders(DebtPersonPage, {
@@ -196,6 +199,27 @@ describe('DebtPersonPage', () => {
     expect(rows[1].text().replace(/\s+/g, ' ')).toContain('из 2 400 000');
     expect(rows[0].text()).not.toContain('из ');
     expect(text('debt-meter')).toContain('Вернул 500 000 из 3 400 000');
+  });
+
+  it('имя в другом регистре — тот же человек: сумма равна строке списка', async () => {
+    const debts = [
+      makeDebt({ id: 'i1', person_name: 'Иван', remaining_amount: 300_000 }),
+      makeDebt({ id: 'i2', person_name: ' иван ', remaining_amount: 200_000 }),
+      makeDebt({ id: 'p1', person_name: 'Пётр', remaining_amount: 70_000 }),
+      makeDebt({ id: 'i3', person_name: 'ИВАН', is_closed: true, remaining_amount: 0 }),
+    ];
+    const [open, settled] = [debts.slice(0, 3), debts.slice(3)];
+    server.use(
+      http.get('*/api/debts', ({ request }) =>
+        HttpResponse.json(byStatus(request, open.map(toResponse), settled.map(toResponse))),
+      ),
+    );
+    await render({ cached: open, person: 'иван' });
+    await flushPromises();
+
+    const row = foldDebtsIntoPeople(open, (amount) => amount).find((p) => p.key === 'иван')!;
+    expect(row.net).toBe(500_000);
+    expect(text('person-note-amount')).toBe('500 000 UZS');
   });
 
   it('встречный долг — строкой с «Зачесть»', async () => {

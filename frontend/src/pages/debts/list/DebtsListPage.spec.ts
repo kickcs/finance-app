@@ -656,6 +656,15 @@ describe('DebtsListPage', () => {
       expect(wrapper.find('[data-testid="settle-all-btn"]').exists()).toBe(false);
     });
 
+    it('имя фильтра в другом регистре находит того же человека', async () => {
+      const takenFromAlexei = { ...mockTakenDebtResponse, personName: 'Алексей' };
+      settlingServer([...alexeiDebts, takenFromAlexei]);
+      setIsDesktopForTests(true);
+      const { wrapper } = await renderPage({ person: 'алексей' });
+
+      expect(wrapper.find('[data-testid="offset-debts-btn"]').exists()).toBe(true);
+    });
+
     it('mutual debts in different currencies: the pair settles the side the balance leans to', async () => {
       // Встречный долг мелкий — нетто склоняется к «вам должны».
       const takenFromAlexei = {

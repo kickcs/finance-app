@@ -80,7 +80,7 @@ function setAmountInputRef(id: string) {
 }
 
 function findPerson(name: string) {
-  return people.value.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  return people.value.find((p) => personKey(p.name) === personKey(name));
 }
 
 /**

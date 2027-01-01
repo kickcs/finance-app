@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { UIcon, UInput, InitialAvatar } from '@/shared/ui';
+import { personKey } from '../lib/personKey';
 import { rankPeopleByUsage, type DebtUsage } from '../lib/rankPeopleByUsage';
 import type { Person } from '../model/types';
 
@@ -57,7 +58,7 @@ const filteredPeople = computed(() => {
 const canSave = computed(() => {
   const trimmed = props.modelValue.trim();
   if (!trimmed) return false;
-  return !props.people.some((p) => p.name.toLowerCase() === trimmed.toLowerCase());
+  return !props.people.some((p) => personKey(p.name) === personKey(trimmed));
 });
 
 const showList = computed(() => {

@@ -1,3 +1,4 @@
+import { personKey } from '@/entities/person/lib/personKey';
 import { isPastDate } from '@/shared/lib/date';
 import type { Debt } from '@/shared/api/database.types';
 
@@ -29,6 +30,11 @@ export function buildDebtName(direction: DebtDirection, personName: string): str
 
 export function getDebtDisplayName(debt: Debt): string {
   return debt.person_name?.trim() || debt.name.trim();
+}
+
+/** Чей это долг: «Иван» и « иван» — один человек. */
+export function isDebtOf(debt: Debt, personName: string): boolean {
+  return personKey(getDebtDisplayName(debt)) === personKey(personName);
 }
 
 /** Скрытый долг прячет имя человека везде, где долг показан. */

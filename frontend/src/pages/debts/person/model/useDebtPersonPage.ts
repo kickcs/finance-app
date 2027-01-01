@@ -4,8 +4,8 @@ import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { goBackOr, usePageTransitionDone } from '@/app/router';
 import { useAccounts } from '@/entities/account';
 import {
-  getDebtDisplayName,
   getDebtSplit,
+  isDebtOf,
   sortDebtsOldestFirst,
   sumByCurrency,
   useDebts,
@@ -49,7 +49,7 @@ export function useDebtPersonPage() {
   const { debts: active, isPending: activePending } = useDebts(userId, { status: 'active' });
 
   const personDebts = computed(() =>
-    active.value.filter((d) => !d.is_closed && getDebtDisplayName(d) === personName.value),
+    active.value.filter((d) => !d.is_closed && isDebtOf(d, personName.value)),
   );
   const debts = computed(() =>
     sortDebtsOldestFirst(personDebts.value.filter((d) => d.debt_type === direction.value)),
@@ -64,9 +64,7 @@ export function useDebtPersonPage() {
   });
   const counterDebts = computed(() => personDebts.value.filter((d) => d.debt_type === other.value));
   const closedDebts = computed(() =>
-    closed.value.filter(
-      (d) => d.debt_type === direction.value && getDebtDisplayName(d) === personName.value,
-    ),
+    closed.value.filter((d) => d.debt_type === direction.value && isDebtOf(d, personName.value)),
   );
 
   /** Пустой экран — только когда спросить больше некого: ни открытых, ни закрытых. */

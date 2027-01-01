@@ -12,6 +12,7 @@ import {
   type PersonDebtSummary,
 } from '@/entities/debt';
 import { useAccounts } from '@/entities/account';
+import { personKey } from '@/entities/person';
 import { useOffsetDebts } from '@/features/offset-debts';
 import { useDebtSettleFlow } from '@/features/pay-debt';
 import { buildSharePayload, selectShareableDebts } from '@/features/share-debts';
@@ -109,7 +110,8 @@ export function useDebtsPage() {
   // группы, так что в `people` он единственный.
   const filteredPerson = computed<PersonDebtSummary | null>(() => {
     if (!personFilter.value) return null;
-    return people.value.find((p) => p.personName === personFilter.value) ?? null;
+    const key = personKey(personFilter.value);
+    return people.value.find((p) => p.key === key) ?? null;
   });
 
   const mutualPositions = computed<MutualPosition[]>(() => filteredPerson.value?.mutual ?? []);
