@@ -9,10 +9,10 @@ import {
   shrinkSummaryCaches,
   type BulkSelection,
   type TransactionFilters,
-  refreshAfterOperation,
 } from '@/entities/transaction';
 import { queryClient } from '@/shared/api/queryClient';
 import { getServerErrorMessage, wasRejected } from '@/shared/api/http';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { onBeforeSignOut } from '@/shared/api/signOutHook';
 import { detachedTimeout } from '@/shared/lib/composables/detachedTimeout';
 import { useToast, type ToastOptions } from '@/shared/ui';
@@ -101,7 +101,7 @@ async function submit(entry: PendingDelete, keepalive: boolean) {
       action: wasRejected(e) ? undefined : { label: 'Повторить', onClick: () => resubmit(request) },
     });
   }
-  void refreshAfterOperation(queryClient, entry.userId);
+  void invalidateDebtRelated(queryClient, entry.userId);
 }
 
 function resubmit(entry: PendingDelete) {

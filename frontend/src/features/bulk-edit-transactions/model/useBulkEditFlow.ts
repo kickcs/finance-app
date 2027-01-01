@@ -7,9 +7,9 @@ import {
   type BulkSelection,
   type TransactionFilters,
   type TransactionsSummary,
-  refreshAfterOperation,
 } from '@/entities/transaction';
 import { HttpError, getServerErrorMessage } from '@/shared/api/http';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { queryClient } from '@/shared/api/queryClient';
 import { useToast } from '@/shared/ui';
 import { actionTexts } from './bulkTexts';
@@ -165,7 +165,8 @@ export function useBulkEditFlow(options: BulkEditFlowOptions) {
 
   async function refreshCaches() {
     const uid = toValue(options.userId);
-    if (uid) await refreshAfterOperation(queryClient, uid);
+    // Среди операций бывает комиссия Долга — экран долга читает её же.
+    if (uid) await invalidateDebtRelated(queryClient, uid);
   }
 
   async function undo(token: string): Promise<boolean> {
