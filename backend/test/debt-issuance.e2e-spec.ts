@@ -979,6 +979,23 @@ describe('Выдача и правка Долга', () => {
       expect(await debts()).toHaveLength(1);
     });
 
+    it('счёт удалён: причина по-русски при любой записи и правке', async () => {
+      const { debt } = await issue({ transactionId: null });
+      const accountId = randomUUID();
+
+      const refused = [
+        await ctx.post('/debts/issue', issueBody({ accountId })),
+        await ctx.post('/debts/issue', issueBody({ accountId, transactionId: null })),
+        await ctx.post('/debts', body({ accountId })),
+        await editDebt(debt.id, { accountId }),
+      ];
+
+      for (const res of refused) {
+        expect(res.status).toBe(404);
+        expect((res.body as { message: string }).message).toBe('Счёт не найден');
+      }
+    });
+
     it('операции, на которую ссылаются, нет или она чужая — 404 вместо висячего долга', async () => {
       const { transaction } = await split({ participants: [] });
       await ctx.dataSource

@@ -21,6 +21,6 @@ export async function findAccountOwner(db: Db, accountId: string): Promise<strin
 }
 
 export function assertAccountOwner(owner: string | null, userId: string): void {
-  if (owner === null) throw new NotFoundException('Account not found');
+  if (owner === null) throw new NotFoundException('Счёт не найден');
   if (owner !== userId) throw new ForbiddenException('Access denied');
 }

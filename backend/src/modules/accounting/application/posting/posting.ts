@@ -155,7 +155,7 @@ export class Posting {
     if (loaded) return loaded;
 
     const account = await this.accountRepository.findByIdForUpdate(accountId, this.manager);
-    if (!account) throw new NotFoundException('Account not found');
+    if (!account) throw new NotFoundException('Счёт не найден');
     if (account.userId !== this.userId) {
       throw new ForbiddenException('Account does not belong to user');
     }
