@@ -82,6 +82,8 @@ export interface BulkSelectionResult {
   foreignIds: string[];
   /** Для `filter`: подходящих строк больше `maxRows`; `selected` пуст. */
   overLimit: boolean;
+  /** Пока ждали замков, у оплаты появилась вторая часть, и она не заперта: писать нельзя. */
+  changedMeanwhile: boolean;
 }
 
 export type PeriodUnit = 'day' | 'week' | 'month';
@@ -158,8 +160,8 @@ export interface ITransactionRepository {
   ): Promise<Transaction | null>;
 
   /**
-   * Выборка массовой правки теми же условиями, что у ленты и итога. С `lock` строки и вторые
-   * половины пар запираются в порядке id (нужна открытая транзакция), без него — чтение для предпросмотра.
+   * Выборка массовой правки теми же условиями, что у ленты и итога. С `lock` строки и вторые половины
+   * пар сначала запираются в порядке id, потом читаются (нужна открытая транзакция БД).
    */
   findForBulk(
     userId: string,

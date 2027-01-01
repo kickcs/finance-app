@@ -329,52 +329,46 @@ export class TransactionRepository implements ITransactionRepository {
     manager: EntityManager,
     options: { lock: boolean },
   ): Promise<BulkSelectionResult> {
-    const result: BulkSelectionResult = {
+    const nothing: BulkSelectionResult = {
       selected: [],
       siblings: [],
       missingIds: [],
       foreignIds: [],
       overLimit: false,
+      changedMeanwhile: false,
     };
+    const maxRows = selection.kind === 'filter' ? selection.maxRows : Infinity;
+    if (selection.kind === 'ids' && selection.ids.length === 0) return nothing;
 
-    if (selection.kind === 'filter') {
-      // Один лишний ряд нужен, чтобы отличить «ровно предел» от «больше предела».
-      const query = this.applyFilter(
-        this.bulkQuery(manager, options.lock).where('t.userId = :userId', { userId }),
-        selection.filter,
-      ).limit(selection.maxRows + 1);
-      const rows = await this.readWithBulkLocked(query);
-      if (rows.length > selection.maxRows) {
-        return { ...result, overLimit: true };
-      }
-      result.selected = rows;
-    } else {
-      const ids = [...new Set(selection.ids)];
-      result.selected =
-        ids.length === 0
-          ? []
-          : await this.readWithBulkLocked(
-              this.bulkQuery(manager, options.lock)
-                .where('t.id IN (:...ids)', { ids })
-                .andWhere('t.userId = :userId', { userId }),
-            );
-      const found = new Set(result.selected.map((row) => row.transaction.id));
-      const absent = ids.filter((id) => !found.has(id));
-      if (absent.length > 0) {
-        // Чужие и несуществующие id различаются: первым отвечают 403, вторым — 409.
-        const existing = await this.repo(manager)
-          .createQueryBuilder('t')
-          .select('t.id', 'id')
-          .where('t.id IN (:...absent)', { absent })
-          .getRawMany<{ id: string }>();
-        const foreign = new Set(existing.map((row) => row.id));
-        result.foreignIds = absent.filter((id) => foreign.has(id));
-        result.missingIds = absent.filter((id) => !foreign.has(id));
-      }
+    let lockedIds: string[] | null = null;
+    if (options.lock) {
+      const candidates = await this.bulkQuery(userId, selection, manager)
+        .select('t.id', 'id')
+        .getRawMany<{ id: string }>();
+      if (candidates.length > maxRows) return { ...nothing, overLimit: true };
+      lockedIds = await this.lockWithSiblings(
+        candidates.map((row) => row.id),
+        userId,
+        manager,
+      );
     }
 
-    result.siblings = await this.findBulkSiblings(userId, result.selected, manager, options.lock);
-    return result;
+    // Строки и признаки читаются заново, когда замки уже взяты: пока их ждали, расход могли разделить.
+    const query = this.bulkQuery(userId, selection, manager);
+    if (lockedIds) query.andWhere('t.id = ANY(:lockedIds)', { lockedIds });
+    const selected = await this.readWithBulkLocked(query);
+    if (selected.length > maxRows) return { ...nothing, overLimit: true };
+
+    const siblings = await this.findBulkSiblings(userId, selected, manager);
+    const locked = new Set(lockedIds);
+    return {
+      ...nothing,
+      selected,
+      siblings,
+      ...(selection.kind === 'ids' ? await this.findAbsent(selection.ids, selected, manager) : {}),
+      changedMeanwhile:
+        lockedIds !== null && siblings.some((row) => !locked.has(row.transaction.id)),
+    };
   }
 
   async findByIdsForUpdate(
@@ -393,17 +387,60 @@ export class TransactionRepository implements ITransactionRepository {
     return entities.map((entity) => TransactionMapper.toDomain(entity));
   }
 
-  /** Основа запросов массовой правки: порядок по id и запирание строк `t`. */
+  /** Строки выборки массовой правки по возрастанию id. */
   private bulkQuery(
+    userId: string,
+    selection: BulkSelection,
     manager: EntityManager,
-    lock: boolean,
   ): SelectQueryBuilder<TransactionOrmEntity> {
-    const query = this.repo(manager).createQueryBuilder('t').orderBy('t.id', 'ASC');
-    if (lock) {
-      // Один порядок id у всех массовых операций: пересекающиеся выборки не ждут друг друга по кругу.
-      query.setLock('pessimistic_write', undefined, ['t']);
+    const query = this.repo(manager)
+      .createQueryBuilder('t')
+      .where('t.userId = :userId', { userId })
+      .orderBy('t.id', 'ASC');
+    if (selection.kind === 'ids') {
+      return query.andWhere('t.id = ANY(:ids)', { ids: selection.ids });
     }
-    return query;
+    // Один лишний ряд нужен, чтобы отличить «ровно предел» от «больше предела».
+    return this.applyFilter(query, selection.filter).limit(selection.maxRows + 1);
+  }
+
+  /** Запирает строки и вторые половины их пар одним запросом по id, как все операции; отдаёт все id. */
+  private async lockWithSiblings(
+    ids: string[],
+    userId: string,
+    manager: EntityManager,
+  ): Promise<string[]> {
+    const rows = await manager.query<{ id: string }[]>(
+      `SELECT id FROM transactions
+       WHERE user_id = $2 AND (id = ANY($1::uuid[]) OR payment_group_id IN (
+         SELECT payment_group_id FROM transactions WHERE id = ANY($1::uuid[])
+       ))
+       ORDER BY id FOR UPDATE`,
+      [ids, userId],
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /** Ненайденные id: чужие и несуществующие различаются — первым отвечают 403, вторым 409. */
+  private async findAbsent(
+    ids: readonly string[],
+    selected: BulkRow[],
+    manager: EntityManager,
+  ): Promise<Pick<BulkSelectionResult, 'missingIds' | 'foreignIds'>> {
+    const found = new Set(selected.map((row) => row.transaction.id));
+    const absent = [...new Set(ids)].filter((id) => !found.has(id));
+    if (absent.length === 0) return { missingIds: [], foreignIds: [] };
+
+    const existing = await this.repo(manager)
+      .createQueryBuilder('t')
+      .select('t.id', 'id')
+      .where('t.id = ANY(:absent)', { absent })
+      .getRawMany<{ id: string }>();
+    const foreign = new Set(existing.map((row) => row.id));
+    return {
+      foreignIds: absent.filter((id) => foreign.has(id)),
+      missingIds: absent.filter((id) => !foreign.has(id)),
+    };
   }
 
   /** Строки запроса по `t` и признак «вне правки», посчитанный в том же запросе. */
@@ -422,12 +459,11 @@ export class TransactionRepository implements ITransactionRepository {
     }));
   }
 
-  /** Вторые половины пар: замок у них свой, долг может ссылаться на любую из частей. */
+  /** Вторые половины пар, которых нет в выборке: долг может ссылаться на любую из частей. */
   private async findBulkSiblings(
     userId: string,
     selected: BulkRow[],
     manager: EntityManager,
-    lock: boolean,
   ): Promise<BulkRow[]> {
     const groupIds = [
       ...new Set(
@@ -439,9 +475,11 @@ export class TransactionRepository implements ITransactionRepository {
     if (groupIds.length === 0) return [];
 
     const rows = await this.readWithBulkLocked(
-      this.bulkQuery(manager, lock)
+      this.repo(manager)
+        .createQueryBuilder('t')
         .where('t.paymentGroupId IN (:...groupIds)', { groupIds })
-        .andWhere('t.userId = :userId', { userId }),
+        .andWhere('t.userId = :userId', { userId })
+        .orderBy('t.id', 'ASC'),
     );
     const selectedIds = new Set(selected.map((row) => row.transaction.id));
     return rows.filter((row) => !selectedIds.has(row.transaction.id));

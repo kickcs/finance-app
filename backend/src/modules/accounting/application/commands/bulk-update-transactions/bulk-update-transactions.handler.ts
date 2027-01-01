@@ -17,6 +17,7 @@ import {
   type BulkWrite,
 } from './bulk-plan';
 import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
+import { RecordChangedException } from '../../helpers/lock-transaction';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
 import { bulkUndoKey, signBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
 import { snapshotRow } from '../../bulk/bulk-row-state';
@@ -79,6 +80,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
           ? await this.linkedRecords.lockFees(userId, manager)
           : null;
       const loaded = await this.loadSelection(command, manager);
+      if (loaded.changedMeanwhile) throw new RecordChangedException();
       const items = this.toItems(loaded);
       const plan = planBulk(items, action, context);
       if (dryRun) return toResult(plan);

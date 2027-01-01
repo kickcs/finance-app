@@ -63,7 +63,8 @@ export async function setupHistoryTestContext(timezone?: string): Promise<Histor
       transformOptions: { enableImplicitConversion: false },
     }),
   );
-  await app.init();
+  // Один слушающий сервер на тест: иначе supertest закрывает его после первого из одновременных запросов.
+  await app.listen(0, '127.0.0.1');
 
   const dataSource = app.get(DataSource);
   const userId = randomUUID();
