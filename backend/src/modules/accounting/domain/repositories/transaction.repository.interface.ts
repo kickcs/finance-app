@@ -144,7 +144,6 @@ export interface ITransactionRepository {
   deleteMany(ids: readonly string[], manager?: EntityManager): Promise<void>;
   deleteByAccountId(accountId: string, manager?: EntityManager): Promise<void>;
   countByAccountId(accountId: string): Promise<number>;
-  exists(id: string): Promise<boolean>;
   /**
    * Вторые части оплат с двух счетов одним запросом: id транзакции → её пара.
    * Строки без группы и без найденной пары в карту не попадают.
@@ -181,12 +180,6 @@ export interface ITransactionRepository {
     options: PaginationOptions,
   ): Promise<PaginatedResult<TransactionWithReturns>>;
   getSummary(userId: string, filter: TransactionFilter): Promise<TransactionsSummary>;
-  searchPaginated(
-    userId: string,
-    searchTerm: string,
-    pageSize: number,
-    cursor?: { date: string; createdAt: string; id?: string },
-  ): Promise<PaginatedResult<Transaction>>;
   getByAccountPaginated(
     accountId: string,
     pageSize: number,

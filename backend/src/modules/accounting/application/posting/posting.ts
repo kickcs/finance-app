@@ -10,10 +10,7 @@ import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
 } from '../../domain/repositories/transaction.repository.interface';
-import {
-  BalanceCalculationService,
-  type BalanceEffect,
-} from '../../domain/services/balance-calculation.service';
+import { balanceEffects, type BalanceEffect } from '../../domain/services';
 import { UsdValuationService } from '../../../crypto/application/services/usd-valuation.service';
 import { assertAccountOwnership } from '../helpers/assert-account-ownership';
 import { BalanceLedger } from './balance-ledger';
@@ -166,7 +163,7 @@ export class Posting {
 /** Информационная запись остатков не двигает. */
 function effectsOf(record: Transaction): BalanceEffect[] {
   if (record.isInformational) return [];
-  return BalanceCalculationService.balanceEffects({
+  return balanceEffects({
     type: record.typeValue,
     accountId: record.accountId,
     amount: record.amountValue,

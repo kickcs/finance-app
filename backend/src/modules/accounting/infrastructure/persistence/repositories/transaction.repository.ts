@@ -42,7 +42,7 @@ const TAG_END = `(?:[${TAG_BOUNDARY_CHARS}]|$)`;
 
 // Знак суммы для итога: доход плюс, расход минус, корректировка по направлению (`is_debt_related`
 // у неё значит «минус»); перевод и информационная строка денег не двигают. Совпадение с
-// `BalanceCalculationService.nonTransferDirection` держит test/history-filters.e2e-spec.ts.
+// `balanceEffects` держит test/history-filters.e2e-spec.ts.
 const SIGNED_AMOUNT_SQL = `COALESCE(SUM(CASE
   WHEN COALESCE(t.is_informational, false) THEN 0
   WHEN t.type = 'income' THEN t.amount
@@ -218,11 +218,6 @@ export class TransactionRepository implements ITransactionRepository {
       }),
     ]);
     return outgoing + incoming;
-  }
-
-  async exists(id: string): Promise<boolean> {
-    const count = await this.ormRepository.count({ where: { id } });
-    return count > 0;
   }
 
   async findPaymentSiblings(
@@ -469,52 +464,6 @@ export class TransactionRepository implements ITransactionRepository {
       count: rows.reduce((sum, row) => sum + Number(row.count), 0),
       lockedCount: rows.reduce((sum, row) => sum + Number(row.lockedCount), 0),
       totals: rows.map((row) => ({ currency: row.currency, amount: Number(row.total) })),
-    };
-  }
-
-  async searchPaginated(
-    userId: string,
-    searchTerm: string,
-    pageSize: number,
-    cursor?: { date: string; createdAt: string; id?: string },
-  ): Promise<PaginatedResult<Transaction>> {
-    let query = this.ormRepository
-      .createQueryBuilder('t')
-      .where('t.user_id = :userId', { userId })
-      .andWhere('t.description ILIKE :search', { search: containsPattern(searchTerm) })
-      .orderBy('t.date', 'DESC')
-      .addOrderBy(TRUNCATED_CREATED_AT, 'DESC')
-      .addOrderBy('t.id', 'DESC')
-      .limit(pageSize);
-
-    if (cursor) {
-      if (cursor.id) {
-        query = query.andWhere(CURSOR_CONDITION_WITH_ID, {
-          cursorDate: cursor.date,
-          cursorCreatedAt: cursor.createdAt,
-          cursorId: cursor.id,
-        });
-      } else {
-        query = query.andWhere(LEGACY_CURSOR_CONDITION, {
-          cursorDate: cursor.date,
-          cursorCreatedAt: cursor.createdAt,
-        });
-      }
-    }
-
-    const items = await query.getMany();
-    const lastItem = items[items.length - 1];
-
-    return {
-      data: items.map((entity) => TransactionMapper.toDomain(entity)),
-      nextCursor: lastItem
-        ? {
-            date: lastItem.date.toISOString(),
-            createdAt: lastItem.createdAt.toISOString(),
-            id: lastItem.id,
-          }
-        : null,
-      hasMore: items.length === pageSize,
     };
   }
 

@@ -8,7 +8,7 @@ import {
   type SeedTransaction,
 } from './helpers/history-test-db';
 import { DEBT_CATEGORY_IDS } from '../src/modules/accounting/domain/constants/default-categories';
-import { BalanceCalculationService } from '../src/modules/accounting/domain/services/balance-calculation.service';
+import { balanceEffects } from '../src/modules/accounting/domain/services';
 import {
   TRANSACTION_REPOSITORY,
   type ITransactionRepository,
@@ -500,7 +500,7 @@ describe('История: фильтры, предикат участия и и�
       expect(res.totals).toEqual([{ currency: 'UZS', amount: 50 }]);
     });
 
-    it('знак каждой строки в totals совпадает с BalanceCalculationService.nonTransferDirection', async () => {
+    it('знак каждой строки в totals совпадает с balanceEffects', async () => {
       // SQL итога и доменный знак не могут переиспользовать друг друга; суммы — степени двойки,
       // поэтому расхождение знака у любой строки меняет итог.
       const paymentGroupId = randomUUID();
@@ -530,12 +530,20 @@ describe('История: фильтры, предикат участия и и�
 
       const expected = new Map<string, number>();
       for (const row of rows) {
-        // Информационную строку итог обнуляет сам: до расчёта остатков такие строки не доходят.
-        const sign = row.isInformational
-          ? 0
-          : BalanceCalculationService.nonTransferDirection(row.type!, row.isDebtRelated ?? false);
         const currency = row.currency ?? 'UZS';
-        expected.set(currency, (expected.get(currency) ?? 0) + sign * row.amount);
+        // Перевод и информационная строка в итоге — ноль: своих денег они не меняют.
+        const isNeutral = row.isInformational || row.type === 'transfer';
+        const [own] = balanceEffects({
+          type: row.type!,
+          accountId: ctx.accountId,
+          amount: row.amount,
+          currency,
+          isDebtRelated: row.isDebtRelated ?? false,
+          toAccountId: null,
+          toAmount: null,
+          toCurrency: null,
+        });
+        expected.set(currency, (expected.get(currency) ?? 0) + (isNeutral ? 0 : own.delta));
       }
 
       const res = await summary();

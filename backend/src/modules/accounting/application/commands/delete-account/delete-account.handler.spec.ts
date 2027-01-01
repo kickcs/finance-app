@@ -37,11 +37,7 @@ describe('DeleteAccountHandler', () => {
     countByAccountId: jest.fn(),
     exists: jest.fn(),
     getPaginated: jest.fn(),
-    searchPaginated: jest.fn(),
     getByAccountPaginated: jest.fn(),
-    getMonthlyStats: jest.fn(),
-    getAnalyticsStats: jest.fn(),
-    getDailyStats: jest.fn(),
     getHashtags: jest.fn(),
   };
 
