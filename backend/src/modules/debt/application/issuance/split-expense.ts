@@ -6,8 +6,8 @@ import { isFiatCurrencyCode } from '../../../../shared/domain/value-objects';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import { isServiceCategoryId } from '../../../accounting/domain/constants/default-categories';
 import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
-import { assertSharesFit, sumOf } from '../linked-records';
-import { findRecord, type LedgerRecord } from '../record-locks';
+import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
+import { findRecord, findRecordParts, type LedgerRecord } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
 import { RecordedOtherwise } from './recorded-otherwise';
 
@@ -110,6 +110,20 @@ export async function writeShare(
   debt.update({ sourceTransactionId: expense.id });
   await deps.debtRepository.save(debt, manager);
   return debt;
+}
+
+/** Обе части расхода против долгов его участников. */
+export async function sharesOf(
+  manager: EntityManager,
+  expense: LedgerRecord,
+  participants: readonly Debt[],
+): Promise<ExpenseShares> {
+  const parts = await findRecordParts(manager, expense);
+  const sum = (amounts: number[]) => sumOf(amounts, expense.currency);
+  return {
+    total: sum(parts.map((part) => part.amount)),
+    shares: sum(participants.map((debt) => debt.totalAmountValue)),
+  };
 }
 
 /** Долги участников бывают только у обычного расхода в обычной валюте. */

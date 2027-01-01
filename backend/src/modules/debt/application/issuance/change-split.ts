@@ -10,7 +10,7 @@ import { isReceiptName } from '../../domain/debt-name';
 import { roundToCurrency } from '../../../../shared/domain/value-objects';
 import { UpdateTransactionCommand } from '../../../accounting/application/commands/update-transaction/update-transaction.command';
 import type { ChangeSplitCommand } from '../commands/change-split/change-split.command';
-import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
+import { assertSharesFit } from '../linked-records';
 import {
   findRecord,
   findRecordParts,
@@ -18,7 +18,7 @@ import {
   type LedgerRecord,
 } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { assertDivisible, writeShare } from './split-expense';
+import { assertDivisible, sharesOf, writeShare } from './split-expense';
 
 /**
  * Правка расхода и его участников одной транзакцией. Тело запроса — разница: кого в нём нет, тот
@@ -107,19 +107,6 @@ async function lockExpense(
   if (current?.paymentGroupId !== found.paymentGroupId) {
     throw new ConflictException('Операция только что изменилась, повторите действие');
   }
-}
-
-async function sharesOf(
-  manager: EntityManager,
-  expense: LedgerRecord,
-  participants: readonly Debt[],
-): Promise<ExpenseShares> {
-  const parts = await findRecordParts(manager, expense);
-  const sum = (amounts: number[]) => sumOf(amounts, expense.currency);
-  return {
-    total: sum(parts.map((part) => part.amount)),
-    shares: sum(participants.map((debt) => debt.totalAmountValue)),
-  };
 }
 
 async function removeParticipant(

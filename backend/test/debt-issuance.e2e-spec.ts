@@ -782,6 +782,50 @@ describe('Выдача и правка Долга', () => {
       expect(await balance()).toBe(START - 1000);
     });
 
+    it('доля вместе с остальными полями — одним запросом, не больше расхода', async () => {
+      const { transaction, debts: shares } = await split();
+      const edit = (body: object) => editDebt(shares[0].id, { withinExpense: true, ...body });
+      const data = { description: 'за ужин', nextPaymentDate: '2027-01-10', isPrivate: true };
+
+      const over = await edit({ totalAmount: 801, ...data });
+      expect(over.status).toBe(400);
+      expect(over.body).toMatchObject({ message: 'Доли участников больше суммы расхода' });
+      expect((await debtOf(shares[0].id)).description).toBeNull();
+
+      const fits = await edit({ totalAmount: 800, ...data });
+      expect(fits.status).toBe(200);
+      expect(fits.body).toMatchObject({ totalAmount: 800, description: 'за ужин' });
+
+      // Прежний перебор не мешает, пока не растёт.
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ id: transaction.id }, { amount: 500 });
+      expect((await edit({ totalAmount: 801 })).status).toBe(400);
+      expect((await edit({ totalAmount: 700 })).status).toBe(200);
+    });
+
+    it('предел долей считает обе части оплаты, а без расхода его нет', async () => {
+      const second = { accountId: ctx.secondAccountId, amount: 400 };
+      const { debts: shares } = await split({ transaction: { amount: 600, secondPart: second } });
+      const { debt } = await issue({ transactionId: null });
+      const edit = (id: string, totalAmount: number) =>
+        editDebt(id, { withinExpense: true, totalAmount });
+
+      expect((await edit(shares[0].id, 800)).status).toBe(200);
+      expect((await edit(shares[0].id, 801)).status).toBe(400);
+      expect((await edit(debt.id, 5000)).status).toBe(200);
+    });
+
+    it('две доли, увеличенные одновременно, расход не превысят', async () => {
+      const { debts: shares } = await split();
+
+      const both = await Promise.all(
+        shares.map(({ id }) => editDebt(id, { withinExpense: true, totalAmount: 600 })),
+      );
+
+      expect(both.map((res) => res.status).sort()).toEqual([200, 400]);
+    });
+
     describe('комиссия', () => {
       const feeOf = async (id: string) => {
         const { feeAmount, feeTransactionId } = await debtOf(id);
