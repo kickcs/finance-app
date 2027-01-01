@@ -299,6 +299,19 @@ describe('useSubmitTransaction', () => {
       expect(home.balance()).toBe(100_000);
     });
 
+    it('черновик прошлого запуска из сохранённого кэша новой операции не мешает', async () => {
+      server.use(http.post('*/api/transactions', never));
+      const { home, submitter } = await renderHome();
+      const date = new Date(0).toISOString();
+      const leftovers = Array.from({ length: 100 }, (_, i) => ({ id: `temp-${i}`, date }));
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), leftovers);
+      submitter.submit(USER_ID, makeFormData());
+      await flushPromises();
+
+      expect(home.rows()).toHaveLength(101);
+      expect(home.balance()).toBe(85_000);
+    });
+
     it('«Повторить» не списывает заранее: первая попытка могла дойти', async () => {
       server.use(http.post('*/api/transactions', () => HttpResponse.error(), { once: true }));
       const { home, submitter } = await renderHome();

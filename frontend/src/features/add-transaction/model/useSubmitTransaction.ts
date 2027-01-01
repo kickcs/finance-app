@@ -87,7 +87,8 @@ let draftCount = 0;
 function draftOperation(userId: string, formData: TransactionFormData): Transaction {
   const payload = buildApiPayload(userId, formData);
   const { second_part: secondPart, fee_amount: _fee, ...row } = payload;
-  const id = `temp-${++draftCount}`;
+  // Черновики переживают перезапуск в сохранённом кэше — одного счётчика мало.
+  const id = `temp-${Date.now()}-${++draftCount}`;
   return {
     ...row,
     id,
