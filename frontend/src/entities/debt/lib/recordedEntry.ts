@@ -5,10 +5,12 @@ import { operationDay } from '@/shared/lib/date';
 import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
 import { DEBT_DIRECTION_DISPLAY, maskDebtName } from '../model/types';
 
-/** Записанное под одним ключом: операция, расход с участниками, выдача или Долг без операции. */
+/** Записанное под одним ключом: операция, расход с участниками, Долг с операцией или без, Расчёт. */
 export interface RecordedEntry {
   transaction: Transaction | null;
   debts: Debt[];
+  /** Есть только у Расчёта; `transaction` тогда — его платёж, а `debts` — задетые долги. */
+  settlement_id?: string | null;
 }
 
 type WantedDebt = Pick<Debt, 'debt_type' | 'person_name' | 'total_amount' | 'currency'> &
@@ -85,14 +87,25 @@ export function isSameEntry({ transaction, debts }: RecordedEntry, wanted: Wante
   );
 }
 
+function settlementText({ transaction, debts }: RecordedEntry): string {
+  const people = [...new Set(debts.map(maskDebtName))].join(', ');
+  // По нескольким долгам сервер называет лишь один из платежей — сумма вышла бы неполной.
+  const isSumKnown = transaction && debts.length === 1 && !debts[0].is_private;
+  return isSumKnown
+    ? `Платёж ${formatCurrency(transaction.amount, transaction.currency)}: ${people}`
+    : `Расчёт: ${people}`;
+}
+
 /**
  * Записано не то, что сейчас в форме: называем записанное и где его исправить. `inDoubt` — что могло
  * остаться от прежней попытки, хотя остальное совпало.
  */
-export function alreadyRecordedToast(
-  { transaction, debts }: RecordedEntry,
-  inDoubt?: string,
-): ToastOptions {
+export function alreadyRecordedToast(entry: RecordedEntry, inDoubt?: string): ToastOptions {
+  const { transaction, debts, settlement_id } = entry;
+  const base = { title: 'Уже записано', variant: 'warning' as const };
+  if (settlement_id) {
+    return { ...base, description: `${settlementText(entry)}. Изменить можно в «Долгах»` };
+  }
   // У начальной позиции это поле — знак корректировки, а не связь с долгом.
   const isDebtSide = transaction?.is_debt_related && transaction.type !== 'adjustment';
   const own = isDebtSide ? null : transaction;
@@ -108,9 +121,5 @@ export function alreadyRecordedToast(
         )
         .join(', ');
   const action = inDoubt ? `${inDoubt} могла остаться прежней, проверьте` : 'Изменить можно';
-  return {
-    title: 'Уже записано',
-    description: `${what}. ${action} в ${own ? '«Истории»' : '«Долгах»'}`,
-    variant: 'warning',
-  };
+  return { ...base, description: `${what}. ${action} в ${own ? '«Истории»' : '«Долгах»'}` };
 }

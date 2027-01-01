@@ -1,6 +1,5 @@
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import type { TransactionInsert } from '@/shared/api/database.types';
-import { HttpError } from '@/shared/api/http';
 import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
 import { useToast, type ToastOptions } from '@/shared/lib/composables/useToast';
 import {
@@ -9,7 +8,7 @@ import {
   type RecordedEntry,
   type WantedEntry,
 } from '../lib/recordedEntry';
-import { debtsApi, recordedUnderSameId } from './debtsApi';
+import { recordedUnderSameId } from './debtsApi';
 
 export interface RecordEntryResult extends RecordedEntry {
   /** `false` — под ключом лежит другая запись, пользователю о ней уже сказано. */
@@ -17,7 +16,7 @@ export interface RecordEntryResult extends RecordedEntry {
 }
 
 /** `earlier` — под ключом нашлась другая запись, и новой нет. */
-async function recordUnlessTaken<T>(
+export async function recordUnlessTaken<T>(
   key: RecordKey,
   send: (id: string) => Promise<T>,
   unseen?: string,
@@ -35,6 +34,8 @@ async function recordUnlessTaken<T>(
     },
     unseen,
   );
+  // Подтвердить импорт записью без операции нельзя — иначе её ключ не отпустил бы его никогда.
+  if (recorded.earlier && !recorded.earlier.transaction) key.value = null;
   return { ...recorded, ...attempt };
 }
 
@@ -85,25 +86,5 @@ export function useRecordEntry() {
     );
   }
 
-  /**
-   * Перед записью, которой ключ не передать (возврат долга, начальная позиция): дошла ли прошлая
-   * попытка. Если дошла, пользователь об этом узнает, и писать больше нечего.
-   */
-  async function findRecorded(key: RecordKey): Promise<RecordEntryResult | null> {
-    const id = key.value?.id;
-    if (!id) return null;
-    const transaction = await transactionsApi.getById(id).catch((e: unknown) => {
-      if (e instanceof HttpError && e.status === 404) return null;
-      throw e;
-    });
-    if (!transaction) return null;
-    const debts = (await debtsApi.getAll()).filter(
-      (debt) => debt.id === id || debt.source_transaction_id === id,
-    );
-    key.value = null;
-    toast(alreadyRecordedToast({ transaction, debts }));
-    return { transaction, debts, isAsWanted: false };
-  }
-
-  return { recordEntry, recordOperation, findRecorded };
+  return { recordEntry, recordOperation };
 }

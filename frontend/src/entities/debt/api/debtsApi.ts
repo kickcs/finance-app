@@ -177,7 +177,11 @@ interface SplitExpenseBackendResponse {
 
 interface AlreadyRecordedBody {
   code?: string;
-  recorded?: { transaction: TransactionResponse | null; debts: DebtResponse[] };
+  recorded?: {
+    transaction: TransactionResponse | null;
+    debts: DebtResponse[];
+    settlementId?: string | null;
+  };
 }
 
 function transformSplitExpense(data: SplitExpenseBackendResponse): SplitExpenseResult {
@@ -227,6 +231,7 @@ export function recordedUnderSameId(error: unknown): RecordedEntry | null {
   return {
     transaction: recorded.transaction && transformTransaction(recorded.transaction),
     debts: recorded.debts.map(transformDebt),
+    settlement_id: recorded.settlementId ?? null,
   };
 }
 
@@ -374,8 +379,9 @@ export const debtsApi = {
    * Взаимозачёт встречных долгов человека в одной валюте. Возвращает долги,
    * которых он коснулся, — их остатки уже пересчитаны сервером.
    */
-  async offset(personName: string, currency: string): Promise<OffsetResult> {
+  async offset(id: string, personName: string, currency: string): Promise<OffsetResult> {
     const data = await http.post<OffsetBackendResponse>('/debts/offset', {
+      id,
       personName,
       currency,
     });
@@ -391,8 +397,9 @@ export const debtsApi = {
    * Расчёт по нескольким долгам одним запросом: при отказе не записано ничего,
    * а общий `settlement_id` позволяет отменить его целиком.
    */
-  async closeAll(input: CloseAllInput): Promise<CloseAllResult> {
+  async closeAll(id: string, input: CloseAllInput): Promise<CloseAllResult> {
     const data = await http.post<CloseAllBackendResponse>('/debts/close-all', {
+      id,
       debtIds: input.debt_ids,
       accountId: input.account_id,
       paymentAmount: input.payment_amount,

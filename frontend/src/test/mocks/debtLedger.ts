@@ -226,11 +226,6 @@ export function createDebtLedger() {
   }
 
   const handlers = [
-    http.get('*/api/transactions/:id', ({ params }) => {
-      const known = expenses.get(params.id as string);
-      return known ? HttpResponse.json(known) : rejected(404, 'Операция не найдена');
-    }),
-
     http.post('*/api/transactions', async ({ request }) => {
       const body = (await request.json()) as OperationBody;
       bodies.operation.push(body);

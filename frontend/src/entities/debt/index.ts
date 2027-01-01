@@ -46,5 +46,5 @@ export { hasMixedCurrencies } from './lib/closeAllEligibility';
 export { SHARED_SETTLEMENT_NOTE, debtHasSettlements } from './lib/sharedSettlementNote';
 
 // API
-export type { RecordedEntry } from './lib/recordedEntry';
+export { alreadyRecordedToast, type RecordedEntry } from './lib/recordedEntry';
 export * from './api';

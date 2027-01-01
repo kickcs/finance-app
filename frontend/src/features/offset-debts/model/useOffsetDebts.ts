@@ -1,5 +1,6 @@
 import { ref, type MaybeRefOrGetter } from 'vue';
-import { useDebtMutations } from '@/entities/debt';
+import { alreadyRecordedToast, recordUnlessTaken, useDebtMutations } from '@/entities/debt';
+import { createRecordKeys } from '@/shared/api/recordOnce';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { useToast } from '@/shared/ui';
 
@@ -13,11 +14,19 @@ export function useOffsetDebts(userId: MaybeRefOrGetter<string | null>) {
   const { toast } = useToast();
   const { offsetDebts: runOffset } = useDebtMutations(userId);
   const isOffsetting = ref(false);
+  const keyOf = createRecordKeys();
 
   async function offsetDebts(personName: string, currency: string): Promise<boolean> {
     isOffsetting.value = true;
     try {
-      const result = await runOffset(personName, currency);
+      const { entry: result, earlier } = await recordUnlessTaken(
+        keyOf(`${personName}:${currency}`),
+        (id) => runOffset(id, personName, currency),
+      );
+      if (earlier) {
+        toast(alreadyRecordedToast(earlier));
+        return true;
+      }
       toast({
         title: 'Долги зачтены',
         description: `Списано по ${formatCurrency(result.offset_amount, result.currency)} с каждой стороны`,

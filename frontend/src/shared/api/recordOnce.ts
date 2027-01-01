@@ -1,4 +1,4 @@
-import type { Ref } from 'vue';
+import { ref, type Ref } from 'vue';
 import { uuid } from '@/shared/lib/uuid';
 import { wasRejected } from './http';
 
@@ -19,6 +19,16 @@ export type RecordKey = Ref<RecordAttempt | null> & {
   /** Забывает ключ не запись, а то, что идёт за ней: у импорта — его подтверждение. */
   isKeptAfterRecord?: boolean;
 };
+
+/** Ключ на каждый предмет записи: экран один, а людей и валют на нём несколько. */
+export function createRecordKeys(): (subject: string) => RecordKey {
+  const keys = new Map<string, RecordKey>();
+  return (subject) => {
+    const key = keys.get(subject) ?? ref(null);
+    keys.set(subject, key);
+    return key;
+  };
+}
 
 /** `isRepeat` — прошлая попытка могла дойти, и в ответе бывает записанное ею, а не этим запросом. */
 export async function recordOnce<T>(

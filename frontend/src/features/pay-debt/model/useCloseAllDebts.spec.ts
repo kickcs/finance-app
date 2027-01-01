@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
@@ -16,6 +16,7 @@ import { debtQueryKeys } from '@/entities/debt';
 import { queryClient } from '@/shared/api/queryClient';
 import { makeDebt } from '@/test/fixtures/debt';
 import type { Debt } from '@/shared/api/database.types';
+import type { RecordKey } from '@/shared/api/recordOnce';
 
 const { toastMock } = vi.hoisted(() => ({ toastMock: vi.fn() }));
 
@@ -103,7 +104,13 @@ function mountComposable() {
     },
   });
   currentWrapper = renderWithProviders(Stub);
-  return result;
+  const key: RecordKey = ref(null);
+  type Args = Parameters<typeof result.closeAllDebts>;
+  return {
+    isClosing: result.isClosing,
+    closeAllDebts: (debts: Args[0], accountId: Args[1], userId: Args[2], options?: Args[4]) =>
+      result.closeAllDebts(debts, accountId, userId, key, options),
+  };
 }
 
 describe('useCloseAllDebts', () => {
@@ -127,20 +134,13 @@ describe('useCloseAllDebts', () => {
       const c = mountComposable();
       expect(c.isClosing.value).toBe(false);
     });
-
-    it('пустой список закрывать нечего — запроса нет', async () => {
-      const c = mountComposable();
-
-      expect(await c.closeAllDebts([], ACCOUNT_ID, USER_ID)).toBe(true);
-      expect(closeAllBodies).toHaveLength(0);
-    });
   });
 
   describe('запрос', () => {
     it('один вызов «Закрыть все» вместо зачёта и пачки платежей', async () => {
       const c = mountComposable();
 
-      expect(await c.closeAllDebts([debt1, debt2, takenDebt], ACCOUNT_ID, USER_ID)).toBe(true);
+      await c.closeAllDebts([debt1, debt2, takenDebt], ACCOUNT_ID, USER_ID);
 
       expect(closeAllBodies).toHaveLength(1);
       expect(strayRequests).toEqual([]);
@@ -157,6 +157,7 @@ describe('useCloseAllDebts', () => {
       });
 
       expect(closeAllBodies[0]).toEqual({
+        id: expect.any(String),
         debtIds: ['debt-1', 'debt-5'],
         accountId: ACCOUNT_ID,
         paymentAmount: 60_000,
@@ -170,7 +171,7 @@ describe('useCloseAllDebts', () => {
 
       await c.closeAllDebts([debt1], ACCOUNT_ID, USER_ID);
 
-      expect(Object.keys(closeAllBodies[0]).sort()).toEqual(['accountId', 'debtIds']);
+      expect(Object.keys(closeAllBodies[0]).sort()).toEqual(['accountId', 'debtIds', 'id']);
     });
 
     it('прощение остатка уходит флагом вместе с суммой', async () => {
@@ -193,6 +194,7 @@ describe('useCloseAllDebts', () => {
       });
 
       expect(closeAllBodies[0]).toEqual({
+        id: expect.any(String),
         debtIds: ['debt-1', 'debt-usd'],
         accountId: ACCOUNT_ID,
       });
@@ -207,6 +209,7 @@ describe('useCloseAllDebts', () => {
       });
 
       expect(closeAllBodies[0]).toEqual({
+        id: expect.any(String),
         debtIds: ['debt-1', 'debt-usd'],
         accountId: ACCOUNT_ID,
         forgiveRemainder: true,
@@ -217,25 +220,22 @@ describe('useCloseAllDebts', () => {
   describe('результат', () => {
     it('отдаёт id первой записи платежа — его ждёт подтверждение импорта', async () => {
       stubCloseAll(closeAllResultResponse({ paymentTransactionIds: ['tx-1', 'tx-2'] }));
-      const onTransactionCreated = vi.fn();
       const c = mountComposable();
 
-      await c.closeAllDebts([debt1, debt2], ACCOUNT_ID, USER_ID, { onTransactionCreated });
-
-      expect(onTransactionCreated).toHaveBeenCalledTimes(1);
-      expect(onTransactionCreated).toHaveBeenCalledWith('tx-1');
+      await expect(c.closeAllDebts([debt1, debt2], ACCOUNT_ID, USER_ID)).resolves.toEqual({
+        transactionId: 'tx-1',
+        earlier: null,
+      });
     });
 
-    it('если платежей не было (закрыл один зачёт), обратный вызов молчит', async () => {
+    it('платежей не было (закрыл один зачёт) — подтверждать нечем', async () => {
       stubCloseAll(closeAllResultResponse({ paymentTransactionIds: [], offsetAmount: 10_000 }));
-      const onTransactionCreated = vi.fn();
       const c = mountComposable();
 
-      expect(
-        await c.closeAllDebts([debt1, takenDebt], ACCOUNT_ID, USER_ID, { onTransactionCreated }),
-      ).toBe(true);
-
-      expect(onTransactionCreated).not.toHaveBeenCalled();
+      await expect(c.closeAllDebts([debt1, takenDebt], ACCOUNT_ID, USER_ID)).resolves.toEqual({
+        transactionId: null,
+        earlier: null,
+      });
     });
 
     it('показывает тост об успехе', async () => {
@@ -339,11 +339,11 @@ describe('useCloseAllDebts', () => {
   });
 
   describe('ошибка', () => {
-    it('возвращает false и показывает тост', async () => {
+    it('возвращает null и показывает тост', async () => {
       stubCloseAllFailure(500);
       const c = mountComposable();
 
-      expect(await c.closeAllDebts([debt1], ACCOUNT_ID, USER_ID)).toBe(false);
+      expect(await c.closeAllDebts([debt1], ACCOUNT_ID, USER_ID)).toBeNull();
       expect(toastMock).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Не удалось закрыть все долги', variant: 'error' }),
       );

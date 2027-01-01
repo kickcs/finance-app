@@ -1,17 +1,24 @@
 import { ref } from 'vue';
+import { alreadyRecordedToast, type RecordedEntry } from '@/entities/debt';
 import { getServerErrorMessage } from '@/shared/api/http';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useToast } from '@/shared/ui';
 import type { Debt } from '@/shared/api/database.types';
 import { buildCloseAllInput, type CloseAllInputOptions } from './closeAllInput';
 import { commitCloseAll } from './commitCloseAll';
 
 interface CloseAllOptions extends CloseAllInputOptions {
-  /** Вызывается один раз с id первой созданной транзакции (нужен confirm'у импорта). */
-  onTransactionCreated?: (transactionId: string) => void;
-  /** Не показывать тост «Все долги закрыты» при успехе (ошибочный тост остаётся). */
+  /** Не показывать тост «Все долги закрыты» при успехе (остальные тосты остаются). */
   skipSuccessToast?: boolean;
   /** Заголовок тоста ошибки (по умолчанию «Не удалось закрыть все долги»). */
   errorToastTitle?: string;
+}
+
+interface RecordedPayment {
+  /** Первый из платежей — им подтверждают импорт; `null`, если деньги не двигались. */
+  transactionId: string | null;
+  /** Вместо нового расчёта нашлась прежняя запись; пользователю о ней уже сказано. */
+  earlier: RecordedEntry | null;
 }
 
 export function useCloseAllDebts() {
@@ -22,25 +29,26 @@ export function useCloseAllDebts() {
     debts: Debt[],
     selectedAccountId: string,
     userId: string,
+    key: RecordKey,
     options?: CloseAllOptions,
-  ): Promise<boolean> {
-    if (debts.length === 0) return true;
-
+  ): Promise<RecordedPayment | null> {
     isClosing.value = true;
 
     try {
-      const result = await commitCloseAll(
+      const { result, earlier } = await commitCloseAll(
         userId,
         buildCloseAllInput(debts, selectedAccountId, options),
+        key,
       );
-
-      const firstPaymentId = result.payment_transaction_ids[0];
-      if (firstPaymentId) options?.onTransactionCreated?.(firstPaymentId);
+      if (earlier) {
+        toast(alreadyRecordedToast(earlier));
+        return { transactionId: earlier.transaction?.id ?? null, earlier };
+      }
 
       if (!options?.skipSuccessToast) {
         toast({ title: 'Все долги закрыты', variant: 'success' });
       }
-      return true;
+      return { transactionId: result.payment_transaction_ids[0] ?? null, earlier: null };
     } catch (e) {
       console.error('Failed to close all debts:', e);
       toast({
@@ -48,7 +56,7 @@ export function useCloseAllDebts() {
         description: getServerErrorMessage(e),
         variant: 'error',
       });
-      return false;
+      return null;
     } finally {
       isClosing.value = false;
     }
