@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
@@ -39,6 +40,21 @@ async function debtIdsWithSettlementPeers(
     [debtId],
   );
   return [debtId, ...rows.map((row) => row.debt_id)];
+}
+
+/**
+ * Пока ждали замок, долг мог войти в общий расчёт. Запирать нового соседа поздно: замок не по
+ * порядку id замкнул бы круг ожидания.
+ */
+async function assertSamePeers(
+  manager: EntityManager,
+  debtId: string,
+  locked: readonly string[],
+): Promise<void> {
+  const current = await debtIdsWithSettlementPeers(manager, debtId);
+  if (current.some((id) => !locked.includes(id))) {
+    throw new ConflictException('По долгу только что прошёл расчёт, повторите действие');
+  }
 }
 
 async function recordsOfSettlements(
@@ -119,13 +135,10 @@ export async function removeDebtWithRecords(
   { manager: outerManager, keepSource = false }: RemoveDebtOptions = {},
 ): Promise<void> {
   await runInTransaction(deps.dataSource, outerManager, async (manager) => {
-    const known = await lockDebts(
-      deps.debtRepository,
-      manager,
-      userId,
-      await debtIdsWithSettlementPeers(manager, debtId),
-    );
+    const peers = await debtIdsWithSettlementPeers(manager, debtId);
+    const known = await lockDebts(deps.debtRepository, manager, userId, peers);
     const debt = await loadOwnedDebt(deps.debtRepository, userId, debtId, { manager, known });
+    await assertSamePeers(manager, debtId, peers);
 
     const deleteAll = (ids: string[]) => deleteRecords(deps, userId, ids, manager);
 

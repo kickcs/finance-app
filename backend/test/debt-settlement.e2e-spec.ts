@@ -2060,6 +2060,33 @@ describe('Расчёт по долгу: параллельные расчёты'
       expect(await debtOf(ctx, debtId)).toMatchObject({ remainingAmount: 300, isClosed: false });
       expect(await balanceOf(ctx, ctx.accountId)).toBe(INITIAL_BALANCE - 300);
     });
+
+    it('долг попал в общий расчёт, пока удаление ждало: 409 без замка на соседа', async () => {
+      const input = { debtType: 'given', amount: 300 } as const;
+      const [neighbour, debtId] = [
+        await createDebt(ctx, input),
+        await createDebt(ctx, input),
+      ].sort();
+      const { settlementId } = await pay(neighbour, 100);
+      await pay(debtId, 100);
+      const joinSettlement = `
+        UPDATE transactions SET settlement_id = '${settlementId}'
+        FROM (SELECT id FROM debts WHERE id = ANY($1::uuid[]) FOR UPDATE) held
+        WHERE debt_id = held.id AND settlement_id IS NOT NULL`;
+      const remove = () => ctx.commandBus.execute(new DeleteDebtCommand(debtId, ctx.userId));
+
+      const beside = await besideOrdered('debts', [neighbour, debtId], async () => {
+        const { outcome } = await whileHeld(joinSettlement, [debtId], remove);
+        if (outcome.status === 'rejected') throw outcome.reason;
+      });
+
+      expect(beside.status).toBe('rejected');
+      expect((beside as PromiseRejectedResult).reason).toBeInstanceOf(ConflictException);
+      expect(await recordsOfSettlement(ctx, settlementId)).toHaveLength(2);
+
+      await remove();
+      expect(await debtOf(ctx, neighbour)).toMatchObject({ remainingAmount: 300 });
+    });
   });
 
   describe('удаление долга', () => {
