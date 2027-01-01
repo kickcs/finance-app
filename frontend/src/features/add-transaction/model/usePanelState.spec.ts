@@ -19,43 +19,6 @@ const ACCOUNT: AccountWithBalances = {
   balances: [{ currency: 'UZS', balance: 1_466_615 }],
 } as unknown as AccountWithBalances;
 
-function state(overrides: Partial<TransactionFormData> & { type: TransactionType }) {
-  const formData: TransactionFormData = {
-    accountId: ACCOUNT.id,
-    categoryId: 'cat-salary',
-    amount: 0,
-    currency: 'UZS',
-    description: '',
-    date: Date.now(),
-    toAccountId: null,
-    toAmount: null,
-    toCurrency: null,
-    feeAmount: 0,
-    feeType: 'fixed',
-    secondPart: null,
-    ...overrides,
-  };
-  return usePanelState({ formData, accounts: [ACCOUNT] }, () => {});
-}
-
-describe('hasSufficientFunds', () => {
-  it('доход не списывает счёт — предупреждения нет даже сверх остатка', () => {
-    expect(state({ type: 'income', amount: 16_341_440 }).hasSufficientFunds.value).toBe(true);
-  });
-
-  it('расход сверх остатка не проходит', () => {
-    expect(state({ type: 'expense', amount: 16_341_440 }).hasSufficientFunds.value).toBe(false);
-  });
-
-  it('расход в пределах остатка проходит', () => {
-    expect(state({ type: 'expense', amount: 1_000_000 }).hasSufficientFunds.value).toBe(true);
-  });
-
-  it('перевод сверх остатка не проходит — деньги уходят с исходного счёта', () => {
-    expect(state({ type: 'transfer', amount: 2_000_000 }).hasSufficientFunds.value).toBe(false);
-  });
-});
-
 describe('валюта долга', () => {
   const EXCHANGE = {
     ...ACCOUNT,

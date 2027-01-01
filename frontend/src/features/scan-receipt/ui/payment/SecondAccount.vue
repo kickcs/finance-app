@@ -2,13 +2,9 @@
 import { computed, nextTick, onMounted, useTemplateRef } from 'vue';
 import { UIcon } from '@/shared/ui';
 import type { AccountWithBalances } from '@/entities/account';
+import { balanceChanges, forecastBalance } from '@/entities/transaction/lib/operationBalance';
 import PaymentSplitBar from '@/entities/transaction/ui/PaymentSplitBar.vue';
-import {
-  balanceAfter,
-  partSegments,
-  resolveParts,
-  type SecondPart,
-} from '@/features/payment-group';
+import { partSegments, resolveParts, type SecondPart } from '@/features/payment-group';
 import { useHaptics } from '@/shared/lib/haptics';
 import { inputDecimalsFor } from '@/shared/lib/format/currency';
 import { cn } from '@/shared/lib/utils';
@@ -45,14 +41,24 @@ const parts = computed(() =>
 );
 const segments = computed(() => partSegments(props.primary, account.value, parts.value));
 
+const changes = computed(() =>
+  balanceChanges({
+    type: 'expense',
+    accountId: props.primary.id,
+    amount: props.total,
+    currency: props.currency,
+    secondPart: isTooMuch.value ? null : secondPart.value,
+  }),
+);
+
 function forecast(source: AccountWithBalances, spent: number) {
-  const rest = balanceAfter(source, spent, props.currency);
+  const { label, amount: rest, isShort } = forecastBalance(source, props.currency, changes.value);
   return {
     id: source.id,
     name: source.name,
     spent: money(spent),
-    isShort: rest < 0,
-    rest: rest < 0 ? `не хватает ${money(-rest)}` : `останется ${money(rest)}`,
+    isShort,
+    rest: `${label.toLowerCase()} ${money(rest)}`,
   };
 }
 

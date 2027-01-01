@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountWithBalances } from '@/entities/account';
-import { balanceAfter, fitSecondPart, partSegments } from './secondPartAccounts';
+import { fitSecondPart, partSegments } from './secondPartAccounts';
 
 function account(id: string, balance = 0, currency = 'UZS') {
   return {
@@ -31,16 +31,6 @@ describe('fitSecondPart', () => {
 
   it('платить со второго не с чего — второй части нет', () => {
     expect(fitSecondPart(part, [])).toBeNull();
-  });
-});
-
-describe('balanceAfter', () => {
-  it('меньше нуля, когда денег не хватает', () => {
-    expect(balanceAfter(account('card', 500), 700, 'UZS')).toBe(-200);
-  });
-
-  it('не накапливает ошибку float-арифметики', () => {
-    expect(balanceAfter(account('card', 0.3, 'USD'), 0.1, 'USD')).toBe(0.2);
   });
 });
 

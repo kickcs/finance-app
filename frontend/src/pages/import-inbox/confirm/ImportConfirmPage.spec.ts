@@ -119,6 +119,29 @@ afterEach(async () => {
   await flushPromises();
 });
 
+describe('ImportConfirmPage: остаток после записи', () => {
+  const balanceLine = () => page().get('[role="status"]').text().replace(/\s+/g, ' ');
+  const creditCard = {
+    ...card,
+    type: 'credit_card',
+    creditLimit: 10_000_000,
+    balances: [balanceResponse('acc-1', 'UZS', 0)],
+  };
+
+  it('на кредитной карте тратится лимит', async () => {
+    serve({ inbox: [importItem('imp-1')], accounts: [creditCard] });
+    await renderPage();
+    await vi.waitFor(() => expect(balanceLine()).toContain('Останется 9 955 000'));
+  });
+
+  it('доход больше остатка — не нехватка', async () => {
+    const poor = { ...card, balances: [balanceResponse('acc-1', 'UZS', 1000)] };
+    serve({ inbox: [importItem('imp-1', { type: 'income', amount: 45_000 })], accounts: [poor] });
+    await renderPage();
+    await vi.waitFor(() => expect(balanceLine()).toContain('Станет 46 000'));
+  });
+});
+
 describe('ImportConfirmPage: покупка криптовалюты', () => {
   it('переключение в «Покупку криптовалюты» и обратно не портит обычную форму', async () => {
     const calls = serve({ inbox: [inboxItem('imp-1'), inboxItem('imp-2')] });

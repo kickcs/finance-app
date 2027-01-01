@@ -2,6 +2,7 @@ import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from
 import { useAccounts } from '@/entities/account/api/useAccounts';
 import type { AccountWithBalances } from '@/entities/account';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
+import { spendableBalance } from '@/entities/transaction/lib/operationBalance';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
@@ -14,7 +15,6 @@ import {
   defaultSourceCurrency,
   findLinkCandidates,
   importMoment,
-  spendableBalance,
   usdEstimateLine,
 } from './addCryptoRules';
 import {

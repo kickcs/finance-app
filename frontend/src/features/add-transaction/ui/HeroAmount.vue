@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, useId } from 'vue';
+import { ref, useId } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
+import type { BalanceForecast } from '@/entities/transaction/lib/operationBalance';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
@@ -17,8 +18,8 @@ const props = defineProps<{
   availableCurrencies: string[];
   isMultiCurrency: boolean;
   label?: string;
-  showInsufficientFunds?: boolean;
-  currentBalance?: number;
+  /** Остаток счёта после операции; без него строки под суммой нет. */
+  forecast?: BalanceForecast | null;
   autofocus?: boolean;
 }>();
 
@@ -51,19 +52,6 @@ const {
 function withSymbol(value: number) {
   return `${formatCurrency(value, props.currency, { showSymbol: false })} ${props.currencySymbol}`;
 }
-
-const balanceLine = computed(() => {
-  if (props.currentBalance === undefined) return null;
-
-  if (props.showInsufficientFunds && props.amount > 0) {
-    return {
-      tone: 'warning' as const,
-      text: `Не хватает ${withSymbol(props.amount - props.currentBalance)}`,
-    };
-  }
-
-  return { tone: 'muted' as const, text: `Баланс ${withSymbol(props.currentBalance)}` };
-});
 
 function selectCurrency(cur: string) {
   emit('update:currency', cur);
@@ -171,21 +159,20 @@ function selectCurrency(cur: string) {
       и с `aria-live="polite"` скринридер зачитывал бы строку на каждую цифру.
     -->
     <div
-      v-if="currentBalance !== undefined"
+      v-if="forecast"
       class="h-5 text-center"
       role="status"
-      :aria-live="balanceLine?.tone === 'warning' ? 'polite' : 'off'"
+      :aria-live="forecast.isShort ? 'polite' : 'off'"
     >
       <p
-        v-if="balanceLine"
         class="text-xs"
         :class="
-          balanceLine.tone === 'warning'
+          forecast.isShort
             ? 'text-warning font-medium'
             : 'text-text-tertiary-light dark:text-text-tertiary-dark'
         "
       >
-        {{ balanceLine.text }}
+        {{ forecast.label }} {{ withSymbol(forecast.amount) }}
       </p>
     </div>
   </div>

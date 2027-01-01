@@ -4,6 +4,7 @@ import { UIcon } from '@/shared/ui/icon';
 import AccountPopover from '@/entities/account/ui/AccountPopover.vue';
 import type { AccountWithBalances } from '@/entities/account/model/types';
 import { getCurrencyByCode } from '@/entities/currency';
+import { balanceChanges, forecastBalance } from '@/entities/transaction/lib/operationBalance';
 import PaymentSplitBar from '@/entities/transaction/ui/PaymentSplitBar.vue';
 import {
   formatCurrency,
@@ -12,13 +13,7 @@ import {
 } from '@/shared/lib/format/currency';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import { resolveParts, validateSecondPart, type SecondPart } from '../model/paymentParts';
-import {
-  balanceAfter,
-  balanceIn,
-  partSegments,
-  secondPartCandidates,
-  startSecondPart,
-} from '../model/secondPartAccounts';
+import { partSegments, secondPartCandidates, startSecondPart } from '../model/secondPartAccounts';
 
 /** Оплата одной операции с двух счетов: без второй части — кнопка «второй счёт», с ней — полоска и две строки частей. */
 const props = withDefaults(
@@ -167,24 +162,28 @@ interface Note {
   text: string;
 }
 
-function forecast(account: AccountWithBalances | undefined, amount: number): Note | null {
+const changes = computed(() =>
+  balanceChanges({
+    type: props.sign === 'plus' ? 'income' : 'expense',
+    accountId: props.primaryAccountId,
+    amount: parts.value.total,
+    currency: props.currency,
+    secondPart: props.modelValue,
+  }),
+);
+
+function noteFor(account: AccountWithBalances | undefined): Note | null {
   if (!props.sign || !account) return null;
-  const balance = balanceIn(account, props.currency);
-  if (amount <= 0) return { tone: 'muted', text: `Баланс ${withSymbol(balance)}` };
-  if (props.sign === 'plus')
-    return { tone: 'muted', text: `Станет ${withSymbol(balance + amount)}` };
-  const rest = balanceAfter(account, amount, props.currency);
-  return rest < 0
-    ? { tone: 'warning', text: `Не хватает ${withSymbol(-rest)}` }
-    : { tone: 'muted', text: `Останется ${withSymbol(rest)}` };
+  const { label, amount, isShort } = forecastBalance(account, props.currency, changes.value);
+  return { tone: isShort ? 'warning' : 'muted', text: `${label} ${withSymbol(amount)}` };
 }
 
 const primaryNote = computed<Note | null>(() =>
   props.anchor === 'primary'
     ? { tone: 'muted', text: 'из уведомления банка' }
-    : forecast(primaryAccount.value, parts.value.primaryAmount),
+    : noteFor(primaryAccount.value),
 );
-const secondNote = computed(() => forecast(secondAccount.value, parts.value.secondAmount));
+const secondNote = computed(() => noteFor(secondAccount.value));
 
 // Пока счёт не выбран, подсказкой служит сама строка «Выберите счёт»; ошибки суммы —
 // только после того, как пользователь что-то ввёл или ушёл из поля.

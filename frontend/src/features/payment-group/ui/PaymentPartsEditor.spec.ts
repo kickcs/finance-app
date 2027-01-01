@@ -95,6 +95,16 @@ describe('PaymentPartsEditor', () => {
     expect(text(wrapper, 'primary-part-note')).toMatch(/^Останется 440 000/);
   });
 
+  it('на кредитной карте часть оплаты тратит её лимит', () => {
+    const credit = { ...CASH, type: 'credit_card', credit_limit: 1_000_000 } as AccountWithBalances;
+    const wrapper = mountEditor({
+      accounts: [UZCARD, { ...credit, balances: [{ ...credit.balances[0], balance: -30_000 }] }],
+      modelValue: { accountId: 'acc-2', amount: 40000 },
+      sign: 'minus',
+    });
+    expect(text(wrapper, 'second-part-note')).toMatch(/^Останется 930 000/);
+  });
+
   it('просит выбрать счёт, пока из нескольких не выбран ни один', async () => {
     const third = makeAccount('acc-3', 'Накопления', 900000);
     const wrapper = mountEditor({

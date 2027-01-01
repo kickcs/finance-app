@@ -2,6 +2,7 @@ import { computed, watch } from 'vue';
 import { DEFAULT_CURRENCY } from '@/entities/currency';
 import { getCurrencySymbol, isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import type { AccountWithBalances } from '@/entities/account';
+import { balanceIn } from '@/entities/transaction/lib/operationBalance';
 import type { TransactionFormData } from './useTransactionForm';
 
 interface PanelProps {
@@ -30,24 +31,7 @@ export function usePanelState(props: PanelProps, emit: PanelEmit) {
 
   const currencySymbol = computed(() => getCurrencySymbol(props.formData.currency));
 
-  const currentBalance = computed(() => {
-    if (!selectedAccount.value) return 0;
-    return (
-      selectedAccount.value.balances.find((b) => b.currency === props.formData.currency)?.balance ??
-      0
-    );
-  });
-
-  /**
-   * Хватает ли на счёте денег под операцию. Доход счёт не списывает — сравнивать
-   * его сумму с остатком нечего: иначе на подтверждении импорта зарплата,
-   * которая больше текущего остатка, выдавала «Не хватает …» ровно на разницу.
-   * Долг тут считается списанием по умолчанию: направление зависит от формы, и
-   * там, где оно известно (`TransactionForm`), предупреждение считают своё.
-   */
-  const hasSufficientFunds = computed(
-    () => props.formData.type === 'income' || props.formData.amount <= currentBalance.value,
-  );
+  const currentBalance = computed(() => balanceIn(selectedAccount.value, props.formData.currency));
 
   function updateField<K extends keyof TransactionFormData>(
     field: K,
@@ -84,7 +68,6 @@ export function usePanelState(props: PanelProps, emit: PanelEmit) {
     isMultiCurrency,
     currencySymbol,
     currentBalance,
-    hasSufficientFunds,
     updateField,
     handleAccountChange,
   };

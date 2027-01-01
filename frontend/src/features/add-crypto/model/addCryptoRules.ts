@@ -1,5 +1,4 @@
 import type { AccountWithBalances } from '@/entities/account';
-import { isCreditCard } from '@/entities/account/model/creditCard';
 import {
   formatCoinQuantity,
   formatUsdEstimate,
@@ -55,17 +54,6 @@ export function rateCheck(gave: RateSide, got: RateSide): AddCryptoCheck {
     seam: line ? { ...line, state: 'rate' } : { main: '', deviation: null, state: 'idle' },
     canSubmit: true,
   };
-}
-
-/**
- * Сколько можно списать: у кредитки — лимит плюс баланс (минус на ней — уже долг банку). `null` —
- * предела не знаем (кредитка без лимита), проверять нечего.
- */
-export function spendableBalance(account: AccountWithBalances, currency: string): number | null {
-  const balance = account.balances.find((b) => b.currency === currency)?.balance ?? 0;
-  if (!isCreditCard(account)) return balance;
-  const limit = account.credit_limit;
-  return typeof limit === 'number' && limit > 0 ? limit + balance : null;
 }
 
 /**

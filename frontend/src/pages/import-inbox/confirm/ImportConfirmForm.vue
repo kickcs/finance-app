@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { UButton, UIcon, useToast } from '@/shared/ui';
 import { HeroAmount, TransferPanel, usePanelState } from '@/features/add-transaction';
+import { balanceChanges, forecastBalance } from '@/entities/transaction';
 import { PaymentPartsEditor, secondPartCandidates } from '@/features/payment-group';
 import { cryptoRecordToast } from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import PlaceNameField from '@/features/add-crypto/ui/PlaceNameField.vue';
@@ -47,14 +48,7 @@ const sourceLine = computed(() =>
   [importTitle(props.draft.item), props.draft.item.card_mask].filter(Boolean).join(', '),
 );
 
-const {
-  selectedAccount,
-  availableCurrencies,
-  isMultiCurrency,
-  currencySymbol,
-  currentBalance,
-  hasSufficientFunds,
-} = usePanelState(
+const { selectedAccount, availableCurrencies, isMultiCurrency, currencySymbol } = usePanelState(
   {
     get formData() {
       return props.draft.formData;
@@ -65,6 +59,14 @@ const {
   },
   (_event, value) => props.draft.replaceForm(value),
 );
+
+/** Записанная операция уже вычтена из остатка — второй раз её не считаем. */
+const forecast = computed(() => {
+  const { formData, type, isLocked } = props.draft;
+  if (!selectedAccount.value || formData.secondPart) return null;
+  const changes = isLocked ? [] : balanceChanges({ ...formData, type });
+  return forecastBalance(selectedAccount.value, formData.currency, changes);
+});
 
 // --- Оплата с двух счетов: долгом и переводом такая операция не бывает ----------
 const showSecondPart = computed(() => {
@@ -221,10 +223,7 @@ onBeforeUnmount(() => props.draft.leaveFullScreen());
             :currency-symbol="currencySymbol"
             :available-currencies="availableCurrencies"
             :is-multi-currency="isMultiCurrency"
-            :show-insufficient-funds="!draft.formData.secondPart && !hasSufficientFunds"
-            :current-balance="
-              selectedAccount && !draft.formData.secondPart ? currentBalance : undefined
-            "
+            :forecast="forecast"
             :autofocus="draft.needsManualAmount"
             @update:amount="draft.setAmount($event)"
             @update:currency="draft.updateField('currency', $event)"

@@ -12,6 +12,9 @@ import {
   removeTransactionsFromCaches,
   transactionToastText,
   accountBalanceChange,
+  balanceChanges,
+  balanceIn,
+  transferFee,
   useOperationToast,
   type OperationToast,
 } from '@/entities/transaction';
@@ -28,9 +31,7 @@ import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS, categoryQueryKeys, getCategoryById } from '@/entities/category';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
 import { buildSecondPartPayload } from '@/features/payment-group/model/paymentParts';
-import { balanceIn } from '@/features/payment-group/model/secondPartAccounts';
 import type { TransactionFormData } from './useTransactionForm';
-import { transferFee } from './transferFee';
 import type { Transaction, AccountWithBalances, UserCategory } from '@/shared/api/database.types';
 import type { MonthlyStats, PaginatedResult } from '@/entities/transaction/api/transactionsApi';
 
@@ -235,21 +236,18 @@ function snapshotAndApplyOptimistic(
   }
 
   // 4. Update account balance
-  queryClient.setQueryData<AccountWithBalances[]>(keys.accountsKey, (old) => {
-    if (!old) return old;
-    const direction = formData.type === 'income' ? 1 : -1;
-    // С второй частью первый счёт получает только свою долю итога.
-    const own = direction * apiPayload.amount - transferFee(formData);
-    let next = applyBalanceDelta(old, formData.accountId, formData.currency, own);
-    if (secondPart) {
-      const share = direction * secondPart.amount;
-      next = applyBalanceDelta(next, secondPart.account_id, formData.currency, share);
-    }
-    if (isTransfer && formData.toAccountId !== formData.accountId && formData.toAmount) {
-      next = applyBalanceDelta(next, formData.toAccountId, formData.toCurrency, formData.toAmount);
-    }
-    return next;
-  });
+  assertNonDebt(formData);
+  const changes = balanceChanges(formData);
+  queryClient.setQueryData<AccountWithBalances[]>(
+    keys.accountsKey,
+    (old) =>
+      old &&
+      changes.reduce(
+        (accounts, { accountId, currency, delta }) =>
+          applyBalanceDelta(accounts, accountId, currency, delta),
+        old,
+      ),
+  );
 
   // 5. Update monthly stats (only for non-transfer). Криптовалюту сервер считает в USD по снимку —
   // корзину с её кодом не дорисовываем, итог приедет с рефетчем.

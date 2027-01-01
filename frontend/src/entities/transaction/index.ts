@@ -21,6 +21,15 @@ export type { UseGroupedTransactionsOptions } from './model/useGroupedTransactio
 
 // Lib
 export { buildPaymentSiblingRow, paymentGroupIds, paymentTotal } from './lib/paymentGroup';
+export {
+  balanceChanges,
+  balanceIn,
+  forecastBalance,
+  transferFee,
+  type BalanceChange,
+  type BalanceForecast,
+  type OperationMoney,
+} from './lib/operationBalance';
 export { isDebtRecordOutsideSettlement } from './lib/debtRecord';
 export { stripHash, normalizeTagInput } from './lib/hashtag';
 export { formatTransactionAmount } from './lib/formatAmount';

@@ -3,7 +3,8 @@ import { computed, ref, useId } from 'vue';
 import { UIcon } from '@/shared/ui';
 import { getCurrencyByCode } from '@/entities/currency';
 import { AccountPopover, type AccountWithBalances } from '@/entities/account';
-import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
+import type { BalanceForecast } from '@/entities/transaction/lib/operationBalance';
+import { formatCurrency } from '@/shared/lib/format/currency';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 import { useAmountInput } from '@/shared/lib/hooks/useAmountInput';
 import PaymentPartsEditor from '@/features/payment-group/ui/PaymentPartsEditor.vue';
@@ -34,23 +35,15 @@ const props = defineProps<{
   accountId: string | null;
   accountName?: string;
   accountColor?: string;
-  /**
-   * Куда движутся деньги по счёту: `minus` — прогноз остатка, `plus` — прогноз
-   * пополнения, `null` — счёт выбирается ниже в форме (долг), прогноза нет.
-   */
-  sign: 'minus' | 'plus' | null;
-  currentBalance?: number;
-  showInsufficientFunds?: boolean;
-  /**
-   * Что уйдёт со счёта сверх суммы — комиссия за перевод при выдаче долга.
-   * Без неё прогноз остатка врал бы ровно на её величину.
-   */
-  extraDebit?: number;
+  /** Остаток счёта после операции; `null` — счёт ещё не выбран. */
+  forecast: BalanceForecast | null;
   autofocus?: boolean;
   /** Вторая часть оплаты: с ней строка остатка уступает место строкам по частям. */
   secondPart?: SecondPart | null;
   /** Оплата с двух счетов доступна (расход и доход). */
   allowSecondPart?: boolean;
+  /** Куда движутся деньги — для прогноза по частям. */
+  sign?: 'minus' | 'plus';
 }>();
 
 const emit = defineEmits<{
@@ -90,13 +83,6 @@ const amountSizeClass = computed(() => {
   return 'text-3xl';
 });
 
-const projectedBalance = computed(() => {
-  if (props.currentBalance === undefined || !props.sign) return null;
-  return props.sign === 'minus'
-    ? props.currentBalance - props.amount - (props.extraDebit ?? 0)
-    : props.currentBalance + props.amount;
-});
-
 /**
  * Печатаем сумму тем же символом валюты, что и в строке ввода: `Intl` для UZS
  * отдаёт код «UZS», и под «250 000 сўм» появлялось «Останется 6 848 000 UZS» —
@@ -106,35 +92,12 @@ function withSymbol(value: number) {
   return `${formatCurrency(value, props.currency, { showSymbol: false })} ${props.currencySymbol}`;
 }
 
-const balanceLine = computed(() => {
-  if (props.currentBalance === undefined) return null;
-
-  if (props.showInsufficientFunds && props.amount > 0) {
-    return {
-      tone: 'warning' as const,
-      text: `Не хватает ${withSymbol(props.amount + (props.extraDebit ?? 0) - props.currentBalance)}`,
-    };
-  }
-
-  if (props.amount > 0 && projectedBalance.value !== null) {
-    const verb = props.sign === 'minus' ? 'Останется' : 'Станет';
-    return { tone: 'muted' as const, text: `${verb} ${withSymbol(projectedBalance.value)}` };
-  }
-
-  return { tone: 'muted' as const, text: `Баланс ${withSymbol(props.currentBalance)}` };
-});
-
 // «Доплатить с другого счёта»: вторая часть = недостача; с пустого счёта первая часть вышла бы нулевой.
 const shortfallPart = computed<SecondPart | null>(() => {
-  if (!props.allowSecondPart || props.sign !== 'minus' || !props.showInsufficientFunds) return null;
-  if (props.currentBalance === undefined || props.currentBalance <= 0 || props.amount <= 0) {
-    return null;
-  }
+  const { allowSecondPart, forecast, amount } = props;
+  if (!allowSecondPart || !forecast?.isShort || forecast.amount >= amount) return null;
   const candidates = secondPartCandidates(props.accounts, props.accountId, props.currency);
-  if (candidates.length === 0) return null;
-  // Без округления 0.3 − 0.1 оставит хвост float; точность — по валюте.
-  const shortfall = roundAmount(props.amount - props.currentBalance, props.currency);
-  return startSecondPart(candidates, shortfall);
+  return candidates.length > 0 ? startSecondPart(candidates, forecast.amount) : null;
 });
 
 function selectCurrency(cur: string) {
@@ -264,23 +227,22 @@ function selectCurrency(cur: string) {
       каждую цифру.
     -->
     <div
-      v-if="currentBalance !== undefined && !secondPart"
+      v-if="forecast && !secondPart"
       class="min-h-5"
       role="status"
-      :aria-live="balanceLine?.tone === 'warning' ? 'polite' : 'off'"
+      :aria-live="forecast.isShort ? 'polite' : 'off'"
     >
       <p
-        v-if="balanceLine"
         class="flex flex-wrap items-baseline gap-x-2.5 text-body-sm"
         :class="
-          balanceLine.tone === 'warning'
+          forecast.isShort
             ? 'font-semibold text-warning'
             : 'text-text-secondary-light dark:text-text-secondary-dark'
         "
       >
-        <span>{{ balanceLine.text }}</span>
+        <span>{{ forecast.label }} {{ withSymbol(forecast.amount) }}</span>
         <button
-          v-if="balanceLine.tone === 'warning' && shortfallPart"
+          v-if="shortfallPart"
           type="button"
           data-testid="cover-shortfall"
           class="rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:text-primary-hover"
