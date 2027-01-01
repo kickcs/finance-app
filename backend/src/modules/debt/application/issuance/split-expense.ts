@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Debt } from '../../domain/aggregates/debt';
 import { defaultDebtName } from '../../domain/debt-name';
@@ -7,9 +7,9 @@ import { CreateTransactionCommand } from '../../../accounting/application/comman
 import { isServiceCategoryId } from '../../../accounting/domain/constants/default-categories';
 import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
 import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
-import { findRecord, findRecordParts, type LedgerRecord } from '../record-locks';
+import { findRecordParts, type LedgerRecord } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { RecordedOtherwise } from './recorded-otherwise';
+import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 /** Расход, из которого участники должны свои доли. */
 type Expense = Pick<LedgerRecord, 'id' | 'userId' | 'accountId' | 'currency' | 'date'>;
@@ -75,10 +75,7 @@ async function findSplit(
   wantsShares: boolean,
   manager: EntityManager,
 ): Promise<Debt[] | null> {
-  const record = (await findRecord(manager, id)) ?? null;
-  if (record && record.userId !== userId) {
-    throw new ConflictException('Операция с таким id уже есть');
-  }
+  const record = await findUnderKey(manager, id, userId);
   const debts = await deps.linkedRecords.debtsUnder(id, record, userId, manager);
   if (!record && debts.length === 0) return null;
 

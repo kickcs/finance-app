@@ -10,11 +10,10 @@ import {
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import type { CreateDebtCommand } from '../commands/create-debt/create-debt.command';
 import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
-import { findRecord } from '../record-locks';
 import { chargeFee } from './debt-fee';
 import { issueRecordOf } from './issue-record';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { RecordedOtherwise } from './recorded-otherwise';
+import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 function assertFiat(currency: string): void {
   // Расчёты по долгу не должны зависеть от курса.
@@ -113,9 +112,8 @@ async function findIssued(
   if (debt?.userId === userId) return debt;
   if (debt) throw new ConflictException('Долг с таким id уже есть');
   for (const key of new Set([data.id, data.transactionId])) {
-    const record = key ? await findRecord(manager, key) : undefined;
+    const record = key ? await findUnderKey(manager, key, userId) : null;
     if (!record) continue;
-    if (record.userId !== userId) throw new ConflictException('Операция с таким id уже есть');
     const debts = await deps.linkedRecords.debtsUnder(record.id, record, userId, manager);
     throw new RecordedOtherwise(record.id, debts);
   }
