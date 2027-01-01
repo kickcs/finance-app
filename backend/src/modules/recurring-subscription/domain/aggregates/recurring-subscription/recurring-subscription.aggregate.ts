@@ -64,6 +64,7 @@ export class RecurringSubscription extends AggregateRoot<string> {
     this._updatedAt = props.updatedAt;
   }
 
+  /** `today` — сегодняшний день пользователя полночью UTC; здесь и в правке с возобновлением. */
   static create(
     id: string,
     userId: string,
@@ -75,11 +76,12 @@ export class RecurringSubscription extends AggregateRoot<string> {
     frequency: SubscriptionFrequency,
     billingDate: Date,
     categoryId: string,
-    description?: string | null,
-    accountId?: string | null,
-    frequencyDays?: number | null,
+    description: string | null | undefined,
+    accountId: string | null | undefined,
+    frequencyDays: number | null | undefined,
     notifyDaysBefore: number[] = [2],
     autoCharge: boolean = false,
+    today: Date,
   ): RecurringSubscription {
     const now = new Date();
     const subscription = new RecurringSubscription({
@@ -102,7 +104,7 @@ export class RecurringSubscription extends AggregateRoot<string> {
       createdAt: now,
       updatedAt: now,
     });
-    if (autoCharge) subscription.skipPastDues(now);
+    if (autoCharge) subscription.skipPastDues(today);
     return subscription;
   }
 
@@ -162,21 +164,24 @@ export class RecurringSubscription extends AggregateRoot<string> {
     return this._updatedAt;
   }
 
-  update(data: {
-    name?: string;
-    description?: string | null;
-    amount?: number;
-    currency?: string;
-    accountId?: string | null;
-    icon?: string;
-    color?: string;
-    frequency?: SubscriptionFrequency;
-    frequencyDays?: number | null;
-    billingDate?: Date;
-    notifyDaysBefore?: number[];
-    categoryId?: string;
-    autoCharge?: boolean;
-  }): void {
+  update(
+    data: {
+      name?: string;
+      description?: string | null;
+      amount?: number;
+      currency?: string;
+      accountId?: string | null;
+      icon?: string;
+      color?: string;
+      frequency?: SubscriptionFrequency;
+      frequencyDays?: number | null;
+      billingDate?: Date;
+      notifyDaysBefore?: number[];
+      categoryId?: string;
+      autoCharge?: boolean;
+    },
+    today: Date,
+  ): void {
     const chargedFrom = this._autoCharge ? this._billingDate.getTime() : null;
     if (data.name !== undefined) this._name = data.name;
     if (data.description !== undefined) this._description = data.description;
@@ -194,7 +199,7 @@ export class RecurringSubscription extends AggregateRoot<string> {
     this._updatedAt = new Date();
     // Автосписание включили или сдвинули его дату — прежние сроки оно не догоняет.
     if (this._autoCharge && this._billingDate.getTime() !== chargedFrom) {
-      this.skipPastDues(this._updatedAt);
+      this.skipPastDues(today);
     }
   }
 
@@ -203,10 +208,10 @@ export class RecurringSubscription extends AggregateRoot<string> {
     this._updatedAt = new Date();
   }
 
-  resume(): void {
+  resume(today: Date): void {
     this._status = 'active';
     this._updatedAt = new Date();
-    this.skipPastDues(this._updatedAt);
+    this.skipPastDues(today);
   }
 
   /** Ближайший срок не раньше дня `day`: сам `billingDate` может остаться в прошлом. */

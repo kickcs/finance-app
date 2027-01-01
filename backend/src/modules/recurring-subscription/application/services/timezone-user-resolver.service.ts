@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { todayInTz, utcDay } from '../../../../shared/utils/date';
 
 export interface UserWithTimezone {
   userId: string;
@@ -11,6 +12,15 @@ export interface UserWithTimezone {
 @Injectable()
 export class TimezoneUserResolverService {
   constructor(private readonly dataSource: DataSource) {}
+
+  /** Сегодняшний день пользователя полночью UTC: в тех же сутках считает сроки автосписание. */
+  async todayOf(userId: string): Promise<Date> {
+    const rows = await this.dataSource.query<{ timezone: string | null }[]>(
+      'SELECT timezone FROM profiles WHERE id = $1',
+      [userId],
+    );
+    return utcDay(todayInTz(rows.at(0)?.timezone ?? 'UTC'));
+  }
 
   async getUsersDueForNotification(): Promise<UserWithTimezone[]> {
     // Half-hour and quarter-hour timezones (e.g. Asia/Kolkata UTC+5:30,

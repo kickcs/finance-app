@@ -14,6 +14,7 @@ import {
   CATEGORY_REPOSITORY,
 } from '../../../../accounting/domain/repositories/category.repository.interface';
 import { SubscriptionResponseMapper } from '../../mappers';
+import { TimezoneUserResolverService } from '../../services/timezone-user-resolver.service';
 
 @CommandHandler(UpdateSubscriptionCommand)
 export class UpdateSubscriptionHandler implements ICommandHandler<UpdateSubscriptionCommand> {
@@ -24,6 +25,7 @@ export class UpdateSubscriptionHandler implements ICommandHandler<UpdateSubscrip
     private readonly accountRepository: IAccountRepository,
     @Inject(CATEGORY_REPOSITORY)
     private readonly categoryRepository: ICategoryRepository,
+    private readonly timezoneUserResolver: TimezoneUserResolverService,
   ) {}
 
   async execute(command: UpdateSubscriptionCommand) {
@@ -55,7 +57,7 @@ export class UpdateSubscriptionHandler implements ICommandHandler<UpdateSubscrip
       }
     }
 
-    subscription.update(command.data);
+    subscription.update(command.data, await this.timezoneUserResolver.todayOf(command.userId));
 
     const saved = await this.repository.save(subscription);
     return SubscriptionResponseMapper.toResponse(saved);

@@ -72,18 +72,15 @@ describe('RecurringSubscription: расписание', () => {
   });
 
   describe('сроки до включения автосписания', () => {
-    beforeEach(() => {
-      jest.useFakeTimers().setSystemTime(new Date('2026-08-20T12:00:00Z'));
-    });
-    afterEach(() => jest.useRealTimers());
+    const today = utcDay('2026-08-20');
 
     it('включение, сдвиг даты в прошлое и возобновление переносят на ближайший срок', () => {
       const enabled = subscription('2026-05-08', 'monthly', null, false);
-      enabled.update({ autoCharge: true });
+      enabled.update({ autoCharge: true }, today);
       const moved = subscription('2026-09-08');
-      moved.update({ billingDate: utcDay('2026-08-15') });
+      moved.update({ billingDate: utcDay('2026-08-15') }, today);
       const resumed = subscription('2026-05-08');
-      resumed.resume();
+      resumed.resume(today);
 
       expect(formatDateUTC(enabled.billingDate)).toBe('2026-09-08');
       expect(formatDateUTC(moved.billingDate)).toBe('2026-09-15');
@@ -92,9 +89,9 @@ describe('RecurringSubscription: расписание', () => {
 
     it('правка суммы пропущенный срок не прощает, а без автосписания дата не меняется', () => {
       const missed = subscription('2026-08-08');
-      missed.update({ amount: 12, autoCharge: true, billingDate: utcDay('2026-08-08') });
+      missed.update({ amount: 12, autoCharge: true, billingDate: utcDay('2026-08-08') }, today);
       const manual = subscription('2026-08-08', 'monthly', null, false);
-      manual.update({ billingDate: utcDay('2026-08-01') });
+      manual.update({ billingDate: utcDay('2026-08-01') }, today);
 
       expect(formatDateUTC(missed.billingDate)).toBe('2026-08-08');
       expect(formatDateUTC(manual.billingDate)).toBe('2026-08-01');

@@ -165,4 +165,65 @@ describe('Автосписание подписки: пропущенный ср
     await runCron();
     expect(await charges()).toEqual([day(-1)]);
   });
+
+  describe('«сегодня» — день пользователя, а не UTC', () => {
+    /** Подменяется только Date: таймеры нужны самому приложению и драйверу БД. */
+    const setNow = (now: string) =>
+      jest.useFakeTimers({
+        now: new Date(now),
+        doNotFake: [
+          'hrtime',
+          'nextTick',
+          'performance',
+          'queueMicrotask',
+          'setImmediate',
+          'clearImmediate',
+          'setInterval',
+          'clearInterval',
+          'setTimeout',
+          'clearTimeout',
+        ],
+      });
+    afterEach(() => jest.useRealTimers());
+
+    it('Ташкент, 10 декабря 02:00: срок 9-го уже прошёл и не догоняется', async () => {
+      setNow('2026-12-09T21:00:00Z');
+      const created = await subscribe({ billingDate: '2026-12-09' });
+      const enabled = await subscribe({ billingDate: '2026-12-09', autoCharge: false });
+      await ctx.patch(`/recurring-subscriptions/${enabled.id}`, { autoCharge: true });
+      const resumed = await subscribe({ billingDate: '2026-12-16' });
+      await ctx.patch(`/recurring-subscriptions/${resumed.id}/pause`, {});
+      await ctx.dataSource.query(
+        `UPDATE recurring_subscriptions SET billing_date = '2026-12-09' WHERE id = $1`,
+        [resumed.id],
+      );
+      await ctx.patch(`/recurring-subscriptions/${resumed.id}/resume`, {});
+
+      await runCron();
+
+      expect({
+        created: await billingDate(created.id),
+        enabled: await billingDate(enabled.id),
+        resumed: await billingDate(resumed.id),
+        charges: await charges(),
+      }).toEqual({
+        created: '2026-12-16',
+        enabled: '2026-12-16',
+        resumed: '2026-12-16',
+        charges: [],
+      });
+    });
+
+    it('Нью-Йорк, 8 декабря 21:00: сегодняшний срок остаётся, хотя в UTC уже 9-е', async () => {
+      await ctx.dataSource.query(
+        `UPDATE profiles SET timezone = 'America/New_York' WHERE id = $1`,
+        [ctx.userId],
+      );
+      setNow('2026-12-09T02:00:00Z');
+
+      const { id } = await subscribe({ billingDate: '2026-12-08' });
+
+      expect(await billingDate(id)).toBe('2026-12-08');
+    });
+  });
 });
