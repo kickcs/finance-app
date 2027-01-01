@@ -56,14 +56,6 @@ export class DebtRepository implements IDebtRepository {
     return ormEntities.map((entity) => DebtMapper.toDomain(entity));
   }
 
-  async findByTransactionId(transactionId: string): Promise<Debt | null> {
-    const ormEntity = await this.ormRepository.findOne({
-      where: { transactionId },
-    });
-    if (!ormEntity) return null;
-    return DebtMapper.toDomain(ormEntity);
-  }
-
   async findActiveByPerson(
     userId: string,
     personName: string,
@@ -98,10 +90,5 @@ export class DebtRepository implements IDebtRepository {
 
   async delete(id: string, manager?: EntityManager): Promise<void> {
     await this.repo(manager).delete(id);
-  }
-
-  async exists(id: string): Promise<boolean> {
-    const count = await this.ormRepository.count({ where: { id } });
-    return count > 0;
   }
 }

@@ -7,7 +7,6 @@ export interface IDebtRepository {
   /** Pass `manager` to read inside an open DB transaction. */
   findById(id: string, manager?: EntityManager): Promise<Debt | null>;
   findByUserId(userId: string, status?: 'active' | 'closed'): Promise<Debt[]>;
-  findByTransactionId(transactionId: string): Promise<Debt | null>;
   /** Долги одним запросом, чужие тоже: владельца проверяет вызывающий. Несуществующие id не возвращаются. */
   findByIds(ids: readonly string[], manager?: EntityManager): Promise<Debt[]>;
   /**
@@ -36,5 +35,4 @@ export interface IDebtRepository {
   save(debt: Debt, manager?: EntityManager): Promise<Debt>;
   /** Pass `manager` to participate in an open DB transaction. */
   delete(id: string, manager?: EntityManager): Promise<void>;
-  exists(id: string): Promise<boolean>;
 }
