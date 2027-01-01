@@ -16,6 +16,28 @@ export interface RecordEntryResult extends RecordedEntry {
   isAsWanted: boolean;
 }
 
+/** `earlier` — под ключом нашлась другая запись, и новой нет. */
+async function recordUnlessTaken<T>(
+  key: RecordKey,
+  send: (id: string) => Promise<T>,
+  unseen?: string,
+) {
+  const { recorded, ...attempt } = await recordOnce(
+    key,
+    async (id) => {
+      try {
+        return { entry: await send(id), earlier: null };
+      } catch (e) {
+        const earlier = recordedUnderSameId(e);
+        if (!earlier) throw e;
+        return { entry: null, earlier };
+      }
+    },
+    unseen,
+  );
+  return { ...recorded, ...attempt };
+}
+
 /**
  * Запись денег под ключом — одна, даже если после потерянного ответа форму поправили или сменили
  * вид записи. Вместо второй записи вернётся первая, а пользователь узнает, что именно записано.
@@ -29,17 +51,15 @@ export function useRecordEntry() {
     send: (id: string) => Promise<RecordedEntry>,
     notify: (outcome: ToastOptions) => unknown = toast,
   ): Promise<RecordEntryResult> {
-    const { recorded, isRepeat } = await recordOnce(key, async (id) => {
-      try {
-        return await send(id);
-      } catch (e) {
-        const other = recordedUnderSameId(e);
-        if (!other) throw e;
-        return other;
-      }
-    });
-    const isAsWanted = !isRepeat || isSameEntry(recorded, wanted);
-    if (!isAsWanted) notify(alreadyRecordedToast(recorded));
+    const { unseen } = wanted;
+    const { entry, earlier, isRepeat, attempt } = await recordUnlessTaken(key, send, unseen?.value);
+    const recorded = entry ?? earlier;
+    const looksAsWanted = !earlier && (!isRepeat || isSameEntry(recorded, wanted));
+    const isUnseenInDoubt = looksAsWanted && !!unseen && attempt.unseen.length > 1;
+    const isAsWanted = looksAsWanted && !isUnseenInDoubt;
+    if (!isAsWanted) {
+      notify(alreadyRecordedToast(recorded, isUnseenInDoubt ? unseen?.name : undefined));
+    }
     return { ...recorded, isAsWanted };
   }
 
@@ -49,9 +69,14 @@ export function useRecordEntry() {
     operation: TransactionInsert,
     notify?: (outcome: ToastOptions) => unknown,
   ): Promise<RecordEntryResult> {
+    const fee = { name: 'Комиссия', value: String(operation.fee_amount ?? 0) };
     return recordEntry(
       key,
-      { transaction: operation, debts: [] },
+      {
+        transaction: operation,
+        debts: [],
+        unseen: operation.type === 'transfer' ? fee : undefined,
+      },
       async (id) => ({
         transaction: await transactionsApi.create({ ...operation, id }),
         debts: [],
@@ -65,7 +90,7 @@ export function useRecordEntry() {
    * попытка. Если дошла, пользователь об этом узнает, и писать больше нечего.
    */
   async function findRecorded(key: RecordKey): Promise<RecordEntryResult | null> {
-    const id = key.value;
+    const id = key.value?.id;
     if (!id) return null;
     const transaction = await transactionsApi.getById(id).catch((e: unknown) => {
       if (e instanceof HttpError && e.status === 404) return null;

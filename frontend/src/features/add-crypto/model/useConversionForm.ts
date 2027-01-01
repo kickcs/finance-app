@@ -212,7 +212,7 @@ export function useConversionForm(
           toAccountId: current.id,
           toAmount: quantity,
           toCurrency: got.code,
-          date: new Date().toISOString(),
+          date: recordKey.value?.startedAt ?? new Date().toISOString(),
         }),
       );
       await refreshAfterCryptoRecord(queryClient, uid);

@@ -949,7 +949,7 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
     ledger.dropNext('after');
     await wizard.handleSubmit();
     const [expense] = [...ledger.expenses.values()];
-    expect(importRecordKey('imp-1').value).toBe(expense.id);
+    expect(importRecordKey('imp-1').value?.id).toBe(expense.id);
 
     const { wizard: rescanned } = await readyWizard(ledger, 'imp-1');
     await rescanned.handleSubmit();

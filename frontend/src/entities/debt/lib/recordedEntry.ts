@@ -18,6 +18,8 @@ type WantedDebt = Pick<Debt, 'debt_type' | 'person_name' | 'total_amount' | 'cur
 export interface WantedEntry {
   transaction: Omit<TransactionInsert, 'user_id'> | null;
   debts: WantedDebt[];
+  /** Чего в ответе сервера не будет: при повторе сравниваем с отправленным раньше. */
+  unseen?: { name: string; value: string };
 }
 
 type PaymentPart = { account_id: string; amount: number } | null | undefined;
@@ -34,11 +36,11 @@ function operationFacts(tx: Omit<TransactionInsert, 'user_id'>, second: PaymentP
   return [
     tx.type,
     tx.account_id,
-    tx.category_id,
     roundAmount(tx.amount, tx.currency),
     tx.currency,
-    (tx.description ?? '').trim(),
     operationDay(tx.date),
+    tx.category_id,
+    (tx.description ?? '').trim(),
     second && [second.account_id, roundAmount(second.amount, tx.currency)],
     tx.type === 'transfer' && [
       tx.to_account_id,
@@ -83,8 +85,14 @@ export function isSameEntry({ transaction, debts }: RecordedEntry, wanted: Wante
   );
 }
 
-/** Записано не то, что сейчас в форме: называем записанное и где его исправить. */
-export function alreadyRecordedToast({ transaction, debts }: RecordedEntry): ToastOptions {
+/**
+ * Записано не то, что сейчас в форме: называем записанное и где его исправить. `inDoubt` — что могло
+ * остаться от прежней попытки, хотя остальное совпало.
+ */
+export function alreadyRecordedToast(
+  { transaction, debts }: RecordedEntry,
+  inDoubt?: string,
+): ToastOptions {
   const own = transaction?.is_debt_related ? null : transaction;
   const names = debts.map(maskDebtName).join(', ');
   const what = own
@@ -97,9 +105,10 @@ export function alreadyRecordedToast({ transaction, debts }: RecordedEntry): Toa
             `${formatCurrency(debt.total_amount, debt.currency)}: ${maskDebtName(debt)}`,
         )
         .join(', ');
+  const action = inDoubt ? `${inDoubt} могла остаться прежней, проверьте` : 'Изменить можно';
   return {
     title: 'Уже записано',
-    description: `${what}. Изменить можно в ${own ? '«Истории»' : '«Долгах»'}`,
+    description: `${what}. ${action} в ${own ? '«Истории»' : '«Долгах»'}`,
     variant: 'warning',
   };
 }

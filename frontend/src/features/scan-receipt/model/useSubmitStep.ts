@@ -2,7 +2,7 @@ import { ref, computed, type Ref, type ComputedRef } from 'vue';
 import { useIssueDebt } from '@/entities/debt';
 import type { Transaction } from '@/shared/api/database.types';
 import { getServerErrorMessage } from '@/shared/api/http';
-import type { RecordKey } from '@/shared/api/recordOnce';
+import type { RecordAttempt, RecordKey } from '@/shared/api/recordOnce';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
@@ -68,7 +68,7 @@ export function useSubmitStep(
   const recordKey: RecordKey = linkedImport ? importRecordKey(linkedImport) : ref(null);
 
   /** Другой чек — другая запись, если это не чек к той же операции импорта. */
-  function startOver(restored: string | null = null) {
+  function startOver(restored: RecordAttempt | null = null) {
     if (!linkedImport) recordKey.value = restored;
   }
   /** Деньги записаны; до `isSuccess` остаётся закрыть импорт. */

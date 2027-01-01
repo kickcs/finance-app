@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/vue-query';
 import { createTestQueryClient, mockUser, renderWithProviders } from '@/test/test-utils';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { accountQueryKeys } from '@/entities/account';
 import { transactionQueryKeys } from '@/entities/transaction';
 import { useToast } from '@/shared/lib/composables/useToast';
@@ -28,7 +29,7 @@ const people = [
 ];
 
 const { toasts, dismissAll } = useToast();
-const key = ref<string | null>(null);
+const key: RecordKey = ref(null);
 let ledger: ReturnType<typeof createDebtLedger>;
 let queryClient: QueryClient;
 let wrapper: ReturnType<typeof renderWithProviders>;
