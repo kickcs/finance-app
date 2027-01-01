@@ -10,8 +10,8 @@ import type { AccountWithBalances, Transaction } from '@/shared/api/database.typ
 import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
 import { accountQueryKeys } from '@/entities/account/api/queryKeys';
 import { applyBalanceDelta } from '@/entities/account/lib/applyBalanceDelta';
-import { balanceChanges, type BalanceChange } from '../lib/operationBalance';
-import { buildPaymentSiblingRow, paymentTotal, planPaymentGroupEdit } from '../lib/paymentGroup';
+import { recordedChanges, type BalanceChange } from '../lib/operationBalance';
+import { buildPaymentSiblingRow, planPaymentGroupEdit } from '../lib/paymentGroup';
 
 type InfinitePages = InfiniteData<PaginatedResult<Transaction>>;
 
@@ -19,23 +19,6 @@ type InfinitePages = InfiniteData<PaginatedResult<Transaction>>;
 function operationRows(operation: Transaction): Transaction[] {
   const sibling = buildPaymentSiblingRow(operation);
   return sibling ? [operation, sibling] : [operation];
-}
-
-function operationChanges(operation: Transaction, fee: number): BalanceChange[] {
-  const { type, payment_sibling: sibling } = operation;
-  // Такие записи живут только в истории и счета не двигают.
-  if (type === 'adjustment' || operation.is_informational) return [];
-  return balanceChanges({
-    type,
-    accountId: operation.account_id,
-    amount: paymentTotal(operation),
-    currency: operation.currency,
-    secondPart: sibling && { accountId: sibling.account_id, amount: sibling.amount },
-    toAccountId: operation.to_account_id,
-    toAmount: operation.to_amount,
-    toCurrency: operation.to_currency,
-    feeAmount: fee,
-  });
 }
 
 function shiftBalances(queryClient: QueryClient, userId: string, changes: BalanceChange[]) {
@@ -67,12 +50,8 @@ function placeInPages<T extends Page>(pages: T[], rows: Transaction[]): T[] {
   return pages.map((old, index) => (index === pageIndex ? { ...page, data } : old));
 }
 
-/**
- * Операция — сразу в «последние», ленты своих счетов и остатки; ту, что уже в кэше, не повторяет.
- * Следом обязателен `refreshAfterOperation`: летящие загрузки отменены, фильтры не тронуты.
- * @param fee комиссия перевода: в самой операции её нет
- * @returns откат к состоянию до записи
- */
+// Операция — сразу в «последние», ленты своих счетов и остатки; возвращает откат. Следом обязателен
+// `refreshAfterOperation`: летящие загрузки отменены, а ленты с фильтрами не тронуты.
 export function insertOperation(
   queryClient: QueryClient,
   userId: string,
@@ -115,7 +94,10 @@ export function insertOperation(
       (old) => old && { ...old, pages: placeInPages(old.pages, feed.rows) },
     );
   }
-  const changes = operationChanges(operation, fee);
+  const changes = rows.flatMap(recordedChanges);
+  if (fee > 0) {
+    changes.push({ accountId: operation.account_id, currency: operation.currency, delta: -fee });
+  }
   shiftBalances(queryClient, userId, changes);
 
   const wasPlaced = isCached();
@@ -136,7 +118,7 @@ export function insertOperation(
   };
 }
 
-/** После ответа сервера на любую запись операций: всё, что считается из операций и остатков. */
+/** После записи новой операции. Правка и удаление задевают и долги — там `invalidateDebtRelated`. */
 export async function refreshAfterOperation(queryClient: QueryClient, userId: string) {
   await Promise.all([
     invalidateTransactionRelated(queryClient, userId),
@@ -265,11 +247,6 @@ export function cachedFilterRows(
   return data?.pages.flatMap((page) => page.data) ?? [];
 }
 
-/** Remove a single transaction wherever it's cached. */
-export function removeTransactionFromCaches(queryClient: QueryClient, userId: string, id: string) {
-  removeTransactionsFromCaches(queryClient, userId, [id]);
-}
-
 /**
  * Optimistically apply an edit: the row itself plus, for an operation paid from
  * two accounts, its sibling (shared fields, new account/amount, or removal).
@@ -285,5 +262,5 @@ export function applyTransactionUpdateToCaches(
   const siblingId = transaction.payment_sibling?.id;
   if (!siblingId) return;
   if (plan.sibling) patchTransactionInCaches(queryClient, userId, siblingId, plan.sibling);
-  if (plan.dropSibling) removeTransactionFromCaches(queryClient, userId, siblingId);
+  if (plan.dropSibling) removeTransactionsFromCaches(queryClient, userId, [siblingId]);
 }

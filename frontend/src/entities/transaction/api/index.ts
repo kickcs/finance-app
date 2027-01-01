@@ -29,7 +29,6 @@ export {
   snapshotTransactionCaches,
   restoreTransactionCaches,
   patchTransactionInCaches,
-  removeTransactionFromCaches,
   removeTransactionsFromCaches,
   shrinkSummaryCaches,
   cachedFilterRows,

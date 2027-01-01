@@ -27,10 +27,9 @@ export {
   balanceChanges,
   balanceIn,
   forecastBalance,
+  recordedChanges,
   transferFee,
-  type BalanceChange,
   type BalanceForecast,
-  type OperationMoney,
 } from './lib/operationBalance';
 export { isDebtRecordOutsideSettlement } from './lib/debtRecord';
 export { stripHash, normalizeTagInput } from './lib/hashtag';
