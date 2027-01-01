@@ -3,7 +3,7 @@ import { ref, computed, watch, type MaybeRefOrGetter, toValue } from 'vue';
 import { debtsApi, type Debt, type SplitExpenseChanges } from '@/entities/debt';
 import { roundAmount } from '@/shared/lib/format/currency';
 import { uuid } from '@/shared/lib/uuid';
-import { splitEvenly } from './shares';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
 
 export interface SplitParticipantView {
   debtId: string;

@@ -1,4 +1,5 @@
 import type { DebtDirection } from '@/entities/debt';
+import { roundAmount } from '@/shared/lib/format/currency';
 
 /** Черновик пометки импортированной операции как долга на человека. */
 export interface DebtAssignState {
@@ -23,9 +24,9 @@ export function debtDirectionForType(
   return null;
 }
 
-/** Сумма долга за вычетом комиссии, округлённая до копеек и не уходящая в минус. */
-export function debtNetAmount(total: number, fee: number): number {
-  return Math.max(0, Math.round((total - fee) * 100) / 100);
+/** Сумма долга за вычетом комиссии; в минус не уходит. */
+export function debtNetAmount(total: number, fee: number, currency: string): number {
+  return Math.max(0, roundAmount(total - fee, currency));
 }
 
 /** Fee-часть валидации — отдельно, чтобы шторка могла подсказывать реактивно. */

@@ -7,6 +7,7 @@ import {
   type TransactionFormData,
 } from '@/features/add-transaction/model/useTransactionForm';
 import { useSplitExpense } from '@/features/split-expense/model/useSplitExpense';
+import { roundAmount } from '@/shared/lib/format/currency';
 import { detectCashFee, findCashAccount, withCashTotal } from './cashWithdrawal';
 import { decideCategoryPrefill } from './categoryPrefill';
 import { emptyCryptoTicket } from './cryptoPurchase';
@@ -165,7 +166,7 @@ export function createImportDraft(source: ImportedTransaction) {
     }
     const part = formData.value.secondPart;
     if (part && secondPartAnchor.value === 'primary') {
-      const second = Math.max(0, Math.round((value - bankAmount.value) * 100) / 100);
+      const second = Math.max(0, roundAmount(value - bankAmount.value, formData.value.currency));
       updateField('secondPart', { ...part, amount: second });
     }
     updateField('amount', value);

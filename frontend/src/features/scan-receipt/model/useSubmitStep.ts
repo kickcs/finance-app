@@ -10,7 +10,7 @@ import {
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
-import { splitEvenly } from '@/features/split-expense/model/shares';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { findMissingPayment } from './missingPayment';
 import { otherPayers } from './personName';

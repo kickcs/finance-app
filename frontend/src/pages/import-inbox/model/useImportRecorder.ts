@@ -87,7 +87,7 @@ export function useImportRecorder(options: {
         {
           debt_type: debtDirection!,
           person_name: debtAssign.personName,
-          amount: debtNetAmount(formData.amount, debtFee),
+          amount: debtNetAmount(formData.amount, debtFee, formData.currency),
           fee: debtFee,
           currency: formData.currency,
           account_id: formData.accountId,
