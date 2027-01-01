@@ -339,7 +339,11 @@ export const debtsApi = {
   async update(id: string, updates: DebtUpdate): Promise<Debt> {
     // Build payload with only defined keys (keep null — needed to clear nullable fields via PATCH)
     const payload: Record<string, unknown> = {};
-    if (updates.total_amount !== undefined) payload.totalAmount = updates.total_amount;
+    if (updates.total_amount !== undefined) {
+      payload.totalAmount = updates.total_amount;
+      // Доля участника не станет больше расхода; остальным долгам флаг безразличен.
+      payload.withinExpense = true;
+    }
     if (updates.next_payment_date !== undefined)
       payload.nextPaymentDate = updates.next_payment_date;
     if (updates.debt_type !== undefined) payload.debtType = updates.debt_type;

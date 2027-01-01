@@ -84,20 +84,20 @@ function mountComposable(debt: Debt | null = makeDebt()) {
 type Body = Record<string, unknown>;
 
 /** Сервер правки: что и в каком порядке до него дошло. Операцию он двигает сам. */
-function serveEdits({ splitError }: { splitError?: string } = {}) {
+function serveEdits({ debtError }: { debtError?: string } = {}) {
   const debts: Body[] = [];
   const splits: Body[] = [];
   const transactions: Body[] = [];
   server.use(
     http.patch('*/api/debts/split/:id', async ({ request, params }) => {
       splits.push({ id: params.id, ...((await request.json()) as Body) });
-      return splitError
-        ? HttpResponse.json({ message: splitError }, { status: 400 })
-        : HttpResponse.json({ transaction: mockTransactionResponse, debts: [] });
+      return HttpResponse.json({ transaction: mockTransactionResponse, debts: [] });
     }),
     http.patch('*/api/debts/:id', async ({ request }) => {
       debts.push((await request.json()) as Body);
-      return HttpResponse.json(mockGivenDebtResponse);
+      return debtError
+        ? HttpResponse.json({ message: debtError }, { status: 400 })
+        : HttpResponse.json(mockGivenDebtResponse);
     }),
     http.patch('*/api/transactions/:id', async ({ request }) => {
       transactions.push((await request.json()) as Body);
@@ -315,6 +315,7 @@ describe('useEditDebt', () => {
       expect(sent.debts).toEqual([
         {
           totalAmount: 75000,
+          withinExpense: true,
           createdAt: expect.any(String),
           accountId: 'acc-2',
           debtType: 'taken',
@@ -340,8 +341,8 @@ describe('useEditDebt', () => {
       expect(sent.debts).toEqual([body]);
     });
 
-    it('доля участника меняется через расход: больше расхода она не станет', async () => {
-      const sent = serveEdits({ splitError: 'Доли участников больше расхода' });
+    it('доля участника меняется одним запросом, больше расхода она не станет', async () => {
+      const sent = serveEdits({ debtError: 'Доли участников больше суммы расхода' });
       const { result } = mountComposable(
         makeDebt({
           transaction_id: null,
@@ -351,31 +352,20 @@ describe('useEditDebt', () => {
         }),
       );
       result.updateField('amount', 900000);
+      result.updateField('description', 'За ужин');
 
       expect(await result.submit()).toBe(false);
 
-      expect(sent.splits).toEqual([
-        { id: 'tx-dinner', update: [{ debtId: 'debt-1', amount: 900000 }] },
+      expect(sent.splits).toHaveLength(0);
+      expect(sent.debts).toEqual([
+        { totalAmount: 900000, description: 'За ужин', withinExpense: true },
       ]);
-      expect(sent.debts).toHaveLength(0);
       expect(toastMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          description: 'Доли участников больше расхода',
+          description: 'Доли участников больше суммы расхода',
           variant: 'error',
         }),
       );
-    });
-
-    it('доля, по которой уже платили, правится как обычный долг', async () => {
-      const sent = serveEdits();
-      const { result } = mountComposable(
-        makeDebt({ transaction_id: null, source_transaction_id: 'tx-dinner' }),
-      );
-      result.updateField('amount', 60000);
-      await result.submit();
-
-      expect(sent.splits).toHaveLength(0);
-      expect(sent.debts).toEqual([{ totalAmount: 60000 }]);
     });
 
     it('сумму не больше возвращённой сервер не берёт: причина видна, форма цела', async () => {

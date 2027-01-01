@@ -2,7 +2,6 @@ import { computed, ref, type MaybeRefOrGetter, toValue } from 'vue';
 import {
   useDebtMutations,
   useDebtFormModel,
-  debtsApi,
   getDebtSplit,
   type Debt,
   type DebtFormFields,
@@ -106,12 +105,6 @@ export function useEditDebt(
       if (c.account_id !== undefined) updates.account_id = f.account_id;
       if (c.fee !== undefined && canChangeFee.value) updates.fee_amount = f.fee;
 
-      // Долю участника меняет правка расхода: только она не даст долям его превысить.
-      if (d.source_transaction_id && c.amount !== undefined && getDebtSplit(d).paid === 0) {
-        await debtsApi.editSplit(d.source_transaction_id, {
-          update: [{ debt_id: d.id, amount: f.amount }],
-        });
-      }
       await updateDebt(d.id, updates);
 
       trigger('success');
