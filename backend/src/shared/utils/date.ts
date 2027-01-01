@@ -5,6 +5,11 @@ export function formatDateUTC(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Календарный день `YYYY-MM-DD` как полночь UTC — так читаются колонки `date`. */
+export function utcDay(dateStr: string): Date {
+  return new Date(`${dateStr}T00:00:00Z`);
+}
+
 export function subtractDaysISO(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));

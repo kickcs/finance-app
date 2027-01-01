@@ -9,13 +9,18 @@ import {
   type BulkSelectionInput,
   type BulkUpdateResult,
 } from './bulk-update-transactions.command';
-import { planBulk, type BulkContext, type BulkItem, type BulkPlan } from './bulk-plan';
-import { AccountUnitOfWork } from '../../helpers/account-unit-of-work';
+import {
+  planBulk,
+  type BulkContext,
+  type BulkItem,
+  type BulkPlan,
+  type BulkWrite,
+} from './bulk-plan';
 import { assertAccountOwnership } from '../../helpers/assert-account-ownership';
 import { lockBulkOperations } from '../../bulk/bulk-user-lock';
-import { runBulkTransaction } from '../../bulk/bulk-transaction';
 import { bulkUndoKey, signBulkUndoToken, type BulkUndoRow } from '../../bulk/bulk-undo.token';
 import { snapshotRow } from '../../bulk/bulk-row-state';
+import { PostingService, type Posting } from '../../posting';
 import type { Transaction } from '../../../domain/aggregates/transaction';
 import {
   getDefaultCategoryById,
@@ -36,8 +41,6 @@ import {
   CATEGORY_REPOSITORY,
 } from '../../../domain/repositories/category.repository.interface';
 import { LinkedRecordsService } from '../../../../debt/application/linked-records';
-import { DomainEventPublisher } from '../../../../../shared';
-import type { AggregateRoot } from '../../../../../shared/domain/base';
 
 @CommandHandler(BulkUpdateTransactionsCommand)
 export class BulkUpdateTransactionsHandler implements ICommandHandler<
@@ -52,7 +55,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     @Inject(CATEGORY_REPOSITORY)
     private readonly categoryRepository: ICategoryRepository,
     private readonly linkedRecords: LinkedRecordsService,
-    private readonly eventPublisher: DomainEventPublisher,
+    private readonly posting: PostingService,
     private readonly dataSource: DataSource,
     private readonly configService: ConfigService,
   ) {}
@@ -61,7 +64,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     const { userId, action, dryRun } = command;
 
     // Предпросмотр идёт тем же путём, что и применение: до записи различаются только замки и сама запись.
-    return runBulkTransaction(this.dataSource, this.eventPublisher, async (manager, changed) => {
+    return this.dataSource.transaction(async (manager) => {
       if (!dryRun) await lockBulkOperations(manager, userId);
 
       if (action.kind === 'transfer' || action.kind === 'account') {
@@ -80,17 +83,16 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
       const plan = planBulk(items, action, context);
       if (dryRun) return toResult(plan);
 
-      const written = await this.writePlan(plan, items, manager);
+      const posting = this.posting.open(userId, manager);
+      const undoRows = postPlan(plan, items, posting);
+      await posting.commit();
       await fees?.removed(plan.writes.map((write) => write.id));
-      const accounts = new AccountUnitOfWork(this.accountRepository, manager, userId);
-      await accounts.apply(plan.balanceDeltas);
-      changed.push(...(await accounts.saveChanged()), ...written.aggregates);
 
       const undoToken =
-        action.kind === 'delete' || written.undoRows.length === 0
+        undoRows.length === 0
           ? undefined
           : signBulkUndoToken(
-              { userId, rows: written.undoRows },
+              { userId, rows: undoRows },
               bulkUndoKey(this.configService),
               new Date(),
             );
@@ -190,54 +192,47 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     }
     return items;
   }
+}
 
-  /** Записывает план через агрегаты и репозиторий; остатки счетов правит вызывающий. */
-  private async writePlan(
-    plan: BulkPlan,
-    items: BulkItem[],
-    manager: EntityManager,
-  ): Promise<{ undoRows: BulkUndoRow[]; aggregates: AggregateRoot[] }> {
-    const byId = new Map<string, Transaction>(
-      items.flatMap((item) => item.rows.map((row) => [row.id, row] as const)),
-    );
-    const undoRows: BulkUndoRow[] = [];
-    const updated: Transaction[] = [];
-    const deleted: Transaction[] = [];
+/** Проводит план; удаление отменить нельзя, поэтому строк отмены у него нет. */
+function postPlan(plan: BulkPlan, items: BulkItem[], posting: Posting): BulkUndoRow[] {
+  const byId = new Map<string, Transaction>(
+    items.flatMap((item) => item.rows.map((row) => [row.id, row] as const)),
+  );
+  const undoRows: BulkUndoRow[] = [];
 
-    for (const write of plan.writes) {
-      const transaction = byId.get(write.id)!;
-      if (write.kind === 'delete') {
-        transaction.markDeleted();
-        deleted.push(transaction);
-        continue;
-      }
-
-      const before = snapshotRow(transaction);
-      if (write.kind === 'toTransfer') {
-        // Из пары строка выходит до правки: агрегат не даёт части пары стать переводом.
-        transaction.leavePaymentGroup();
-        transaction.update({
-          type: 'transfer',
-          categoryId: TRANSFER_CATEGORY_ID,
-          isDebtRelated: false,
-          toAccountId: write.toAccountId,
-          toAmount: write.toAmount,
-          toCurrency: write.toCurrency,
-        });
-      } else {
-        transaction.update(write.changes);
-      }
-      undoRows.push({ id: transaction.id, before, after: snapshotRow(transaction) });
-      updated.push(transaction);
+  for (const write of plan.writes) {
+    const transaction = byId.get(write.id)!;
+    if (write.kind === 'delete') {
+      posting.remove(transaction);
+      continue;
     }
 
-    await this.transactionRepository.saveMany(updated, manager);
-    await this.transactionRepository.deleteMany(
-      deleted.map((transaction) => transaction.id),
-      manager,
-    );
-    return { undoRows, aggregates: [...updated, ...deleted] };
+    const before = snapshotRow(transaction);
+    const usdValue = transaction.usdValue;
+    posting.edit(transaction, () => {
+      applyWrite(transaction, write);
+    });
+    undoRows.push({ id: transaction.id, before, after: snapshotRow(transaction), usdValue });
   }
+  return undoRows;
+}
+
+function applyWrite(transaction: Transaction, write: Exclude<BulkWrite, { kind: 'delete' }>): void {
+  if (write.kind === 'update') {
+    transaction.update(write.changes);
+    return;
+  }
+  // Из пары строка выходит до правки: агрегат не даёт части пары стать переводом.
+  transaction.leavePaymentGroup();
+  transaction.update({
+    type: 'transfer',
+    categoryId: TRANSFER_CATEGORY_ID,
+    isDebtRelated: false,
+    toAccountId: write.toAccountId,
+    toAmount: write.toAmount,
+    toCurrency: write.toCurrency,
+  });
 }
 
 function toResult(plan: BulkPlan): BulkUpdateResult {

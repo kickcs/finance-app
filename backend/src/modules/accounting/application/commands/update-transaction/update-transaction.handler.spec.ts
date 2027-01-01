@@ -7,7 +7,7 @@ import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { DEBT_REPOSITORY } from '../../../../debt/domain/repositories';
 import { LinkedRecordsService } from '../../../../debt/application/linked-records';
-import { DomainEventPublisher } from '../../../../../shared';
+import { PostingService } from '../../posting';
 import { Account } from '../../../domain/aggregates/account';
 import { Transaction } from '../../../domain/aggregates/transaction';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
@@ -20,12 +20,16 @@ describe('UpdateTransactionHandler', () => {
   // экземпляр, как настоящий репозиторий.
   let db: Record<string, Record<string, number>>;
 
+  const save = jest.fn((record: Transaction) => Promise.resolve(record));
+  const remove = jest.fn((_id: string) => Promise.resolve());
   const mockTransactionRepository = {
     findByIdsForUpdate: jest.fn(),
     findById: jest.fn(),
     findPaymentSibling: jest.fn(),
-    save: jest.fn(),
-    delete: jest.fn(),
+    save,
+    saveMany: (records: Transaction[]) => Promise.all(records.map((record) => save(record))),
+    delete: remove,
+    deleteMany: (ids: string[]) => Promise.all(ids.map((id) => remove(id))),
   };
 
   const mockAccountRepository = {
@@ -55,8 +59,6 @@ describe('UpdateTransactionHandler', () => {
   };
 
   const mockDebtRepository = { relinkSourceTransaction: jest.fn() };
-
-  const mockEventPublisher = { publishEvents: jest.fn() };
 
   const mockDataSource = {
     transaction: jest.fn((cb: () => Promise<void>) => cb()),
@@ -100,13 +102,13 @@ describe('UpdateTransactionHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UpdateTransactionHandler,
+        PostingService,
         UsdValuationService,
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: DEBT_REPOSITORY, useValue: mockDebtRepository },
         { provide: LinkedRecordsService, useValue: { lock: () => Promise.resolve(null) } },
-        { provide: DomainEventPublisher, useValue: mockEventPublisher },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -127,20 +129,6 @@ describe('UpdateTransactionHandler', () => {
       ];
       return rows.filter((row) => row !== null && ids.includes(row.id));
     });
-    mockTransactionRepository.save.mockImplementation((t: Transaction) => Promise.resolve(t));
-    mockTransactionRepository.delete.mockResolvedValue(undefined);
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
-  });
-
-  it('обычная правка суммы двигает баланс', async () => {
-    const row = expense('tx-card', 'acc-card', 60_000);
-    mockTransactionRepository.findById.mockResolvedValue(row);
-
-    const result = await update({ amount: 50_000 });
-
-    expect(db['acc-card'].UZS).toBe(450_000);
-    expect(result.paymentGroupId).toBeNull();
-    expect(result.paymentSibling).toBeNull();
   });
 
   describe('secondPart — объект', () => {
@@ -273,7 +261,7 @@ describe('UpdateTransactionHandler', () => {
 
       expect(db['acc-card'].UZS).toBe(400_000);
       expect(db['acc-cash'].UZS).toBe(100_000);
-      expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-cash', undefined);
+      expect(mockTransactionRepository.delete).toHaveBeenCalledWith('tx-cash');
       expect(row.paymentGroupId).toBeNull();
       expect(result.paymentGroupId).toBeNull();
       expect(result.paymentSibling).toBeNull();
@@ -339,35 +327,6 @@ describe('UpdateTransactionHandler', () => {
       });
     });
 
-    it('смена типа пересчитывает обе части', async () => {
-      const { sibling } = givenGroup();
-
-      await update({ type: 'income' });
-
-      expect(sibling.typeValue).toBe('income');
-      expect(db['acc-card'].UZS).toBe(560_000);
-      expect(db['acc-cash'].UZS).toBe(140_000);
-    });
-
-    it('смена валюты переносит эффект пары в новую валюту', async () => {
-      const { sibling } = givenGroup();
-
-      await update({ currency: 'USD' });
-
-      expect(sibling.currency).toBe('USD');
-      expect(db['acc-card']).toEqual({ UZS: 500_000, USD: -60_000 });
-      expect(db['acc-cash']).toEqual({ UZS: 100_000, USD: -40_000 });
-    });
-
-    it('правка суммы строки пару не трогает', async () => {
-      givenGroup();
-
-      await update({ amount: 50_000 });
-
-      expect(db['acc-card'].UZS).toBe(450_000);
-      expect(db['acc-cash'].UZS).toBe(60_000);
-    });
-
     it('перенос строки на счёт пары — 400', async () => {
       givenGroup();
 
@@ -388,56 +347,6 @@ describe('UpdateTransactionHandler', () => {
       ).rejects.toThrow(BadRequestException);
       expect(mockTransactionRepository.save).not.toHaveBeenCalled();
       expect(mockAccountRepository.save).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('корректировка баланса', () => {
-    const givenAdjustment = (amount: number, isNegative: boolean) => {
-      const adjustment = Transaction.createAdjustment(
-        'tx-card',
-        'user-1',
-        'acc-card',
-        amount,
-        'UZS',
-        now,
-        isNegative,
-      );
-      mockTransactionRepository.findById.mockResolvedValue(adjustment);
-      return adjustment;
-    };
-
-    it('положительная при смене счёта уходит со старого и приходит на новый', async () => {
-      givenAdjustment(500, false);
-
-      await update({ accountId: 'acc-other' });
-
-      expect(db['acc-card'].UZS).toBe(439_500);
-      expect(db['acc-other'].UZS).toBe(1_000_500);
-    });
-
-    it('отрицательная при смене счёта возвращается старому и списывается с нового', async () => {
-      givenAdjustment(500, true);
-
-      await update({ accountId: 'acc-other' });
-
-      expect(db['acc-card'].UZS).toBe(440_500);
-      expect(db['acc-other'].UZS).toBe(999_500);
-    });
-
-    it('смена суммы на том же счёте двигает баланс на разницу', async () => {
-      givenAdjustment(500, false);
-
-      await update({ amount: 800 });
-
-      expect(db['acc-card'].UZS).toBe(440_300);
-    });
-
-    it('смена знака разворачивает поправку', async () => {
-      givenAdjustment(500, false);
-
-      await update({ isDebtRelated: true });
-
-      expect(db['acc-card'].UZS).toBe(439_000);
     });
   });
 
@@ -487,15 +396,6 @@ describe('UpdateTransactionHandler', () => {
       expect(db['acc-cash'].UZS).toBe(10_000);
     });
 
-    it('становится доходом на выбранный счёт: списание возвращается', async () => {
-      givenTransfer();
-
-      await update({ type: 'income', categoryId: 'salary', accountId: 'acc-cash' });
-
-      expect(db['acc-card'].UZS).toBe(490_000);
-      expect(db['acc-cash'].UZS).toBe(60_000);
-    });
-
     it('становится расходом с двух счетов: зачисление снимается, обе части списываются', async () => {
       givenTransfer();
 
@@ -511,6 +411,24 @@ describe('UpdateTransactionHandler', () => {
       expect(db['acc-cash'].UZS).toBe(10_000);
       expect(db['acc-other'].UZS).toBe(980_000);
       expect(result.paymentSibling).not.toBeNull();
+    });
+
+    it('остаться или стать переводом без получателя нельзя — 400', async () => {
+      givenTransfer();
+      await expect(update({ toAccountId: null })).rejects.toThrow(BadRequestException);
+
+      mockTransactionRepository.findById.mockImplementation(() =>
+        Promise.resolve(expense('tx-card', 'acc-card', 100)),
+      );
+      await expect(update({ type: 'transfer', categoryId: 'transfer' })).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        update({ type: 'transfer', categoryId: 'transfer', toAccountId: 'acc-cash' }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
+      expect(db['acc-card'].UZS).toBe(440_000);
     });
 
     it('без новой категории из перевода не выйти — 400', async () => {

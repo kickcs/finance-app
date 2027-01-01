@@ -12,7 +12,6 @@ import {
   ITransactionRepository,
   TRANSACTION_REPOSITORY,
 } from '../../../domain/repositories/transaction.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
 import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
 import { toAccountResponse } from '../../shared/account-response.helper';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
@@ -24,7 +23,6 @@ export class CreateAccountHandler implements ICommandHandler<CreateAccountComman
     private readonly accountRepository: IAccountRepository,
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactionRepository: ITransactionRepository,
-    private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
     private readonly usdValuation: UsdValuationService,
   ) {}
@@ -53,9 +51,6 @@ export class CreateAccountHandler implements ICommandHandler<CreateAccountComman
         return saved;
       });
     }
-
-    await this.eventPublisher.publishEvents(account);
-    for (const opening of openings) await this.eventPublisher.publishEvents(opening);
 
     return toAccountResponse(savedAccount);
   }

@@ -1,4 +1,4 @@
-import type { BalanceEffect } from '../../domain/services/balance-calculation.service';
+import type { BalanceEffect } from '../../domain/services';
 import { currencyDecimals } from '../../../../shared/domain/value-objects';
 
 export type BalanceDelta = BalanceEffect;

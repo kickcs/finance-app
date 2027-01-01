@@ -1,11 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Transaction } from '../../../domain/aggregates/transaction';
 import { isServiceCategoryId } from '../../../domain/constants/default-categories';
-import {
-  BalanceCalculationService,
-  type BalanceAffectingRow,
-} from '../../../domain/services/balance-calculation.service';
-import { BalanceLedger, type BalanceDelta } from '../../bulk/balance-ledger';
+import { balanceEffects, type BalanceAffectingRow } from '../../../domain/services';
+import { BalanceLedger, type BalanceDelta } from '../../posting';
 import { snapshotRow } from '../../bulk/bulk-row-state';
 import { appendTag, hasTag, normalizeTag } from './bulk-tag';
 
@@ -282,8 +279,8 @@ class PlanBuilder {
 
   /** Остатки сдвигаются на разницу влияния строки после правки и до неё; `after` `null` — удалена. */
   shift(before: BalanceAffectingRow, after: BalanceAffectingRow | null): void {
-    this.ledger.addEffects(BalanceCalculationService.balanceEffects(before), -1);
-    if (after) this.ledger.addEffects(BalanceCalculationService.balanceEffects(after), 1);
+    this.ledger.addEffects(balanceEffects(before), -1);
+    if (after) this.ledger.addEffects(balanceEffects(after), 1);
   }
 
   build(): BulkPlan {

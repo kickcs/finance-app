@@ -48,7 +48,7 @@ describe('convert-expenses utilities', () => {
     it('should return amount as-is for same currency', () => {
       const result = convertExpensesToCurrency({ USD: 5000 }, 'USD', mockCache);
 
-      expect(result).toBe(5000);
+      expect(result).toEqual({ spent: 5000, isIncomplete: false });
       // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(mockCache.resolve).not.toHaveBeenCalled();
     });
@@ -63,7 +63,7 @@ describe('convert-expenses utilities', () => {
 
       const result = convertExpensesToCurrency({ EUR: 10000 }, 'USD', mockCache);
 
-      expect(result).toBe(11000);
+      expect(result).toEqual({ spent: 11000, isIncomplete: false });
       // eslint-disable-next-line @typescript-eslint/unbound-method
       expect(mockCache.resolve).toHaveBeenCalledWith('EUR', 'USD');
     });
@@ -79,21 +79,21 @@ describe('convert-expenses utilities', () => {
       const result = convertExpensesToCurrency({ USD: 5000, EUR: 10000 }, 'USD', mockCache);
 
       // USD: 5000 (same) + EUR: 10000 * 0.5 = 5000 => total 10000
-      expect(result).toBe(10000);
+      expect(result).toEqual({ spent: 10000, isIncomplete: false });
     });
 
-    it('should fall back to raw amount when no exchange rate found', () => {
+    it('сумма без курса не входит в итог и помечает его неполным', () => {
       mockCache.resolve.mockReturnValue(null);
 
-      const result = convertExpensesToCurrency({ XYZ: 1000 }, 'USD', mockCache);
+      const result = convertExpensesToCurrency({ UZS: 100_000, USD: 40 }, 'USD', mockCache);
 
-      expect(result).toBe(1000);
+      expect(result).toEqual({ spent: 40, isIncomplete: true });
     });
 
     it('should return 0 for empty expense map', () => {
       const result = convertExpensesToCurrency({}, 'USD', mockCache);
 
-      expect(result).toBe(0);
+      expect(result).toEqual({ spent: 0, isIncomplete: false });
     });
 
     it('should round to 2 decimal places', () => {
@@ -107,7 +107,7 @@ describe('convert-expenses utilities', () => {
       const result = convertExpensesToCurrency({ EUR: 100 }, 'USD', mockCache);
 
       // 100 * 1.333 = 133.3 => rounded to 133.3
-      expect(result).toBe(133.3);
+      expect(result).toEqual({ spent: 133.3, isIncomplete: false });
     });
   });
 });

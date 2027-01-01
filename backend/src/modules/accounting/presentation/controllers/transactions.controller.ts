@@ -128,7 +128,7 @@ export class TransactionsController {
     const endDate = endOfDayInTz(query.endDate, tz);
 
     return this.queryBus.execute(
-      new GetDailyStatsQuery(userId, startDate, endDate, query.accountIds, query.groupBy),
+      new GetDailyStatsQuery(userId, startDate, endDate, tz, query.accountIds, query.groupBy),
     );
   }
 

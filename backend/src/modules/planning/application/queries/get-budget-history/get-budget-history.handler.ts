@@ -2,17 +2,12 @@ import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { Inject } from '@nestjs/common';
 import { GetBudgetHistoryQuery } from './get-budget-history.query';
 import { IBudgetRepository, BUDGET_REPOSITORY } from '../../../domain/repositories';
-import {
-  ITransactionRepository,
-  TRANSACTION_REPOSITORY,
-} from '../../../../accounting/domain/repositories';
+import { PeriodTotals } from '../../../../accounting/application/period-totals';
 import {
   IExchangeRateCache,
   EXCHANGE_RATE_CACHE,
 } from '../../../../exchange/application/services/exchange-rate-cache.service';
 import { convertExpensesToCurrency, calcBudgetPercentage } from '../convert-expenses';
-import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
-import { valueMonthlyInUsd } from '../../../../accounting/application/helpers/value-stats-in-usd';
 import { Budget } from '../../../domain/aggregates/budget';
 import { getCurrentFinancialMonthInTz } from '../../../../../shared/utils/financial-period';
 
@@ -21,11 +16,9 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
   constructor(
     @Inject(BUDGET_REPOSITORY)
     private readonly budgetRepository: IBudgetRepository,
-    @Inject(TRANSACTION_REPOSITORY)
-    private readonly transactionRepository: ITransactionRepository,
+    private readonly periodTotals: PeriodTotals,
     @Inject(EXCHANGE_RATE_CACHE)
     private readonly exchangeRateCache: IExchangeRateCache,
-    private readonly usdValuation: UsdValuationService,
   ) {}
 
   async execute(query: GetBudgetHistoryQuery) {
@@ -59,23 +52,19 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
 
     // Fetch all monthly stats in parallel
     const statsResults = await Promise.all(
-      monthsWithBudgets.map(async (m) =>
-        valueMonthlyInUsd(
-          await this.transactionRepository.getMonthlyStats(
-            query.userId,
-            m.year,
-            m.month,
-            query.startDay,
-            query.timezone,
-          ),
-          this.usdValuation,
-        ),
+      monthsWithBudgets.map(({ year, month }) =>
+        this.periodTotals.forMonth(query.userId, {
+          year,
+          month,
+          startDay: query.startDay,
+          timezone: query.timezone,
+        }),
       ),
     );
 
     return {
       items: monthsWithBudgets.map((m, i) => {
-        const spent = convertExpensesToCurrency(
+        const { spent, isIncomplete } = convertExpensesToCurrency(
           statsResults[i].expenseByCurrency,
           m.budget.currency,
           this.exchangeRateCache,
@@ -88,7 +77,7 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
           currency: m.budget.currency,
           spent,
           percentage: calcBudgetPercentage(spent, m.budget.amount),
-          isIncomplete: statsResults[i].isIncomplete,
+          isIncomplete: statsResults[i].isIncomplete || isIncomplete,
         };
       }),
     };

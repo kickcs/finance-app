@@ -14,7 +14,6 @@ import {
   IAccountBalanceRepository,
   ACCOUNT_BALANCE_REPOSITORY,
 } from '../../../domain/repositories/account-balance.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
 
 @CommandHandler(DeleteAccountCommand)
 export class DeleteAccountHandler implements ICommandHandler<DeleteAccountCommand> {
@@ -25,7 +24,6 @@ export class DeleteAccountHandler implements ICommandHandler<DeleteAccountComman
     private readonly transactionRepository: ITransactionRepository,
     @Inject(ACCOUNT_BALANCE_REPOSITORY)
     private readonly accountBalanceRepository: IAccountBalanceRepository,
-    private readonly eventPublisher: DomainEventPublisher,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -40,15 +38,11 @@ export class DeleteAccountHandler implements ICommandHandler<DeleteAccountComman
       throw new ForbiddenException('Access denied');
     }
 
-    account.markDeleted();
-
     // Delete related data and account atomically
     await this.dataSource.transaction(async (manager) => {
       await this.transactionRepository.deleteByAccountId(command.id, manager);
       await this.accountBalanceRepository.deleteByAccountId(command.id, manager);
       await this.accountRepository.delete(command.id, manager);
     });
-
-    await this.eventPublisher.publishEvents(account);
   }
 }
