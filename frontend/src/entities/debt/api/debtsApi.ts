@@ -126,7 +126,6 @@ export interface IssueDebtInput {
   currency: string;
   account_id: string | null;
   date: string;
-  /** По умолчанию «Долг от X» / «Долг для X». */
   name?: string;
   description?: string | null;
   is_private?: boolean;
@@ -143,7 +142,6 @@ export interface IssuedDebt {
 export interface SplitShareInput {
   person_name: string;
   amount: number;
-  /** По умолчанию «Долг от X». */
   name?: string;
 }
 
@@ -275,7 +273,6 @@ export const debtsApi = {
     }
   },
 
-  /** Операция, Долг, комиссия и их связи одной записью: либо всё, либо ничего. */
   async issue(input: IssueDebtInput): Promise<IssuedDebt> {
     const data = await http.post<{ debt: DebtResponse; transaction: TransactionResponse | null }>(
       '/debts/issue',
@@ -301,7 +298,6 @@ export const debtsApi = {
     };
   },
 
-  /** Расход и долги участников одной записью; без участников — обычный расход. */
   async split({ transaction, participants }: SplitExpenseInput): Promise<SplitExpenseResult> {
     const data = await http.post<SplitExpenseBackendResponse>('/debts/split', {
       transaction: {
@@ -322,7 +318,6 @@ export const debtsApi = {
     return transformSplitExpense(data);
   },
 
-  /** Операция и состав участников одной записью; убранный участник расход не уносит. */
   async editSplit(
     transactionId: string,
     { add, update, remove }: SplitExpenseChanges,
@@ -344,17 +339,12 @@ export const debtsApi = {
   async update(id: string, updates: DebtUpdate): Promise<Debt> {
     // Build payload with only defined keys (keep null — needed to clear nullable fields via PATCH)
     const payload: Record<string, unknown> = {};
-    if (updates.name !== undefined) payload.name = updates.name;
     if (updates.total_amount !== undefined) payload.totalAmount = updates.total_amount;
-    if (updates.monthly_payment !== undefined) payload.monthlyPayment = updates.monthly_payment;
     if (updates.next_payment_date !== undefined)
       payload.nextPaymentDate = updates.next_payment_date;
     if (updates.debt_type !== undefined) payload.debtType = updates.debt_type;
     if (updates.person_name !== undefined) payload.personName = updates.person_name;
     if (updates.account_id !== undefined) payload.accountId = updates.account_id;
-    if (updates.transaction_id !== undefined) payload.transactionId = updates.transaction_id;
-    if (updates.source_transaction_id !== undefined)
-      payload.sourceTransactionId = updates.source_transaction_id;
     if (updates.description !== undefined) payload.description = updates.description;
     if (updates.is_private !== undefined) payload.isPrivate = updates.is_private;
     if (updates.created_at !== undefined) payload.createdAt = updates.created_at;
