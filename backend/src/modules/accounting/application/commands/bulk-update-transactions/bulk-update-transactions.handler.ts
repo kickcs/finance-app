@@ -72,7 +72,9 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
         const target = action.kind === 'transfer' ? action.toAccountId : action.accountId;
         await assertAccountOwnership(this.accountRepository, target, userId, manager);
       }
-      const context: BulkContext = { targetCategory: await this.resolveTargetCategory(command) };
+      const context: BulkContext = {
+        targetCategory: await this.resolveTargetCategory(command, manager),
+      };
 
       // Долги запираются раньше операций, как во всех операциях с Долгом.
       const fees =
@@ -105,6 +107,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
   /** Встроенная категория — по slug-id, своя — по UUID; чужая и выдуманная — `null`, план откажет. */
   private async resolveTargetCategory(
     command: BulkUpdateTransactionsCommand,
+    manager: EntityManager,
   ): Promise<BulkContext['targetCategory']> {
     const { action, userId } = command;
     if (action.kind !== 'category') return undefined;
@@ -114,7 +117,7 @@ export class BulkUpdateTransactionsHandler implements ICommandHandler<
     // У встроенных id не UUID, а колонка категорий — uuid: произвольная строка уронила бы запрос.
     if (!isUUID(action.categoryId)) return null;
 
-    const category = await this.categoryRepository.findById(action.categoryId);
+    const category = await this.categoryRepository.findById(action.categoryId, manager);
     return category?.userId === userId ? { id: category.id, type: category.typeValue } : null;
   }
 

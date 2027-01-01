@@ -251,4 +251,20 @@ describe('Массовая правка рядом с другими опера�
     expect((await row(id))?.type).toBe('expense');
     expect(await readBalance(ctx, ctx.secondAccountId, 'UZS')).toBe(START - 1000);
   });
+
+  it('правок больше, чем соединений в пуле: ни одна не ждёт второго соединения', async () => {
+    const categoryId = randomUUID();
+    await ctx.dataSource.query(
+      `INSERT INTO categories (id, user_id, name, icon, color, type, sort_order, is_frequent)
+       VALUES ($1, $2, 'Своя', 'tag', '#000000', 'expense', 0, true)`,
+      [categoryId, ctx.userId],
+    );
+    const ids = await Promise.all(Array.from({ length: 25 }, () => seedTransaction(ctx)));
+
+    const responses = await Promise.all(
+      ids.map(async (id) => bulk([id], { kind: 'category', categoryId })),
+    );
+
+    expect(responses.map((res) => res.status)).toEqual(ids.map(() => 200));
+  }, 15_000);
 });
