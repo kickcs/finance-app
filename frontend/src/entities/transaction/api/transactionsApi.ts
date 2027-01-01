@@ -103,13 +103,6 @@ interface TransactionsSummaryResponse {
   asOf: string;
 }
 
-export interface MonthlyStats {
-  total_income: number;
-  total_expense: number;
-  income_by_currency: Record<string, number>;
-  expense_by_currency: Record<string, number>;
-}
-
 export interface CategoryBreakdown {
   category_id: string;
   category_name: string;
@@ -234,13 +227,6 @@ interface TransactionResponse {
   paymentSibling: { id: string; accountId: string; amount: number } | null;
   /** Отсутствует в ответах до массовой правки. */
   bulkLocked?: boolean;
-}
-
-interface MonthlyStatsResponse {
-  totalIncome: number;
-  totalExpense: number;
-  incomeByCurrency: Record<string, number>;
-  expenseByCurrency: Record<string, number>;
 }
 
 // Transform camelCase to snake_case
@@ -590,19 +576,6 @@ export const transactionsApi = {
       data: data.data.map(transformTransaction),
       nextCursor: data.nextCursor,
       hasMore: data.hasMore,
-    };
-  },
-
-  async getMonthlyStats(_userId: string, year: number, month: number): Promise<MonthlyStats> {
-    // Backend gets userId from JWT token
-    const data = await http.get<MonthlyStatsResponse>('/transactions/stats/monthly', {
-      params: { year, month },
-    });
-    return {
-      total_income: data.totalIncome,
-      total_expense: data.totalExpense,
-      income_by_currency: data.incomeByCurrency,
-      expense_by_currency: data.expenseByCurrency,
     };
   },
 

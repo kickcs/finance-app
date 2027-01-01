@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/vue-query';
 import { transactionQueryKeys } from '@/entities/transaction';
 import { accountQueryKeys } from '@/entities/account';
-import { accountBalanceQueryKeys } from '@/entities/account-balance';
 import { budgetQueryKeys } from '@/entities/budget';
 import { debtQueryKeys } from '@/entities/debt';
 import { recurringSubscriptionQueryKeys } from '@/entities/recurring-subscription';
@@ -9,7 +8,7 @@ import { cryptoQueryKeys } from '@/entities/crypto/api/queryKeys';
 
 /**
  * Invalidate all transaction-related caches.
- * Covers: list, infinite (all), monthlyStats, recent, count, summary, analyticsStats, dailyStats.
+ * Covers: list, infinite (all), recent, count, summary, analyticsStats, dailyStats.
  *
  * Uses broad prefix keys (e.g. infinitePrefix covers both user-scoped and account-scoped infinite queries).
  */
@@ -24,9 +23,6 @@ export async function invalidateTransactionRelated(
     // Covers: infinite(userId, filters) + infiniteByAccount(accountId)
     queryClient.invalidateQueries({
       queryKey: transactionQueryKeys.infinitePrefix(),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: transactionQueryKeys.monthlyStatsPrefix(),
     }),
     queryClient.invalidateQueries({
       queryKey: transactionQueryKeys.recent(userId),
@@ -87,7 +83,7 @@ export async function invalidateSubscriptionRelated(
 }
 
 /**
- * Invalidate all account-related caches (accounts + balances).
+ * Invalidate all account-related caches.
  */
 export async function invalidateAccountRelated(
   queryClient: QueryClient,
@@ -96,9 +92,6 @@ export async function invalidateAccountRelated(
   await Promise.all([
     queryClient.invalidateQueries({
       queryKey: accountQueryKeys.list(userId),
-    }),
-    queryClient.invalidateQueries({
-      queryKey: accountBalanceQueryKeys.all,
     }),
     queryClient.invalidateQueries({
       queryKey: cryptoQueryKeys.portfolioPrefix(),

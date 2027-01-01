@@ -11,7 +11,6 @@ export {
   type BulkUpdateRequest,
   type BulkResult,
   type BulkSkipReason,
-  type MonthlyStats,
   type AnalyticsStats,
   type CategoryBreakdown,
   type Hashtag,

@@ -60,7 +60,6 @@ async function save() {
   try {
     await updateProfile({ financial_month_start_day: selectedDay.value });
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: transactionQueryKeys.monthlyStatsPrefix() }),
       queryClient.invalidateQueries({ queryKey: transactionQueryKeys.analyticsStatsPrefix() }),
       queryClient.invalidateQueries({ queryKey: transactionQueryKeys.dailyStatsPrefix() }),
       queryClient.invalidateQueries({ queryKey: budgetQueryKeys.all }),

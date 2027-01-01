@@ -1,7 +1,6 @@
 import { queryClient } from '@/shared/api/queryClient';
 import { profileQueryKeys } from '@/shared/api/queryKeys';
 import { accountQueryKeys } from '@/entities/account';
-import { transactionQueryKeys } from '@/entities/transaction';
 import { debtQueryKeys } from '@/entities/debt';
 import { DEFAULT_CURRENCY } from '@/entities/currency';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
@@ -13,14 +12,6 @@ import { STORAGE_KEYS } from '@/shared/config/storageKeys';
  */
 export function prefetchDashboardData(userId: string) {
   const currency = localStorage.getItem(STORAGE_KEYS.SELECTED_CURRENCY) || DEFAULT_CURRENCY;
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-
-  // Last month for percent change
-  const lastMonth = new Date(year, now.getMonth() - 1, 1);
-  const lastYear = lastMonth.getFullYear();
-  const lastMonthNum = lastMonth.getMonth() + 1;
 
   // Dynamically import API modules to avoid adding them to the router chunk
   import('@/entities/account/api/accountsApi').then(({ accountsApi }) => {
@@ -34,17 +25,6 @@ export function prefetchDashboardData(userId: string) {
     queryClient.prefetchQuery({
       queryKey: debtQueryKeys.list(userId, 'active'),
       queryFn: () => debtsApi.getAll('active'),
-    });
-  });
-
-  import('@/entities/transaction/api/transactionsApi').then(({ transactionsApi }) => {
-    queryClient.prefetchQuery({
-      queryKey: transactionQueryKeys.monthlyStats(userId, year, month),
-      queryFn: () => transactionsApi.getMonthlyStats(userId, year, month),
-    });
-    queryClient.prefetchQuery({
-      queryKey: transactionQueryKeys.monthlyStats(userId, lastYear, lastMonthNum),
-      queryFn: () => transactionsApi.getMonthlyStats(userId, lastYear, lastMonthNum),
     });
   });
 
