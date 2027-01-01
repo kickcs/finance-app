@@ -22,13 +22,4 @@ export class DomainEventPublisher {
 
     aggregate.clearDomainEvents();
   }
-
-  /**
-   * Publish events from multiple aggregates
-   */
-  async publishEventsFromMultiple(aggregates: AggregateRoot[]): Promise<void> {
-    for (const aggregate of aggregates) {
-      await this.publishEvents(aggregate);
-    }
-  }
 }

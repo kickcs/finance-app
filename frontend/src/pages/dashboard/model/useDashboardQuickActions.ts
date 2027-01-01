@@ -8,10 +8,7 @@ import {
   transactionsApi,
   insertOperation,
   refreshAfterOperation,
-  removeTransactionFromCaches,
-  transactionToastText,
-  accountBalanceChange,
-  useOperationToast,
+  useOperationNotice,
 } from '@/entities/transaction';
 import { useAccounts } from '@/entities/account';
 import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
@@ -24,7 +21,7 @@ export function useDashboardQuickActions(
   const queryClient = useQueryClient();
   const { trigger: triggerKeyboard } = useKeyboardTrigger();
   const { toast } = useToast();
-  const operationToast = useOperationToast();
+  const operationNotice = useOperationNotice();
   const { getAccountById } = useAccounts(userId);
 
   const oneTapMutation = useMutation({
@@ -88,6 +85,8 @@ export function useDashboardQuickActions(
   ): Promise<void> {
     // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
     const { shown, date = new Date().toISOString(), key = ref(null) } = attempt ?? {};
+    const uid = toValue(userId);
+    if (!uid) return;
     const account = getAccountById(action.accountId);
     if (!account) {
       shown?.dismiss();
@@ -99,51 +98,29 @@ export function useDashboardQuickActions(
       return;
     }
 
-    const { currency, balance } = account.balances[0] ?? { currency: 'USD', balance: undefined };
-    const text = transactionToastText({
-      type: 'expense',
-      amount,
-      currency,
-      category: categoryMap.value.get(action.categoryId),
-      fallbackName: action.label,
-      accountName: account.name,
-    });
-    const after = balance === undefined ? undefined : balance - amount;
-    const change = accountBalanceChange(account.name, balance, after, currency);
-    const notice = operationToast.start(text, change, shown);
+    const currency = account.balances[0]?.currency ?? 'USD';
+    const { accountId, categoryId } = action;
+    const notice = operationNotice.start(
+      uid,
+      { type: 'expense', accountId, categoryId, amount, currency },
+      { shown, isRepeat: key.value !== null },
+    );
 
     try {
       const { recorded } = await recordOnce(key, (id) =>
         oneTapMutation.mutateAsync({
           id,
           date,
-          accountId: action.accountId,
-          categoryId: action.categoryId,
+          accountId,
+          categoryId,
           amount,
           currency,
           description: action.label,
         }),
       );
-      notice.saved(() => undoOneTap(recorded.id));
+      notice.saved(() => operationNotice.undo(uid, recorded));
     } catch (e) {
       notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date, key }));
-    }
-  }
-
-  async function undoOneTap(transactionId: string): Promise<boolean> {
-    const uid = toValue(userId);
-    if (!uid) return false;
-    removeTransactionFromCaches(queryClient, uid, transactionId);
-    try {
-      await transactionsApi.delete(transactionId);
-      void refreshAfterOperation(queryClient, uid);
-      return true;
-    } catch (e) {
-      console.error('Failed to undo quick action transaction:', e);
-      // Undo failed server-side — resync so the optimistically removed row comes back.
-      void refreshAfterOperation(queryClient, uid);
-      operationToast.undoFailed();
-      return false;
     }
   }
 

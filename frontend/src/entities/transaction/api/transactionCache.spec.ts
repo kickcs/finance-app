@@ -5,7 +5,6 @@ import {
   applyTransactionUpdateToCaches,
   insertOperation,
   patchTransactionInCaches,
-  removeTransactionFromCaches,
   removeTransactionsFromCaches,
   restoreTransactionCaches,
   shrinkSummaryCaches,
@@ -74,7 +73,7 @@ describe('transactionCache: search results', () => {
   it('removes a transaction from the cached search results', () => {
     seedSearchCache(makeTransaction({ id: 'tx-search-del' }));
 
-    removeTransactionFromCaches(queryClient, USER_ID, 'tx-search-del');
+    removeTransactionsFromCaches(queryClient, USER_ID, ['tx-search-del']);
 
     const cached = queryClient.getQueryData<{ pages: { data: Transaction[] }[] }>(SEARCH_KEY);
     expect(cached?.pages[0].data).toEqual([]);
@@ -135,14 +134,6 @@ describe('transactionCache: payment group', () => {
 
     expect(recentIds()).toEqual([]);
     expect(infiniteRows()).toEqual([]);
-  });
-
-  it('removeTransactionFromCaches still removes a single row', () => {
-    seedGroup();
-
-    removeTransactionFromCaches(queryClient, USER_ID, 'tx-a');
-
-    expect(recentIds()).toEqual(['tx-b']);
   });
 
   it('applyTransactionUpdateToCaches carries shared fields to the sibling row', () => {
@@ -331,6 +322,13 @@ describe('transactionCache: insertOperation', () => {
     seedAccounts(['acc-1', { UZS: 100_000 }]);
     insertOperation(queryClient, USER_ID, makeTransaction({ is_informational: true }));
     expect(balances()).toEqual([{ UZS: 100_000 }]);
+  });
+
+  it('корректировка двигает остаток: её знак — в is_debt_related', () => {
+    seedAccounts(['acc-1', { UZS: 100_000 }]);
+    const down = makeTransaction({ type: 'adjustment', amount: 30_000, is_debt_related: true });
+    insertOperation(queryClient, USER_ID, down);
+    expect(balances()).toEqual([{ UZS: 70_000 }]);
   });
 
   it('откат снимает только свою операцию, соседняя остаётся', () => {

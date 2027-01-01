@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Debt } from '../../domain/aggregates/debt';
 import { defaultDebtName } from '../../domain/debt-name';
@@ -6,9 +6,10 @@ import { isFiatCurrencyCode } from '../../../../shared/domain/value-objects';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import { isServiceCategoryId } from '../../../accounting/domain/constants/default-categories';
 import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
-import { assertSharesFit, sumOf } from '../linked-records';
-import { findRecord, type LedgerRecord } from '../record-locks';
+import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
+import { findRecordParts, type LedgerRecord } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
+import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 /** Расход, из которого участники должны свои доли. */
 type Expense = Pick<LedgerRecord, 'id' | 'userId' | 'accountId' | 'currency' | 'date'>;
@@ -31,16 +32,9 @@ export async function splitExpense(
   );
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
-    const recorded = await findRecord(manager, expense.id);
-    if (recorded) {
-      if (recorded.userId !== userId) throw new ConflictException('Операция с таким id уже есть');
-      const linked = await deps.linkedRecords.lock(recorded, userId, manager);
-      if (participants.length > 0 && linked.participants.length === 0) {
-        throw new ConflictException('Этот расход уже записан без участников');
-      }
-      return linked.participants;
-    }
+    await lockIssuance(manager, userId, [expense.id]);
+    const recorded = await findSplit(deps, userId, expense.id, participants.length > 0, manager);
+    if (recorded) return recorded;
 
     await deps.commandBus.execute(
       new CreateTransactionCommand(
@@ -73,6 +67,26 @@ export async function splitExpense(
   });
 }
 
+/** Долги участников, если под этим id уже записан такой же расход. */
+async function findSplit(
+  deps: IssuanceDeps,
+  userId: string,
+  id: string,
+  wantsShares: boolean,
+  manager: EntityManager,
+): Promise<Debt[] | null> {
+  const record = await findUnderKey(manager, id, userId);
+  const debts = await deps.linkedRecords.debtsUnder(id, record, userId, manager);
+  if (!record && debts.length === 0) return null;
+
+  const isExpense =
+    record?.type === 'expense' && debts.every((debt) => debt.sourceTransactionId !== null);
+  if (!isExpense || (wantsShares && debts.length === 0)) {
+    throw new RecordedOtherwise(record?.id ?? null, debts);
+  }
+  return debts;
+}
+
 export async function writeShare(
   deps: IssuanceDeps,
   expense: Expense,
@@ -93,6 +107,20 @@ export async function writeShare(
   debt.update({ sourceTransactionId: expense.id });
   await deps.debtRepository.save(debt, manager);
   return debt;
+}
+
+/** Обе части расхода против долгов его участников. */
+export async function sharesOf(
+  manager: EntityManager,
+  expense: LedgerRecord,
+  participants: readonly Debt[],
+): Promise<ExpenseShares> {
+  const parts = await findRecordParts(manager, expense);
+  const sum = (amounts: number[]) => sumOf(amounts, expense.currency);
+  return {
+    total: sum(parts.map((part) => part.amount)),
+    shares: sum(participants.map((debt) => debt.totalAmountValue)),
+  };
 }
 
 /** Долги участников бывают только у обычного расхода в обычной валюте. */

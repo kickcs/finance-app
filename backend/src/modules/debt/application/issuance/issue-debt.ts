@@ -1,20 +1,19 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Debt } from '../../domain/aggregates/debt';
 import { defaultDebtName } from '../../domain/debt-name';
 import { isFiatCurrencyCode } from '../../../../shared/domain/value-objects';
+import {
+  assertAccountOwner,
+  findAccountOwner,
+} from '../../../accounting/application/helpers/account-rows';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import type { CreateDebtCommand } from '../commands/create-debt/create-debt.command';
 import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
-import { findRecord } from '../record-locks';
 import { chargeFee } from './debt-fee';
 import { issueRecordOf } from './issue-record';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
+import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 function assertFiat(currency: string): void {
   // Расчёты по долгу не должны зависеть от курса.
@@ -35,7 +34,7 @@ export async function issueDebt(deps: IssuanceDeps, command: IssueDebtCommand): 
   }
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
+    await lockIssuance(manager, userId, [data.id, data.transactionId]);
     const recorded = await findIssued(deps, command, manager);
     if (recorded) return recorded;
 
@@ -112,8 +111,11 @@ async function findIssued(
   const debt = await deps.debtRepository.findById(data.id, manager);
   if (debt?.userId === userId) return debt;
   if (debt) throw new ConflictException('Долг с таким id уже есть');
-  if (data.transactionId && (await findRecord(manager, data.transactionId))) {
-    throw new ConflictException('Эта операция уже записана без долга');
+  for (const key of new Set([data.id, data.transactionId])) {
+    const record = key ? await findUnderKey(manager, key, userId) : null;
+    if (!record) continue;
+    const debts = await deps.linkedRecords.debtsUnder(record.id, record, userId, manager);
+    throw new RecordedOtherwise(record.id, debts);
   }
   return null;
 }
@@ -156,10 +158,5 @@ export async function assertOwnAccount(
   userId: string,
   accountId: string,
 ): Promise<void> {
-  const rows = await manager.query<{ user_id: string }[]>(
-    'SELECT user_id FROM accounts WHERE id = $1',
-    [accountId],
-  );
-  if (rows.length === 0) throw new NotFoundException('Счёт не найден');
-  if (rows[0].user_id !== userId) throw new ForbiddenException('Это чужой счёт');
+  assertAccountOwner(await findAccountOwner(manager, accountId), userId);
 }

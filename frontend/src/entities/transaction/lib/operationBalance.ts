@@ -1,5 +1,5 @@
 import { isCreditCard } from '@/entities/account/model/creditCard';
-import type { AccountWithBalances } from '@/shared/api/database.types';
+import type { AccountWithBalances, Transaction } from '@/shared/api/database.types';
 import { isFiatCurrencyCode, roundAmount } from '@/shared/lib/format/currency';
 import { firstPartAmount } from './paymentGroup';
 
@@ -70,7 +70,29 @@ export function balanceChanges(money: OperationMoney): BalanceChange[] {
   return changes;
 }
 
-export function balanceIn(account: AccountWithBalances | undefined, currency: string): number {
+/** То же для записанной строки, по правилу сервера. Пара оплаты — отдельная строка со своим сдвигом. */
+export function recordedChanges(row: Transaction): BalanceChange[] {
+  if (row.is_informational) return [];
+  const { type, account_id: accountId, amount, currency } = row;
+  // У корректировки `is_debt_related` значит «минус».
+  if (type === 'adjustment') {
+    return [{ accountId, currency, delta: row.is_debt_related ? -amount : amount }];
+  }
+  return balanceChanges({
+    type,
+    accountId,
+    amount,
+    currency,
+    toAccountId: row.to_account_id,
+    toAmount: row.to_amount,
+    toCurrency: row.to_currency,
+  });
+}
+
+export function balanceIn(
+  account: AccountWithBalances | null | undefined,
+  currency: string,
+): number {
   return account?.balances.find((b) => b.currency === currency)?.balance ?? 0;
 }
 

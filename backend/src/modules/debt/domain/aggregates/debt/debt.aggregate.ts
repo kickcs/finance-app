@@ -3,7 +3,6 @@ import { Money, Currency } from '../../../../../shared/domain/value-objects';
 import { DebtType } from '../../value-objects';
 import { defaultDebtName } from '../../debt-name';
 import { personKey } from '../../person-key';
-import { DebtCreatedEvent, DebtPaymentMadeEvent, DebtClosedEvent } from '../../events';
 
 export interface DebtProps {
   id: string;
@@ -113,7 +112,7 @@ export class Debt extends AggregateRoot<string> {
     } = props;
 
     const currencyVo = Currency.create(currency);
-    const debt = new Debt({
+    return new Debt({
       id,
       userId,
       name,
@@ -136,12 +135,6 @@ export class Debt extends AggregateRoot<string> {
       feeAmount: 0,
       feeTransactionId: null,
     });
-
-    debt.addDomainEvent(
-      new DebtCreatedEvent(id, userId, debtType, totalAmount, currency, accountId || null),
-    );
-
-    return debt;
   }
 
   static reconstitute(props: DebtProps): Debt {
@@ -242,16 +235,6 @@ export class Debt extends AggregateRoot<string> {
     const payment = Money.create(amount, this.currency);
     this._remainingAmount = this._remainingAmount.subtract(payment);
 
-    this.addDomainEvent(
-      new DebtPaymentMadeEvent(
-        this.id,
-        this._userId,
-        amount,
-        this.currency,
-        this._remainingAmount.amount,
-      ),
-    );
-
     if (this._remainingAmount.amount <= 0) {
       this.close();
     }
@@ -295,7 +278,6 @@ export class Debt extends AggregateRoot<string> {
       this._isClosed = true;
       this._closedAt = new Date();
       this._remainingAmount = Money.zero(this.currency);
-      this.addDomainEvent(new DebtClosedEvent(this.id, this._userId));
     }
   }
 
@@ -368,7 +350,7 @@ export class Debt extends AggregateRoot<string> {
     if (data.forgivenAmount !== undefined) this._forgivenAmount = data.forgivenAmount;
     if (data.isPrivate !== undefined) this._isPrivate = data.isPrivate;
     // Дата долга правится: её нередко ставят задним числом, когда долг заводят
-    // не в день займа.
+    // не в день выдачи.
     if (data.createdAt !== undefined) this._createdAt = data.createdAt;
     // Обычное имя идёт за человеком и направлением; заданное пользователем или чеком остаётся.
     if (data.name !== undefined) this._name = data.name;

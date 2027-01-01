@@ -22,11 +22,10 @@ vi.mock('@/shared/ui', async (importOriginal) => {
 });
 
 vi.mock('@/shared/api/invalidation', () => ({
-  invalidateTransactionRelated: vi.fn().mockResolvedValue(undefined),
-  invalidateAccountRelated: vi.fn().mockResolvedValue(undefined),
+  invalidateDebtRelated: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 
 const USER_ID = 'user-1';
 const DELETE = { kind: 'delete' } as const;
@@ -266,7 +265,7 @@ describe('useDeferredBulkDelete', () => {
       expect(recentIds()).toEqual(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
       expect(summaryCount()).toBe(4);
       expect(bulkSpy).not.toHaveBeenCalled();
-      expect(invalidateTransactionRelated).not.toHaveBeenCalled();
+      expect(invalidateDebtRelated).not.toHaveBeenCalled();
       expect(toastMock).toHaveBeenLastCalledWith(
         expect.objectContaining({ title: 'Удаление отменено' }),
       );
@@ -332,7 +331,7 @@ describe('useDeferredBulkDelete', () => {
       expect(bulkSpy).toHaveBeenCalledWith({ selection: { ids }, action: DELETE });
     });
 
-    it('refreshes transaction and account caches after success', async () => {
+    it('после удаления перечитывает операции, остатки и долги', async () => {
       seedCaches();
       const { scheduleDelete } = useDeferredBulkDelete(USER_ID);
       scheduleDelete({
@@ -345,8 +344,7 @@ describe('useDeferredBulkDelete', () => {
 
       await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
 
-      expect(invalidateTransactionRelated).toHaveBeenCalledWith(queryClient, USER_ID);
-      expect(invalidateAccountRelated).toHaveBeenCalledWith(queryClient, USER_ID);
+      expect(invalidateDebtRelated).toHaveBeenCalledWith(queryClient, USER_ID);
       expect(listedIds()).toEqual(['tx-2', 'tx-3', 'tx-4']);
     });
   });
@@ -366,7 +364,7 @@ describe('useDeferredBulkDelete', () => {
 
       await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS * 2);
       expect(bulkSpy).toHaveBeenCalledTimes(1);
-      expect(invalidateTransactionRelated).toHaveBeenCalledTimes(1);
+      expect(invalidateDebtRelated).toHaveBeenCalledTimes(1);
     });
 
     it('does nothing when the page becomes visible again', async () => {
@@ -481,7 +479,7 @@ describe('useDeferredBulkDelete', () => {
       window.dispatchEvent(new Event('pagehide'));
       await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS * 2);
       expect(bulkSpy).toHaveBeenCalledTimes(1);
-      expect(invalidateTransactionRelated).toHaveBeenCalledTimes(1);
+      expect(invalidateDebtRelated).toHaveBeenCalledTimes(1);
       expect(dismissMock).toHaveBeenCalledTimes(1);
     });
 
@@ -553,7 +551,7 @@ describe('useDeferredBulkDelete', () => {
       await settle();
 
       expect(listedIds()).toEqual(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
-      expect(invalidateTransactionRelated).toHaveBeenCalledWith(queryClient, USER_ID);
+      expect(invalidateDebtRelated).toHaveBeenCalledWith(queryClient, USER_ID);
     });
   });
 
@@ -580,8 +578,7 @@ describe('useDeferredBulkDelete', () => {
         title: 'Список изменился, обновили итог',
         variant: 'error',
       });
-      expect(invalidateTransactionRelated).toHaveBeenCalledWith(queryClient, USER_ID);
-      expect(invalidateAccountRelated).toHaveBeenCalledWith(queryClient, USER_ID);
+      expect(invalidateDebtRelated).toHaveBeenCalledWith(queryClient, USER_ID);
     });
 
     it('falls back to a generic message when the server gave none', async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, type DOMWrapper } from '@vue/test-utils';
+import type { QueryClient } from '@tanstack/vue-query';
 import { renderWithProviders, mockUser, createTestRouter } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
@@ -27,6 +28,8 @@ import { formatCurrency } from '@/shared/lib/format/currency';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { toLocalISODate } from '@/shared/lib/date';
 import { armSharedElement } from '@/shared/lib/view-transition';
+import { queryClient } from '@/shared/api/queryClient';
+import { PullToRefresh } from '@/shared/ui';
 
 // ---------------------------------------------------------------------------
 // Mocks — vi.hoisted runs before vi.mock hoisting
@@ -132,6 +135,7 @@ let currentWrapper: ReturnType<typeof renderWithProviders> | null = null;
 async function renderPage(options?: {
   /** Не глушить ленивые компоненты — нужно, чтобы строка «Портфель» действительно загрузилась. */
   realAsync?: boolean;
+  queryClient?: QueryClient;
 }) {
   const router = createTestRouter(routes);
   router.push('/');
@@ -140,6 +144,7 @@ async function renderPage(options?: {
   const wrapper = renderWithProviders(DashboardPage, {
     router,
     provideAuth: { user: mockUser },
+    queryClient: options?.queryClient,
     global: {
       stubs: {
         // Stub heavy child components that have their own tests
@@ -649,6 +654,23 @@ describe('DashboardPage (телефон)', () => {
       expect(wrapper.find('[data-testid="home-portfolio-line"]').exists()).toBe(false);
       expect(portfolioRequests).toEqual([]);
     });
+  });
+
+  it('потянуть-обновить запрашивает счета и операции по одному разу', async () => {
+    const requests: string[] = [];
+    const { wrapper } = await renderPage({ queryClient });
+    const record = ({ request }: { request: Request }) => {
+      requests.push(new URL(request.url).pathname);
+    };
+    server.events.on('request:start', record);
+    await wrapper.findComponent(PullToRefresh).props('onRefresh')();
+    server.events.removeListener('request:start', record);
+    queryClient.clear();
+
+    const countOf = (path: string) => requests.filter((url) => url === path).length;
+    expect(countOf('/api/accounts')).toBe(1);
+    expect(countOf('/api/transactions')).toBe(1);
+    expect(countOf('/api/debts')).toBe(1);
   });
 
   // -----------------------------------------------------------------------

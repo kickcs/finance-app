@@ -12,8 +12,7 @@ import { UIcon } from '@/shared/ui';
 import { formatDate } from '@/shared/lib/format/date';
 import { Popover, PopoverTrigger, PopoverContent } from '@/shared/ui/primitives/popover';
 import type { DateValue } from '@internationalized/date';
-import { operationDay, operationMoment } from '@/shared/lib/date';
-import { dateValueToISO, isoToCalendarDate } from '@/shared/lib/date/calendar';
+import { moveToCalendarDay, operationCalendarDay } from '@/shared/lib/date/calendar';
 
 const props = defineProps<{
   description: string;
@@ -41,11 +40,11 @@ const commentInput = ref<HTMLInputElement | null>(null);
 
 const displayDate = computed(() => formatDate(props.date, { format: 'short' }));
 
-const calendarValue = computed(() => isoToCalendarDate(operationDay(props.date)));
+const calendarValue = computed(() => operationCalendarDay(props.date));
 
 function onCalendarSelect(value: DateValue | undefined) {
   if (!value) return;
-  emit('update:date', Date.parse(operationMoment(dateValueToISO(value), props.date)));
+  emit('update:date', moveToCalendarDay(props.date, value));
   calendarOpen.value = false;
 }
 

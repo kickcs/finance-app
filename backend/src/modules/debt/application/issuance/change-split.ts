@@ -8,9 +8,10 @@ import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import { isReceiptName } from '../../domain/debt-name';
 import { roundToCurrency } from '../../../../shared/domain/value-objects';
+import { assertSamePayment } from '../../../accounting/application/helpers/lock-transaction';
 import { UpdateTransactionCommand } from '../../../accounting/application/commands/update-transaction/update-transaction.command';
 import type { ChangeSplitCommand } from '../commands/change-split/change-split.command';
-import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
+import { assertSharesFit } from '../linked-records';
 import {
   findRecord,
   findRecordParts,
@@ -18,7 +19,7 @@ import {
   type LedgerRecord,
 } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { assertDivisible, writeShare } from './split-expense';
+import { assertDivisible, sharesOf, writeShare } from './split-expense';
 
 /**
  * Правка расхода и его участников одной транзакцией. Тело запроса — разница: кого в нём нет, тот
@@ -31,7 +32,11 @@ export async function changeSplit(
   const { userId, transactionId, expense: data } = command;
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
+    await lockIssuance(
+      manager,
+      userId,
+      command.add.map((share) => share.id),
+    );
     const found = await loadOwnRecord(manager, userId, transactionId);
     const linked = await deps.linkedRecords.lock(found, userId, manager);
     if (linked.isDebtRecord || !isPlain(found)) {
@@ -99,23 +104,10 @@ async function lockExpense(
     ],
     [expense?.accountId, expense?.secondPart?.accountId],
   );
-  const current = locked.find((record) => record.id === found.id);
-  if (current?.paymentGroupId !== found.paymentGroupId) {
-    throw new ConflictException('Операция только что изменилась, повторите действие');
-  }
-}
-
-async function sharesOf(
-  manager: EntityManager,
-  expense: LedgerRecord,
-  participants: readonly Debt[],
-): Promise<ExpenseShares> {
-  const parts = await findRecordParts(manager, expense);
-  const sum = (amounts: number[]) => sumOf(amounts, expense.currency);
-  return {
-    total: sum(parts.map((part) => part.amount)),
-    shares: sum(participants.map((debt) => debt.totalAmountValue)),
-  };
+  assertSamePayment(
+    found,
+    locked.find((record) => record.id === found.id),
+  );
 }
 
 async function removeParticipant(

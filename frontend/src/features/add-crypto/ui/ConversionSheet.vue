@@ -12,6 +12,7 @@ import TransferTicket from '@/entities/crypto/ui/ticket/TransferTicket.vue';
 import TicketAmount from '@/entities/crypto/ui/ticket/TicketAmount.vue';
 import RateSeam from '@/entities/crypto/ui/ticket/RateSeam.vue';
 import { TICKET_LEG_LABEL } from '@/entities/crypto/ui/ticket/ticketBackdrop';
+import { balanceIn } from '@/entities/transaction/lib/operationBalance';
 import { useConversionForm } from '../model/useConversionForm';
 import { useExchangePairs, type ExchangePair } from '../model/exchangePairs';
 import { hasCryptoBalance } from '../model/places';
@@ -43,10 +44,6 @@ const { pairs: recentPairs, remember } = useExchangePairs();
 const places = computed(() => accounts.value.filter(hasCryptoBalance));
 const pickedPlaceId = ref<string | null>(null);
 
-function holdingOf(account: AccountWithBalances, code: string): number {
-  return account.balances.find((b) => b.currency === code)?.balance ?? 0;
-}
-
 const place = computed<AccountWithBalances | null>(() => {
   const list = places.value;
   const picked = list.find((a) => a.id === pickedPlaceId.value);
@@ -54,8 +51,8 @@ const place = computed<AccountWithBalances | null>(() => {
   if (props.account) return props.account;
   const code = props.initialGave;
   if (code) {
-    const richest = [...list].sort((a, b) => holdingOf(b, code) - holdingOf(a, code))[0];
-    if (richest && holdingOf(richest, code) > 0) return richest;
+    const richest = [...list].sort((a, b) => balanceIn(b, code) - balanceIn(a, code))[0];
+    if (richest && balanceIn(richest, code) > 0) return richest;
   }
   return list[0] ?? null;
 });

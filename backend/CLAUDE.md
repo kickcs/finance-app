@@ -14,7 +14,7 @@ All REST routes are prefixed with `/api` (set in `main.ts`).
 
 **CQRS** — commands modify state, queries read it. Both go through `CommandBus`/`QueryBus` from `@nestjs/cqrs`.
 
-**Domain events** — aggregates raise them via `addDomainEvent()`, but nothing subscribes. Accounting handlers no longer publish them; identity and debt still call `DomainEventPublisher` after the save. Don't build a feature on an event without adding its subscriber.
+**Domain events** — aggregates raise them via `addDomainEvent()`, but nothing subscribes. Debt raises none and accounting handlers don't publish theirs; identity still calls `DomainEventPublisher` after the save. Don't build a feature on an event without adding its subscriber.
 
 **Posting** (`accounting/application/posting`) — the only way a transaction moves account balances. Open it inside a DB transaction, describe what was added, edited or removed, then `commit()`: it locks accounts, checks ownership, applies balance deltas and stamps the USD snapshot. Lock debts and transactions *before* `commit()` — the order is debts → transactions → accounts.
 

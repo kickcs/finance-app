@@ -4,8 +4,7 @@ import type { DateValue } from '@internationalized/date';
 import { UIcon, UToggle } from '@/shared/ui';
 import { Calendar } from '@/shared/ui/primitives/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/primitives/popover';
-import { operationDay, operationMoment } from '@/shared/lib/date';
-import { dateValueToISO, isoToCalendarDate } from '@/shared/lib/date/calendar';
+import { moveToCalendarDay, operationCalendarDay } from '@/shared/lib/date/calendar';
 import { formatDate } from '@/shared/lib/format/date';
 import { useIsDesktop } from '@/shared/lib/platform';
 import { cn } from '@/shared/lib/utils';
@@ -20,11 +19,11 @@ const { formData, payer, debtors } = props.wizard;
 const isDesktop = useIsDesktop();
 
 const calendarOpen = ref(false);
-const calendarValue = computed(() => isoToCalendarDate(operationDay(formData.value.date)));
+const calendarValue = computed(() => operationCalendarDay(formData.value.date));
 
 function pickDate(value: DateValue | undefined) {
   if (!value) return;
-  formData.value.date = Date.parse(operationMoment(dateValueToISO(value), formData.value.date));
+  formData.value.date = moveToCalendarDay(formData.value.date, value);
   calendarOpen.value = false;
 }
 

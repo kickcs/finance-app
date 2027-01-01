@@ -28,7 +28,6 @@ describe('RegisterHandler', () => {
   };
   const mockEventPublisher = {
     publishEvents: jest.fn(),
-    publishEventsFromMultiple: jest.fn(),
   };
 
   beforeEach(async () => {

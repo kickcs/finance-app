@@ -49,9 +49,7 @@ class Ledgerbook {
         );
         return Promise.resolve(account);
       },
-      existsForUser: (id: string, userId: string) =>
-        Promise.resolve(this.owners.get(id) === userId),
-      exists: (id: string) => Promise.resolve(this.owners.has(id)),
+      findOwner: (id: string) => Promise.resolve(this.owners.get(id) ?? null),
     } as unknown as IAccountRepository;
     const transactions = {
       saveMany: (records: Transaction[]) => {

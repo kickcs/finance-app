@@ -2,9 +2,11 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { accountQueryKeys } from '@/entities/account/api/queryKeys';
 import { categoryQueryKeys } from '@/entities/category/api/queryKeys';
 import { getCategoryById } from '@/entities/category/model/constants';
-import type { AccountWithBalances, UserCategory } from '@/shared/api/database.types';
+import type { AccountWithBalances, Transaction, UserCategory } from '@/shared/api/database.types';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import type { ToastHandle } from '@/shared/lib/composables/useToast';
 import { roundAmount } from '@/shared/lib/format/currency';
+import { undoOperation } from '../api/undoOperation';
 import { balanceChanges, balanceIn, type OperationMoney } from '../lib/operationBalance';
 import {
   accountBalanceChange,
@@ -62,5 +64,19 @@ export function useOperationNotice() {
     return operationToast.start(text, balance, shown);
   }
 
-  return { start, undoFailed: operationToast.undoFailed };
+  /** «Отменить» записанную операцию; при отказе сервера говорит об этом сам. */
+  async function undo(userId: string, operation: Transaction): Promise<boolean> {
+    try {
+      await undoOperation(queryClient, userId, operation);
+      return true;
+    } catch (e) {
+      console.error('Failed to undo operation:', e);
+      operationToast.undoFailed();
+      return false;
+    } finally {
+      void invalidateDebtRelated(queryClient, userId);
+    }
+  }
+
+  return { start, undo, undoFailed: operationToast.undoFailed };
 }

@@ -4,7 +4,6 @@ import {
   insertOperation,
   refreshAfterOperation,
   transferFee,
-  undoOperation,
   useOperationNotice,
   type OperationToast,
 } from '@/entities/transaction';
@@ -156,7 +155,7 @@ export function useSubmitTransaction() {
         prepared.undoDraft?.();
         insertOperation(queryClient, userId, transaction, transferFee(formData));
       });
-      prepared.notice?.saved(() => undo(transaction, userId));
+      prepared.notice?.saved(() => operationNotice.undo(userId, transaction));
     },
 
     onSettled: (result, _error, { userId }) => {
@@ -195,23 +194,5 @@ export function useSubmitTransaction() {
     return mutation.mutateAsync({ userId, formData, key, prepared });
   }
 
-  async function undo(operation: Transaction, userId: string): Promise<boolean> {
-    try {
-      await undoOperation(queryClient, userId, operation);
-      return true;
-    } catch (e) {
-      console.error('Failed to undo operation:', e);
-      operationNotice.undoFailed();
-      return false;
-    } finally {
-      void refreshAfterOperation(queryClient, userId);
-    }
-  }
-
-  return {
-    isSubmitting: mutation.isPending,
-    error: mutation.error,
-    submit,
-    submitAndWait,
-  };
+  return { submit, submitAndWait };
 }

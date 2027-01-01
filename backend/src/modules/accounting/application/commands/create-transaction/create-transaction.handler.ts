@@ -15,6 +15,11 @@ import {
   FEE_CATEGORY_ID,
   FEE_DESCRIPTION,
 } from '../../../domain/constants/default-categories';
+import {
+  AlreadyRecordedException,
+  LinkedRecordsService,
+  lockRecordKeys,
+} from '../../../../debt/application/linked-records';
 import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
 
 interface WrittenRecords {
@@ -28,6 +33,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     @Inject(TRANSACTION_REPOSITORY)
     private readonly transactionRepository: ITransactionRepository,
     private readonly posting: PostingService,
+    private readonly linkedRecords: LinkedRecordsService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -117,14 +123,13 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
     command: CreateTransactionCommand,
     manager: EntityManager,
   ): Promise<WrittenRecords> {
-    const { userId, type, accountId, toAccountId, secondPart } = command;
-    const posting = this.posting.open(userId, manager);
-    // Повтор с тем же id ждёт здесь первую запись и находит её, а не пишет вторую.
-    if (!command.isInformational) {
-      await posting.lock([accountId, type === 'transfer' ? toAccountId : secondPart?.accountId]);
+    const { id, userId, type, secondPart } = command;
+    if (id) {
+      // Повтор с тем же id ждёт здесь первую запись и находит её, а не пишет вторую.
+      await lockRecordKeys(manager, [id]);
+      const recorded = await this.findRecorded(id, userId, manager);
+      if (recorded) return recorded;
     }
-    const recorded = await this.findRecorded(command, manager);
-    if (recorded) return recorded;
 
     const transaction =
       type === 'transfer' ? createTransfer(command) : createIncomeOrExpense(command, type);
@@ -138,6 +143,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
         )
       : null;
 
+    const posting = this.posting.open(userId, manager);
     for (const record of [transaction, paymentSibling, createFee(command)]) {
       if (record) posting.add(record);
     }
@@ -146,20 +152,24 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
   }
 
   private async findRecorded(
-    { id, userId }: CreateTransactionCommand,
+    id: string,
+    userId: string,
     manager: EntityManager,
   ): Promise<WrittenRecords | null> {
-    if (!id) return null;
     const transaction = await this.transactionRepository.findById(id, manager);
-    if (!transaction) return null;
-    if (transaction.userId !== userId) {
+    if (transaction && transaction.userId !== userId) {
       throw new ConflictException('Transaction id is already taken');
     }
-    const paymentSibling = await this.transactionRepository.findPaymentSibling(
-      transaction,
-      manager,
-    );
-    return { transaction, paymentSibling };
+    const paymentSibling =
+      transaction && (await this.transactionRepository.findPaymentSibling(transaction, manager));
+    const debts = await this.linkedRecords.debtsUnder(id, transaction, userId, manager);
+    if (debts.length > 0) {
+      throw new AlreadyRecordedException(
+        transaction && toTransactionResponse(transaction, paymentSibling),
+        debts,
+      );
+    }
+    return transaction && { transaction, paymentSibling };
   }
 }
 
