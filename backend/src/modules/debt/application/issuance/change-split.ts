@@ -59,10 +59,11 @@ export async function changeSplit(
     }
 
     const expense = await loadOwnRecord(manager, userId, transactionId);
+    const part = await partOfParticipants(manager, expense, linked.participants);
     const receiptName = linked.participants.find((debt) => isReceiptName(debt.name))?.name;
     for (const added of command.add) {
       if (await isRecorded(deps, added.id, participants, manager)) continue;
-      await writeShare(deps, expense, { ...added, name: added.name ?? receiptName }, manager);
+      await writeShare(deps, part, { ...added, name: added.name ?? receiptName }, manager);
     }
 
     const { participants: after } = await deps.linkedRecords.lock(expense, userId, manager);
@@ -81,6 +82,17 @@ async function loadOwnRecord(
   if (!record) throw new NotFoundException('Операция не найдена');
   if (record.userId !== userId) throw new ForbiddenException('Это чужая операция');
   return record;
+}
+
+/** Новый участник встаёт на ту же часть оплаты, что и прежние, — по чьему бы id ни пришла правка. */
+async function partOfParticipants(
+  manager: EntityManager,
+  expense: LedgerRecord,
+  participants: readonly Debt[],
+): Promise<LedgerRecord> {
+  const used = new Set(participants.map((debt) => debt.sourceTransactionId));
+  const parts = await findRecordParts(manager, expense);
+  return used.has(expense.id) ? expense : (parts.find((part) => used.has(part.id)) ?? expense);
 }
 
 /** Не перевод, не корректировка и не отметка; долги на записи проверяет `isDebtRecord`. */

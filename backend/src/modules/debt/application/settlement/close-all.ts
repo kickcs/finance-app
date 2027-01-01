@@ -18,6 +18,7 @@ import { lockDebts, type LockedDebts } from '../debt-lock';
 import type { SettlementDeps } from './settlement-deps';
 import {
   loadOpenDebt,
+  lockPaymentAccounts,
   toSettlementDebt,
   writeDebtPayment,
   writeOffsetParts,
@@ -137,6 +138,12 @@ export async function closeAllDebts(
       };
     });
 
+    await lockPaymentAccounts(
+      manager,
+      payments.map((payment) => payment.debt),
+      accountId,
+      work,
+    );
     const writer = new SettlementWriter(deps.commandBus, deps.debtRepository, manager, userId);
     await writeOffsetParts(writer, known, plan.offset?.parts ?? [], date);
 

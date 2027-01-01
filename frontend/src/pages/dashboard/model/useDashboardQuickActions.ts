@@ -1,4 +1,4 @@
-import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
+import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
@@ -11,6 +11,7 @@ import {
   useOperationNotice,
 } from '@/entities/transaction';
 import { useAccounts } from '@/entities/account';
+import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
 
 export function useDashboardQuickActions(
   allCategories: ComputedRef<Array<{ id: string; name: string; icon: string; color: string }>>,
@@ -25,6 +26,7 @@ export function useDashboardQuickActions(
 
   const oneTapMutation = useMutation({
     mutationFn: (params: {
+      id: string;
       date: string;
       accountId: string;
       categoryId: string;
@@ -33,6 +35,7 @@ export function useDashboardQuickActions(
       description: string;
     }) =>
       transactionsApi.create({
+        id: params.id,
         user_id: toValue(userId)!,
         account_id: params.accountId,
         category_id: params.categoryId,
@@ -74,16 +77,14 @@ export function useDashboardQuickActions(
     return map;
   });
 
-  /**
-   * `shown` и `date` — от прошлой попытки, когда это её «Повторить»: по той же дате запрос
-   * узнаётся как повтор.
-   */
+  /** `attempt` — от прошлой попытки, когда это её «Повторить»: она могла дойти. */
   async function createOneTap(
     action: QuickAction,
     amount: number,
-    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
-    { shown, date = new Date().toISOString() }: { shown?: ToastHandle; date?: string } = {},
+    attempt?: { shown: ToastHandle; date: string; key: RecordKey },
   ): Promise<void> {
+    // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
+    const { shown, date = new Date().toISOString(), key = ref(null) } = attempt ?? {};
     const uid = toValue(userId);
     if (!uid) return;
     const account = getAccountById(action.accountId);
@@ -102,21 +103,24 @@ export function useDashboardQuickActions(
     const notice = operationNotice.start(
       uid,
       { type: 'expense', accountId, categoryId, amount, currency },
-      shown,
+      { shown, isRepeat: key.value !== null },
     );
 
     try {
-      const created = await oneTapMutation.mutateAsync({
-        date,
-        accountId,
-        categoryId,
-        amount,
-        currency,
-        description: action.label,
-      });
-      notice.saved(() => operationNotice.undo(uid, created));
+      const { recorded } = await recordOnce(key, (id) =>
+        oneTapMutation.mutateAsync({
+          id,
+          date,
+          accountId,
+          categoryId,
+          amount,
+          currency,
+          description: action.label,
+        }),
+      );
+      notice.saved(() => operationNotice.undo(uid, recorded));
     } catch (e) {
-      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date }));
+      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date, key }));
     }
   }
 

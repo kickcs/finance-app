@@ -26,11 +26,14 @@ export function useOperationNotice() {
   const queryClient = useQueryClient();
   const operationToast = useOperationToast();
 
-  /** Вызывать до правки кэша. `shown` — плашка прошлой попытки, если это повтор. */
+  /**
+   * Вызывать до правки кэша. `shown` — плашка прошлой попытки; при повторе остаток не обещаем:
+   * она могла дойти и уже его изменить.
+   */
   function start(
     userId: string,
     operation: OperationMoney & { categoryId: string },
-    shown?: ToastHandle,
+    { shown, isRepeat = false }: { shown?: ToastHandle; isRepeat?: boolean } = {},
   ): OperationToast {
     const { type, amount, currency, accountId, categoryId } = operation;
     const account = queryClient
@@ -54,7 +57,10 @@ export function useOperationNotice() {
     const after = balanceChanges(operation)
       .filter((change) => change.accountId === accountId && change.currency === currency)
       .reduce((balance, { delta }) => roundAmount(balance + delta, currency), before);
-    const balance = account && accountBalanceChange(account.name, before, after, currency);
+    const balance =
+      account && !isRepeat
+        ? accountBalanceChange(account.name, before, after, currency)
+        : undefined;
     return operationToast.start(text, balance, shown);
   }
 

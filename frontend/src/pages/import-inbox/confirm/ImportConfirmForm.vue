@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, toRef } from 'vue';
 import { UButton, UIcon, useToast } from '@/shared/ui';
 import { HeroAmount, TransferPanel, usePanelState } from '@/features/add-transaction';
 import { balanceChanges, forecastBalance } from '@/entities/transaction';
@@ -122,6 +122,7 @@ const purchase = useImportCryptoPurchase({
   }),
   ticket: props.draft.cryptoTicket,
   active: () => props.draft.isCrypto,
+  recordKey: toRef(props.draft, 'recordKey'),
   confirmImported: review.confirmPurchase(props.draft),
 });
 const { place, otherName } = purchase;
@@ -145,7 +146,9 @@ async function submitPurchase(): Promise<boolean> {
     if (result.status === 'failed') {
       console.error('Failed to record crypto purchase:', result.error);
     }
-    toast(cryptoRecordToast(result, CRYPTO_PURCHASE_TEXTS));
+    if (result.status !== 'done' || result.isAsWanted) {
+      toast(cryptoRecordToast(result, CRYPTO_PURCHASE_TEXTS));
+    }
   } else if (outcome === 'done') {
     toast({ title: CRYPTO_PURCHASE_TEXTS.done, variant: 'success' });
   } else if (outcome === 'unconfirmed') {

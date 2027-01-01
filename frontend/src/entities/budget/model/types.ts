@@ -15,4 +15,6 @@ export interface BudgetCurrentResponse {
   spent: number;
   remaining: number;
   percentage: number;
+  /** Часть трат без курса в `spent` не вошла. */
+  isIncomplete?: boolean;
 }

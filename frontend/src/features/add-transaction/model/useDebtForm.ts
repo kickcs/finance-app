@@ -4,6 +4,7 @@ import { useDebtFormModel, useIssueDebt, type DebtFormFields } from '@/entities/
 import { getServerErrorMessage } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
 import { operationMoment } from '@/shared/lib/date';
+import { useFormRecordKey } from './formRecordKey';
 
 export type DebtFormData = DebtFormFields;
 
@@ -15,12 +16,13 @@ export function useDebtForm() {
   const { toast } = useToast();
   const { fields, isValid, updateField, reset } = useDebtFormModel();
   const { issueDebt } = useIssueDebt();
+  const key = useFormRecordKey();
   const error = ref<string | null>(null);
 
   const mutation = useMutation({
     mutationFn: (userId: string) => {
       const f = fields.value;
-      return issueDebt(userId, {
+      const debt = {
         debt_type: f.debt_type,
         person_name: f.person_name,
         amount: f.amount,
@@ -32,22 +34,25 @@ export function useDebtForm() {
         description: f.description || null,
         is_private: f.is_private,
         next_payment_date: f.due_date,
-      });
+      };
+      return issueDebt(userId, debt, key);
     },
 
-    onSuccess: ({ synced }) => {
+    onSuccess: ({ synced, isAsWanted }) => {
       const { debt_type, person_name } = fields.value;
-      toast({
-        title: 'Долг создан',
-        description:
-          debt_type === 'given'
-            ? `Вы дали в долг ${person_name}`
-            : `Вы взяли в долг у ${person_name}`,
-        variant: 'success',
-      });
+      if (isAsWanted) {
+        toast({
+          title: 'Долг создан',
+          description:
+            debt_type === 'given'
+              ? `Вы дали в долг ${person_name}`
+              : `Вы взяли в долг у ${person_name}`,
+          variant: 'success',
+        });
+      }
       resetForm();
       // Возвращаем промис: mutateAsync дождётся кэша, и экран долгов откроется уже с новым долгом.
-      return synced.catch(console.error);
+      return synced;
     },
 
     onError: (e) => {
@@ -62,16 +67,18 @@ export function useDebtForm() {
 
   const isSubmitting = computed(() => mutation.isPending.value);
 
-  async function createDebt(userId: string): Promise<string | null> {
+  /** `true` — деньги записаны, форму можно закрывать. */
+  async function createDebt(userId: string): Promise<boolean> {
     if (!isValid.value) {
       error.value = 'Заполните все обязательные поля';
-      return null;
+      return false;
     }
     error.value = null;
     try {
-      return (await mutation.mutateAsync(userId)).debt.id;
+      await mutation.mutateAsync(userId);
+      return true;
     } catch {
-      return null;
+      return false;
     }
   }
 

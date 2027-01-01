@@ -1,5 +1,5 @@
 import { toRef, toValue, type MaybeRefOrGetter } from 'vue';
-import { useIssueDebt } from '@/entities/debt';
+import { useIssueDebt, useRecordEntry, type RecordedEntry } from '@/entities/debt';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
@@ -40,6 +40,7 @@ export function useImportRecorder(options: {
   const { recordSplit } = useSplitRecorder();
   const { closeAllDebts } = useCloseAllDebts();
   const { issueDebt } = useIssueDebt();
+  const { findRecorded } = useRecordEntry();
 
   /** Держит черновик занятым, пока идут шаги: второе нажатие и сбой посередине его не сломают. */
   async function run(
@@ -79,15 +80,26 @@ export function useImportRecorder(options: {
     }
   }
 
+  /** Под ключом черновика могла лежать и прежняя запись: импорт закрывает именно она. */
+  function logRecorded(draft: ImportDraft, { transaction }: RecordedEntry) {
+    const { id, account_id, to_account_id } = transaction!;
+    draft.record = {
+      kind: 'transaction',
+      transactionId: id,
+      accountId: account_id,
+      toAccountId: to_account_id ?? undefined,
+    };
+  }
+
   async function createDebt(draft: ImportDraft, userId: string): Promise<string | null> {
     const { formData, debtAssign, debtFee, debtDirection } = draft;
     try {
-      const { transaction } = await issueDebt(
+      const recorded = await issueDebt(
         userId,
         {
           debt_type: debtDirection!,
           person_name: debtAssign.personName,
-          amount: debtNetAmount(formData.amount, debtFee),
+          amount: debtNetAmount(formData.amount, debtFee, formData.currency),
           fee: debtFee,
           currency: formData.currency,
           account_id: formData.accountId,
@@ -97,11 +109,7 @@ export function useImportRecorder(options: {
         },
         toRef(draft, 'recordKey'),
       );
-      draft.record = {
-        kind: 'transaction',
-        transactionId: transaction!.id,
-        accountId: transaction!.account_id,
-      };
+      logRecorded(draft, recorded);
       return null;
     } catch (e) {
       return getServerErrorMessage(e) ?? 'Не удалось создать долг';
@@ -117,17 +125,11 @@ export function useImportRecorder(options: {
     const { formData, split } = draft;
     const key = toRef(draft, 'recordKey');
     try {
-      // Ключ остался — прошлая попытка могла дойти, и повторить надо её, даже если передумали делить.
-      const isSplit = formData.type === 'expense' && (split.shares.length > 0 || !!key.value);
-      const created = isSplit
-        ? (await recordSplit(userId, formData, split.shares, { key, quiet })).transaction
-        : await submitAndWait(userId, formData, { quiet });
-      draft.record = {
-        kind: 'transaction',
-        transactionId: created.id,
-        accountId: created.account_id,
-        toAccountId: formData.type === 'transfer' ? (formData.toAccountId ?? undefined) : undefined,
-      };
+      const isSplit = formData.type === 'expense' && split.shares.length > 0;
+      const recorded = isSplit
+        ? await recordSplit(userId, formData, split.shares, { key, quiet })
+        : await submitAndWait(userId, formData, { key, quiet });
+      logRecorded(draft, recorded);
       return null;
     } catch (e) {
       if (!quiet) return '';
@@ -177,6 +179,11 @@ export function useImportRecorder(options: {
   /** Проводит импорт как возврат долга одного человека. */
   function repay(draft: ImportDraft, group: RepaymentGroup): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
+      const earlier = draft.record ? null : await findRecorded(toRef(draft, 'recordKey'));
+      if (earlier) {
+        logRecorded(draft, earlier);
+        return confirm(draft);
+      }
       if (!draft.record) {
         const { accountId } = draft.formData;
         if (!accountId) return fail(draft, 'Выберите счёт для транзакции');

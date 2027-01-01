@@ -44,9 +44,9 @@ describe('useSplitExpense', () => {
       expect(result.splitData.value.participants).toHaveLength(0);
     });
 
-    it('isValid is true when not enabled', () => {
+    it('no error when not enabled', () => {
       const { result } = mountComposable();
-      expect(result.isValid.value).toBe(true);
+      expect(result.validationError.value).toBeNull();
     });
 
     it('totalToReturn is 0 with no participants', () => {
@@ -65,11 +65,10 @@ describe('useSplitExpense', () => {
       expect(result.splitData.value.myShare).toBe(90000);
     });
 
-    it('isValid stays true when enabled with no participants (treated as no split)', () => {
+    it('no error when enabled with no participants (treated as no split)', () => {
       const { result } = mountComposable();
       result.setEnabled(true);
-      // No participants → split treated as "not active" → isValid is true
-      expect(result.isValid.value).toBe(true);
+      expect(result.validationError.value).toBeNull();
     });
   });
 
@@ -243,20 +242,19 @@ describe('useSplitExpense', () => {
     });
   });
 
-  // ── isValid and validationError ────────────────────────────────────────
+  // ── validationError ────────────────────────────────────────
 
-  describe('isValid and validationError', () => {
-    it('isValid is true when split equals total (equal mode)', () => {
+  describe('validationError', () => {
+    it('no error when split equals total (equal mode)', () => {
       const { result } = mountComposable(90000);
       result.setEnabled(true);
       result.addParticipant('Алексей');
       result.addParticipant('Мария');
       // 3 people: 30000 each → total 90000 ✓
-      expect(result.isValid.value).toBe(true);
       expect(result.validationError.value).toBeNull();
     });
 
-    it('isValid is false when split does not equal total', () => {
+    it('error when split does not equal total', () => {
       const { result } = mountComposable(90000);
       result.setEnabled(true);
       result.addParticipant('Алексей');
@@ -267,7 +265,7 @@ describe('useSplitExpense', () => {
       // Actually myShare auto-recalculates to 70000 so it should be valid
       // Let's set explicitly to be unbalanced:
       result.setMyShare(30000); // 30000 + 20000 = 50000 ≠ 90000
-      expect(result.isValid.value).toBe(false);
+      expect(result.validationError.value).not.toBeNull();
     });
 
     it('validationError shows undistributed amount when total > split', () => {
@@ -298,14 +296,13 @@ describe('useSplitExpense', () => {
       result.addParticipant('Алексей');
       result.setMethod('custom');
       result.updateParticipantAmount(result.splitData.value.participants[0].id, 101);
-      expect(result.isValid.value).toBe(false);
       expect(result.validationError.value).toMatch(/превышение/i);
     });
 
     it('расход в криптовалюте не делится', () => {
       const { result } = mountComposable(0.5, 'CG:BITCOIN');
       result.setEnabled(true);
-      expect(result.isValid.value).toBe(true);
+      expect(result.validationError.value).toBeNull();
       result.addParticipant('Алексей');
       expect(result.validationError.value).toBe('Расход в криптовалюте разделить нельзя');
     });

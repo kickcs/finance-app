@@ -17,19 +17,19 @@ describe('debtDirectionForType', () => {
 
 describe('debtNetAmount', () => {
   it('обычный случай: сумма минус комиссия', () => {
-    expect(debtNetAmount(100_000, 2_000)).toBe(98_000);
+    expect(debtNetAmount(100_000, 2_000, 'UZS')).toBe(98_000);
   });
 
   it('fee=0 → долг равен всей сумме', () => {
-    expect(debtNetAmount(100_000, 0)).toBe(100_000);
+    expect(debtNetAmount(100_000, 0, 'UZS')).toBe(100_000);
   });
 
   it('округление до копеек (0.1+0.2-подобная погрешность)', () => {
-    expect(debtNetAmount(100.3, 0.2)).toBe(100.1);
+    expect(debtNetAmount(100.3, 0.2, 'USD')).toBe(100.1);
   });
 
   it('fee > total → 0 (не уходит в минус)', () => {
-    expect(debtNetAmount(1_000, 5_000)).toBe(0);
+    expect(debtNetAmount(1_000, 5_000, 'UZS')).toBe(0);
   });
 });
 

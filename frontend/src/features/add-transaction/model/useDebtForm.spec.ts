@@ -15,6 +15,10 @@ vi.mock('@/shared/ui', async (importOriginal) => {
   const orig = await importOriginal<Record<string, unknown>>();
   return { ...orig, useToast: () => ({ toast: toastMock }) };
 });
+vi.mock('@/shared/lib/composables/useToast', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useToast: () => ({ toast: toastMock }),
+}));
 
 vi.mock('@/shared/api/invalidation', () => ({
   invalidateDebtRelated: vi.fn().mockResolvedValue(undefined),
@@ -115,11 +119,10 @@ describe('useDebtForm', () => {
       c.updateField('fee', 5000);
       c.updateField('date', '2024-11-03');
 
-      const debtId = await c.createDebt(USER_ID);
+      expect(await c.createDebt(USER_ID)).toBe(true);
       await flushPromises();
 
       const [body] = ledger.bodies.issue;
-      expect(debtId).toBe(body.id);
       expect(body).toMatchObject({
         debtType: 'given',
         personName: 'Алексей',
@@ -157,7 +160,7 @@ describe('useDebtForm', () => {
     it('пустая форма никуда не уходит', async () => {
       const c = mountComposable();
 
-      expect(await c.createDebt(USER_ID)).toBeNull();
+      expect(await c.createDebt(USER_ID)).toBe(false);
       expect(c.error.value).toBeTruthy();
       expect(ledger.bodies.issue).toHaveLength(0);
     });
@@ -167,13 +170,31 @@ describe('useDebtForm', () => {
       const c = mountComposable();
       fillValidForm(c);
 
-      expect(await c.createDebt(USER_ID)).toBeNull();
+      expect(await c.createDebt(USER_ID)).toBe(false);
       expect(c.isSubmitting.value).toBe(false);
       expect(c.formData.value.person_name).toBe('Алексей');
       expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ variant: 'error' }));
 
-      expect(await c.createDebt(USER_ID)).toBeTruthy();
+      expect(await c.createDebt(USER_ID)).toBe(true);
       expect(ledger.debts.size).toBe(1);
+    });
+
+    it('форму исправили, а прошлая попытка дошла: показан записанный долг, а не исправленный', async () => {
+      ledger.dropNext('after');
+      const c = mountComposable();
+      fillValidForm(c);
+      await c.createDebt(USER_ID);
+      toastMock.mockClear();
+      c.updateField('person_name', 'Пётр');
+      c.updateField('amount', 20000);
+
+      expect(await c.createDebt(USER_ID)).toBe(true);
+
+      expect([...ledger.debts.values()]).toMatchObject([{ personName: 'Алексей' }]);
+      expect(toastMock).toHaveBeenCalledTimes(1);
+      const [toast] = toastMock.mock.calls[0];
+      expect(toast).toMatchObject({ variant: 'warning', title: 'Уже записано' });
+      expect(toast.description).toMatch(/50\s000.*Алексей/);
     });
 
     it('отказ сервера объясняет его же словами', async () => {

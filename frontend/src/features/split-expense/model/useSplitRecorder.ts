@@ -1,22 +1,22 @@
 import { useQueryClient } from '@tanstack/vue-query';
-import { debtsApi, type SplitExpenseResult, type SplitShareInput } from '@/entities/debt';
 import {
-  insertOperation,
-  paymentTotal,
-  undoOperation,
-  useOperationNotice,
-} from '@/entities/transaction';
+  debtsApi,
+  recordedUnderSameId,
+  useRecordEntry,
+  type RecordedEntry,
+  type RecordEntryResult,
+  type SplitExpenseInput,
+  type SplitShareInput,
+} from '@/entities/debt';
+import { insertOperation, undoOperation, useOperationNotice } from '@/entities/transaction';
 import {
   buildSecondPartPayload,
   type SecondPart,
 } from '@/features/payment-group/model/paymentParts';
 import type { Transaction } from '@/shared/api/database.types';
-import { HttpError } from '@/shared/api/http';
 import { invalidateDebtRelated } from '@/shared/api/invalidation';
-import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
-import { useToast } from '@/shared/lib/composables/useToast';
-import { operationDay } from '@/shared/lib/date';
-import { roundAmount } from '@/shared/lib/format/currency';
+import type { RecordKey } from '@/shared/api/recordOnce';
+import { uuid } from '@/shared/lib/uuid';
 
 /** Форма расхода, черновик импорта и чек подходят как есть. */
 export interface ExpenseToSplit {
@@ -37,45 +37,9 @@ interface RecordSplitOptions {
   quiet?: boolean;
 }
 
-export interface RecordedSplit extends SplitExpenseResult {
+export interface RecordSplitResult extends RecordEntryResult {
   /** Кэш догнал сервер. Ждать не обязательно: сам расход уже записан. */
   synced: Promise<void>;
-}
-
-interface Essence {
-  accounts: [string | null, string | null];
-  categoryId: string;
-  amount: number;
-  currency: string;
-  description: string | null;
-  date: number | string;
-  shares: { person_name: string | null; amount: number }[];
-}
-
-/** Что из записанного заметит пользователь, если дошла прошлая попытка, а форму успели поправить. */
-function essence({ amount, currency, description, date, shares, ...rest }: Essence): string {
-  const money = (value: number) => roundAmount(value, currency);
-  return JSON.stringify([
-    rest.accounts,
-    rest.categoryId,
-    money(amount),
-    currency,
-    (description ?? '').trim(),
-    operationDay(date),
-    shares.map((s) => `${s.person_name?.trim()} ${money(s.amount)}`).sort(),
-  ]);
-}
-
-function essenceOfRecorded({ transaction, debts }: SplitExpenseResult): string {
-  return essence({
-    accounts: [transaction.account_id, transaction.payment_sibling?.account_id ?? null],
-    categoryId: transaction.category_id,
-    amount: paymentTotal(transaction),
-    currency: transaction.currency,
-    description: transaction.description,
-    date: transaction.date,
-    shares: debts.map((d) => ({ person_name: d.person_name, amount: d.total_amount })),
-  });
 }
 
 /**
@@ -85,60 +49,82 @@ function essenceOfRecorded({ transaction, debts }: SplitExpenseResult): string {
 export function useSplitRecorder() {
   const queryClient = useQueryClient();
   const notices = useOperationNotice();
-  const { toast } = useToast();
+  const { recordEntry } = useRecordEntry();
 
   async function recordSplit(
     userId: string,
     expense: ExpenseToSplit,
     participants: SplitShareInput[],
     { key, quiet = false }: RecordSplitOptions,
-  ): Promise<RecordedSplit> {
+  ): Promise<RecordSplitResult> {
     const { accountId, categoryId, currency, description, date, secondPart } = expense;
     // Кто ничего не должен, тому и долг не нужен.
     const shares = participants.filter((p) => p.amount > 0);
-    const notice = quiet ? undefined : notices.start(userId, { ...expense, type: 'expense' });
-
-    try {
-      const transaction = {
-        account_id: accountId!,
-        category_id: categoryId,
-        ...buildSecondPartPayload(expense.amount, secondPart, currency),
+    const notice = quiet
+      ? undefined
+      : notices.start(userId, { ...expense, type: 'expense' }, { isRepeat: key.value !== null });
+    const transaction = {
+      account_id: accountId!,
+      category_id: categoryId,
+      ...buildSecondPartPayload(expense.amount, secondPart, currency),
+      currency,
+      date: new Date(date).toISOString(),
+      description: description || null,
+    };
+    const wanted = {
+      transaction: { ...transaction, type: 'expense' as const },
+      debts: shares.map(({ person_name, amount }) => ({
+        debt_type: 'given' as const,
+        person_name,
+        total_amount: amount,
         currency,
-        date: new Date(date).toISOString(),
-        description: description || null,
-      };
-      const send = (id: string, people: SplitShareInput[]) =>
-        debtsApi.split({ transaction: { id, ...transaction }, participants: people });
-      const { recorded, isRepeat } = await recordOnce(key, async (id) => {
-        try {
-          return await send(id, shares);
-        } catch (e) {
-          // Прошлая попытка дошла ещё без участников: забираем записанное ею.
-          if (shares.length > 0 && e instanceof HttpError && e.status === 409) return send(id, []);
-          throw e;
-        }
-      });
-      const wanted = essence({
-        ...expense,
-        accounts: [accountId, secondPart?.accountId ?? null],
-        shares,
-      });
-      if (isRepeat && essenceOfRecorded(recorded) !== wanted) {
-        toast({
-          title: 'Расход уже записан',
-          description: 'Прошлая попытка дошла с прежними данными — поправьте их в «Истории»',
-          variant: 'warning',
-        });
+      })),
+    };
+
+    const sync = () => invalidateDebtRelated(queryClient, userId).catch(console.error);
+    try {
+      const entry = await recordEntry(
+        key,
+        wanted,
+        (id) => send(id, transaction, shares),
+        notice?.replace,
+      );
+      const { transaction: recorded, debts, isAsWanted } = entry;
+      if (recorded && isAsWanted) {
+        insertOperation(queryClient, userId, recorded);
+        notice?.saved(() => undo(userId, { transaction: recorded, debts }));
       }
-      insertOperation(queryClient, userId, recorded.transaction);
-      notice?.saved(() => undo(userId, recorded));
-      return {
-        ...recorded,
-        synced: invalidateDebtRelated(queryClient, userId).catch(console.error),
-      };
+      return { ...entry, synced: sync() };
     } catch (e) {
       notice?.failed(e);
+      // Ответ мог потеряться, а расход — записаться.
+      void sync();
       throw e;
+    }
+  }
+
+  async function send(
+    id: string,
+    transaction: Omit<SplitExpenseInput['transaction'], 'id'>,
+    shares: SplitShareInput[],
+  ): Promise<RecordedEntry> {
+    try {
+      return await debtsApi.split({ transaction: { id, ...transaction }, participants: shares });
+    } catch (e) {
+      const recorded = recordedUnderSameId(e);
+      const isPlainExpense =
+        recorded?.transaction?.type === 'expense' && recorded.debts.length === 0;
+      if (!isPlainExpense || shares.length === 0) throw e;
+      // Прошлая попытка записала расход ещё без участников: доводим его до того, что в форме.
+      return debtsApi.editSplit(
+        id,
+        { add: shares.map((share) => ({ ...share, id: uuid() })) },
+        {
+          ...transaction,
+          ...(!transaction.second_part &&
+            recorded.transaction?.payment_sibling && { second_part: null }),
+        },
+      );
     }
   }
 
@@ -147,7 +133,6 @@ export function useSplitRecorder() {
     { transaction, debts }: { transaction: Transaction; debts: { id: string }[] },
   ): Promise<boolean> {
     try {
-      // Пока долги открыты, сервер расход не удалит.
       if (debts.length > 0) {
         await debtsApi.editSplit(transaction.id, { remove: debts.map((d) => d.id) });
       }

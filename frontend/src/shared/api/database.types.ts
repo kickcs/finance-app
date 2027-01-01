@@ -242,9 +242,6 @@ export type Database = {
           description?: string | null;
           date: string;
           created_at?: string;
-          is_debt_related?: boolean;
-          is_informational?: boolean;
-          debt_id?: string | null;
           to_account_id?: string | null;
           to_amount?: number | null;
           to_currency?: string | null;
@@ -263,9 +260,6 @@ export type Database = {
           description?: string | null;
           date?: string;
           created_at?: string;
-          is_debt_related?: boolean;
-          is_informational?: boolean;
-          debt_id?: string | null;
           to_account_id?: string | null;
           to_amount?: number | null;
           to_currency?: string | null;

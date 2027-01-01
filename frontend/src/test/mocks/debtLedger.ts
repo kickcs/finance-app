@@ -35,6 +35,24 @@ export interface IssueBody {
   name?: string;
   description?: string | null;
   feeAmount?: number;
+  isPrivate?: boolean;
+  nextPaymentDate?: string | null;
+}
+
+/** Обычная операция: поля, которых сервер не меняет, возвращаются как пришли. */
+export interface OperationBody {
+  id: string;
+  accountId: string;
+  categoryId: string;
+  amount: number;
+  currency: string;
+  type: 'income' | 'expense' | 'transfer';
+  date: string;
+  description?: string | null;
+  toAccountId?: string | null;
+  toAmount?: number | null;
+  toCurrency?: string | null;
+  secondPart?: { accountId: string; amount: number } | null;
 }
 
 export interface SplitChangesBody {
@@ -44,37 +62,61 @@ export interface SplitChangesBody {
   remove?: string[];
 }
 
-type Expense = Omit<typeof mockTransactionResponse, 'description' | 'paymentSibling'> & {
+type Operation = Omit<
+  typeof mockTransactionResponse,
+  'type' | 'description' | 'paymentSibling' | 'toAccountId' | 'toAmount' | 'toCurrency' | 'debtId'
+> & {
+  type: string;
   description: string | null;
   paymentSibling: { id: string; accountId: string; amount: number } | null;
+  toAccountId: string | null;
+  toAmount: number | null;
+  toCurrency: string | null;
+  debtId: string | null;
 };
 
 const rejected = (status: number, message: string) => HttpResponse.json({ message }, { status });
 
+function toOperation(body: OperationBody): Operation {
+  const { secondPart, ...row } = body;
+  return {
+    ...mockTransactionResponse,
+    ...row,
+    netAmount: row.amount,
+    description: row.description ?? null,
+    toAccountId: row.toAccountId ?? null,
+    toAmount: row.toAmount ?? null,
+    toCurrency: row.toCurrency ?? null,
+    debtId: null,
+    paymentSibling: secondPart ? { id: `${row.id}-2`, ...secondPart } : null,
+  };
+}
+
 /**
- * Сервер выдачи Долга и раздельного расхода по контракту: узнаёт повтор по id, пишет всё или ничего
- * и умеет потерять ответ на уже записанное.
+ * Сервер операций, выдачи Долга и раздельного расхода по контракту: один id — одна запись любого
+ * вида, пишет всё или ничего и умеет потерять ответ на уже записанное.
  */
 export function createDebtLedger() {
-  const expenses = new Map<string, Expense>();
+  const expenses = new Map<string, Operation>();
   const debts = new Map<string, MockDebtResponse>();
   const bodies = {
+    operation: [] as OperationBody[],
     split: [] as SplitBody[],
     issue: [] as IssueBody[],
     edit: [] as SplitChangesBody[],
   };
-  let outage: 'before' | 'after' | null = null;
+  let outage: { when: 'before' | 'after'; kind?: keyof typeof bodies } | null = null;
   let refusal: { status: number; message: string } | null = null;
 
   /** Обрыв `before` — запрос не дошёл, `after` — записан, но ответ потерян. */
-  function respond(write: () => Response) {
+  function respond(kind: keyof typeof bodies, write: () => Response) {
     if (refusal) {
       const { status, message } = refusal;
       refusal = null;
       return rejected(status, message);
     }
-    const lost = outage;
-    outage = null;
+    const lost = outage && (outage.kind ?? kind) === kind ? outage.when : null;
+    if (lost) outage = null;
     if (lost === 'before') return HttpResponse.error();
     const response = write();
     return lost === 'after' ? HttpResponse.error() : response;
@@ -106,7 +148,7 @@ export function createDebtLedger() {
     };
   }
 
-  function addShare(expense: Expense, share: ShareBody, id: string) {
+  function addShare(expense: Operation, share: ShareBody, id: string) {
     debts.set(
       id,
       makeDebt({
@@ -124,39 +166,60 @@ export function createDebtLedger() {
   }
 
   const sharesOf = (id: string) => [...debts.values()].filter((d) => d.sourceTransactionId === id);
-  const splitResponse = (expense: Expense, status: number) =>
+  const totalOf = (o: Pick<Operation, 'amount' | 'paymentSibling'>) =>
+    o.amount + (o.paymentSibling?.amount ?? 0);
+  const splitResponse = (expense: Operation, status: number) =>
     HttpResponse.json({ transaction: expense, debts: sharesOf(expense.id) }, { status });
 
+  /** Под этим id — запись другого вида. */
+  function takenBy(id: string) {
+    const debt = debts.get(id);
+    const recorded = {
+      transaction: expenses.get(id) ?? null,
+      debts: debt ? [debt] : sharesOf(id),
+    };
+    const message = 'Эта запись уже сделана в другом виде';
+    return HttpResponse.json(
+      { statusCode: 409, code: 'ALREADY_RECORDED', message, recorded },
+      { status: 409 },
+    );
+  }
+
   const handlers = [
+    http.get('*/api/transactions/:id', ({ params }) => {
+      const known = expenses.get(params.id as string);
+      return known ? HttpResponse.json(known) : rejected(404, 'Операция не найдена');
+    }),
+
+    http.post('*/api/transactions', async ({ request }) => {
+      const body = (await request.json()) as OperationBody;
+      bodies.operation.push(body);
+      return respond('operation', () => {
+        if (debts.has(body.id) || sharesOf(body.id).length > 0) return takenBy(body.id);
+        if (!expenses.has(body.id)) expenses.set(body.id, toOperation(body));
+        return HttpResponse.json(expenses.get(body.id), { status: 201 });
+      });
+    }),
+
     http.post('*/api/debts/split', async ({ request }) => {
       const body = (await request.json()) as SplitBody;
       bodies.split.push(body);
-      return respond(() => {
+      return respond('split', () => {
         const { transaction, participants } = body;
         const known = expenses.get(transaction.id);
+        if (debts.has(transaction.id) || (known && known.type !== 'expense')) {
+          return takenBy(transaction.id);
+        }
         if (known && sharesOf(known.id).length === 0 && participants.length > 0) {
-          return rejected(409, 'Операция уже записана без участников');
+          return takenBy(known.id);
         }
         if (known) return splitResponse(known, 201);
 
-        const total = transaction.amount + (transaction.secondPart?.amount ?? 0);
+        const expense = toOperation({ ...transaction, type: 'expense' });
         const shared = participants.reduce((sum, p) => sum + p.amount, 0);
-        if (shared > total + 0.001) return rejected(400, 'Доли участников больше расхода');
+        if (shared > totalOf(expense) + 0.001)
+          return rejected(400, 'Доли участников больше суммы расхода');
 
-        const expense: Expense = {
-          ...mockTransactionResponse,
-          id: transaction.id,
-          accountId: transaction.accountId,
-          categoryId: transaction.categoryId,
-          amount: transaction.amount,
-          netAmount: transaction.amount,
-          currency: transaction.currency,
-          date: transaction.date,
-          description: transaction.description ?? null,
-          paymentSibling: transaction.secondPart
-            ? { id: `${transaction.id}-2`, ...transaction.secondPart }
-            : null,
-        };
         expenses.set(expense.id, expense);
         participants.forEach((p, i) => addShare(expense, p, `${expense.id}-debt-${i}`));
         return splitResponse(expense, 201);
@@ -166,11 +229,21 @@ export function createDebtLedger() {
     http.patch('*/api/debts/split/:transactionId', async ({ request, params }) => {
       const body = (await request.json()) as SplitChangesBody;
       bodies.edit.push(body);
-      return respond(() => {
-        const expense = expenses.get(params.transactionId as string) ?? {
-          ...mockTransactionResponse,
-          id: params.transactionId as string,
-        };
+      return respond('edit', () => {
+        const id = params.transactionId as string;
+        const expense =
+          expenses.get(id) ?? toOperation({ ...mockTransactionResponse, id } as never);
+        const { secondPart, ...changes } = body.transaction ?? {};
+        const next = { ...expense, ...changes } as Operation;
+        if (secondPart !== undefined) {
+          const part = secondPart as OperationBody['secondPart'];
+          next.paymentSibling = part ? { id: `${id}-2`, ...part } : null;
+        }
+        const added = (body.add ?? []).reduce((sum, p) => sum + p.amount, 0);
+        const kept = sharesOf(id).reduce((sum, d) => sum + d.totalAmount, 0);
+        if (body.add?.length && added + kept > totalOf(next) + 0.001) {
+          return rejected(400, 'Доли участников больше суммы расхода');
+        }
         for (const id of body.remove ?? []) debts.delete(id);
         for (const { debtId, personName, amount } of body.update ?? []) {
           const debt = debts.get(debtId);
@@ -178,8 +251,7 @@ export function createDebtLedger() {
           if (personName) debt.personName = personName;
           if (amount !== undefined) debt.totalAmount = debt.remainingAmount = amount;
         }
-        for (const share of body.add ?? []) addShare(expense, share, share.id);
-        const next = { ...expense, ...body.transaction } as Expense;
+        for (const share of body.add ?? []) addShare(next, share, share.id);
         expenses.set(next.id, next);
         return splitResponse(next, 200);
       });
@@ -188,23 +260,22 @@ export function createDebtLedger() {
     http.post('*/api/debts/issue', async ({ request }) => {
       const body = (await request.json()) as IssueBody;
       bodies.issue.push(body);
-      return respond(() => {
+      return respond('issue', () => {
         if (!debts.has(body.id)) {
+          if (expenses.has(body.id)) return takenBy(body.id);
           const isGiven = body.debtType === 'given';
           if (body.transactionId) {
-            expenses.set(body.transactionId, {
-              ...mockTransactionResponse,
+            const operation = toOperation({
               id: body.transactionId,
               accountId: body.accountId!,
               categoryId: isGiven ? 'debt_given' : 'debt_taken',
               type: isGiven ? 'expense' : 'income',
               amount: body.amount,
-              netAmount: body.amount,
               currency: body.currency,
               date: body.date,
-              isDebtRelated: true,
               description: body.description ?? null,
             });
+            expenses.set(operation.id, { ...operation, isDebtRelated: true, debtId: body.id });
           }
           debts.set(
             body.id,
@@ -221,6 +292,10 @@ export function createDebtLedger() {
               description: body.description ?? null,
               transactionId: body.transactionId ?? null,
               feeAmount: body.feeAmount ?? 0,
+              isPrivate: body.isPrivate ?? false,
+              nextPaymentDate: body.nextPaymentDate
+                ? new Date(body.nextPaymentDate).toISOString()
+                : null,
             }),
           );
         }
@@ -237,7 +312,7 @@ export function createDebtLedger() {
     debts,
     bodies,
     /** Оборвать следующий запрос: `after` — сервер успел записать. */
-    dropNext: (when: 'before' | 'after') => (outage = when),
+    dropNext: (when: 'before' | 'after', kind?: keyof typeof bodies) => (outage = { when, kind }),
     refuseNext: (status: number, message: string) => (refusal = { status, message }),
   };
 }

@@ -2,15 +2,17 @@ import { ref, computed, type Ref, type ComputedRef } from 'vue';
 import { useIssueDebt } from '@/entities/debt';
 import type { Transaction } from '@/shared/api/database.types';
 import { getServerErrorMessage } from '@/shared/api/http';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
 import { roundAmount } from '@/shared/lib/format/currency';
 import {
+  importRecordKey,
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
-import { splitEvenly } from '@/features/split-expense/model/shares';
+import { splitEvenly } from '@/shared/lib/splitEvenly';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { findMissingPayment } from './missingPayment';
 import { otherPayers } from './personName';
@@ -61,8 +63,14 @@ export function useSubmitStep(
   // Другой участник — транзакция не создаётся, создаётся мой долг ему.
   const payerId = ref<string | null>(null);
 
-  /** Живёт в черновике чека: после сбоя или перезагрузки повторяется та же запись, а не новая. */
-  const recordKey = ref<string | null>(null);
+  /** После сбоя или перезагрузки повторяется та же запись: ключ хранит черновик чека или импорт. */
+  const linkedImport = importedId();
+  const recordKey: RecordKey = linkedImport ? importRecordKey(linkedImport) : ref(null);
+
+  /** Другой чек — другая запись, если это не чек к той же операции импорта. */
+  function startOver(restored: string | null = null) {
+    if (!linkedImport) recordKey.value = restored;
+  }
   /** Деньги записаны; до `isSuccess` остаётся закрыть импорт. */
   const isRecorded = ref(false);
 
@@ -169,9 +177,11 @@ export function useSubmitStep(
     isSubmitting.value = true;
     submitError.value = null;
     try {
-      const { synced } = payer.value
+      const { transaction, synced } = payer.value
         ? await recordMyDebt(uid_, payer.value.name)
         : await recordExpense(uid_);
+      isRecorded.value = true;
+      if (transaction) await confirmImport(transaction);
       await synced;
       isSuccess.value = true;
       trigger('success');
@@ -185,8 +195,8 @@ export function useSubmitStep(
   }
 
   /** «Платил не я»: расхода нет, есть только мой долг плательщику. */
-  async function recordMyDebt(uid_: string, payerName: string) {
-    const issued = await issueDebt(
+  function recordMyDebt(uid_: string, payerName: string) {
+    return issueDebt(
       uid_,
       {
         debt_type: 'taken',
@@ -200,11 +210,9 @@ export function useSubmitStep(
       },
       recordKey,
     );
-    isRecorded.value = true;
-    return issued;
   }
 
-  async function recordExpense(uid_: string) {
+  function recordExpense(uid_: string) {
     const shares = formData.value.createDebts
       ? debtors.value.map(({ name, total }) => ({
           person_name: name,
@@ -212,23 +220,15 @@ export function useSubmitStep(
           name: debtName.value,
         }))
       : [];
-    const recorded = await recordSplit(
-      uid_,
-      { ...formData.value, amount: totalAmount.value },
-      shares,
-      { key: recordKey, quiet: true },
-    );
-    isRecorded.value = true;
-    await confirmImport(recorded.transaction);
-    return recorded;
+    const expense = { ...formData.value, amount: totalAmount.value };
+    return recordSplit(uid_, expense, shares, { key: recordKey, quiet: true });
   }
 
   /** Расход уже записан, поэтому сбой здесь чек не отменяет — только предупреждаем. */
   async function confirmImport(transaction: Transaction) {
-    const linkedImportId = importedId();
-    if (!linkedImportId) return;
+    if (!linkedImport) return;
     try {
-      await importedTransactionsApi.confirm(linkedImportId, {
+      await importedTransactionsApi.confirm(linkedImport, {
         transactionId: transaction.id,
         accountId: transaction.account_id,
       });
@@ -269,6 +269,7 @@ export function useSubmitStep(
     isSuccess,
     isRecorded,
     recordKey,
+    startOver,
     missingPayment,
     isFormValid,
     handleSubmit,

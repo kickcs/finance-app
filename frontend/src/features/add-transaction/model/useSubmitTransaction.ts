@@ -1,12 +1,15 @@
+import { ref } from 'vue';
 import { notifyManager, useMutation, useQueryClient } from '@tanstack/vue-query';
 import {
-  transactionsApi,
   insertOperation,
   refreshAfterOperation,
   transferFee,
   useOperationNotice,
   type OperationToast,
 } from '@/entities/transaction';
+import { useRecordEntry, type RecordEntryResult } from '@/entities/debt/api/useRecordEntry';
+import { invalidateDebtRelated } from '@/shared/api/invalidation';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import type { ToastHandle } from '@/shared/ui';
 import { useFeatureHints } from '@/features/feature-hints';
 import { CATEGORY_IDS } from '@/entities/category';
@@ -27,16 +30,22 @@ function assertNonDebt(
 interface SubmitPayload {
   userId: string;
   formData: TransactionFormData;
-  /** Что submit() уже сделал до ухода с экрана: правка кэша и показанная плашка. */
-  prepared?: SubmitContext;
-  /** Без тостов: об итоге рассказывает вызывающий. */
-  quiet?: boolean;
+  key: RecordKey;
+  /** Правка кэша и плашка: сделаны до запроса, чтобы экран мог сразу уйти. */
+  prepared: Prepared;
+  /** Экран уже ушёл — повторить можно только из плашки. */
+  canRetry?: boolean;
 }
 
-interface SubmitContext {
+interface Prepared {
   /** Убирает операцию, показанную до ответа сервера; при повторе её нет. */
   undoDraft?: () => void;
   notice?: OperationToast;
+}
+
+interface SubmitOptions {
+  /** Ключ повтора живёт столько же, сколько форма или черновик. */
+  key: RecordKey;
 }
 
 function buildApiPayload(userId: string, formData: TransactionFormData) {
@@ -95,21 +104,23 @@ function draftOperation(userId: string, formData: TransactionFormData): Transact
 export function useSubmitTransaction() {
   const operationNotice = useOperationNotice();
   const queryClient = useQueryClient();
+  const { recordOperation } = useRecordEntry();
   const { incrementCounter } = useFeatureHints();
 
   /**
-   * До ответа сервера: операция в кэше и плашка. `shown` — плашка прошлой попытки: при повторе
-   * кэш не трогаем, первая попытка могла дойти, и тогда перезапрос её уже принёс.
+   * До ответа сервера: операция в кэше и плашка. При повторе кэш не трогаем: первая попытка могла
+   * дойти, и тогда перезапрос её уже принёс.
    */
-  function begin(
+  function prepare(
     userId: string,
     formData: TransactionFormData,
+    isRepeat: boolean,
     { shown, quiet }: { shown?: ToastHandle; quiet?: boolean } = {},
-  ): SubmitContext {
+  ): Prepared {
     assertNonDebt(formData);
     // Плашка показывает остаток «до и после», поэтому она раньше правки кэша.
-    const notice = quiet ? undefined : operationNotice.start(userId, formData, shown);
-    const undoDraft = shown
+    const notice = quiet ? undefined : operationNotice.start(userId, formData, { shown, isRepeat });
+    const undoDraft = isRepeat
       ? undefined
       : insertOperation(
           queryClient,
@@ -121,55 +132,66 @@ export function useSubmitTransaction() {
   }
 
   const mutation = useMutation({
-    mutationFn: async ({ userId, formData }: SubmitPayload) => {
-      return transactionsApi.create(buildApiPayload(userId, formData));
-    },
+    mutationFn: ({ userId, formData, key, prepared }: SubmitPayload) =>
+      recordOperation(key, buildApiPayload(userId, formData), prepared.notice?.replace),
 
-    onMutate: ({ userId, formData, prepared, quiet }: SubmitPayload): SubmitContext =>
-      prepared ?? begin(userId, formData, { quiet }),
-
-    onError: (error, { userId, formData, prepared }, context) => {
-      context?.undoDraft?.();
+    onError: (error, { userId, formData, key, prepared, canRetry }) => {
+      prepared.undoDraft?.();
       // Экран, который ждёт ответа, ещё открыт и хранит введённое: повтор — его кнопкой.
-      const retry = (shown: ToastHandle) => submit(userId, formData, shown);
-      context?.notice?.failed(error, prepared && retry);
+      const retry = (shown: ToastHandle) => submit(userId, formData, { key, shown });
+      prepared.notice?.failed(error, canRetry ? retry : undefined);
     },
 
-    onSuccess: (data, { userId, formData }, context) => {
+    onSuccess: ({ transaction, isAsWanted }, { userId, formData, prepared }) => {
+      if (!transaction || !isAsWanted) {
+        prepared.undoDraft?.();
+        return;
+      }
       if (formData.type === 'expense') {
         incrementCounter('expenses_count');
       }
       // Вместо черновика — записанная операция с настоящим id: её уже можно открыть.
       notifyManager.batch(() => {
-        context?.undoDraft?.();
-        insertOperation(queryClient, userId, data, transferFee(formData));
+        prepared.undoDraft?.();
+        insertOperation(queryClient, userId, transaction, transferFee(formData));
       });
-      context?.notice?.saved(() => operationNotice.undo(userId, data));
+      prepared.notice?.saved(() => operationNotice.undo(userId, transaction));
     },
 
-    onSettled: (_data, _error, { userId }) => {
-      void refreshAfterOperation(queryClient, userId);
+    onSettled: (result, _error, { userId }) => {
+      // Под ключом нашлась другая запись — за ней могут стоять долги.
+      const refresh = result?.isAsWanted === false ? invalidateDebtRelated : refreshAfterOperation;
+      void refresh(queryClient, userId);
     },
   });
 
   /**
    * Fire-and-forget submit: applies optimistic updates SYNCHRONOUSLY,
    * then fires API call in background. Safe to navigate immediately after.
-   * `shown` — плашка неудачной попытки, когда это её «Повторить».
+   * `shown` — плашка неудачной попытки, когда это её «Повторить»; с ней приходит и ключ.
    */
-  function submit(userId: string, form: TransactionFormData, shown?: ToastHandle) {
+  function submit(
+    userId: string,
+    form: TransactionFormData,
+    { key = ref(null), shown }: Partial<SubmitOptions> & { shown?: ToastHandle } = {},
+  ) {
     // Копия: повторить могут, когда форма уже закрыта или заполняется заново.
     const formData = { ...form, secondPart: form.secondPart && { ...form.secondPart } };
-    mutation.mutate({ userId, formData, prepared: begin(userId, formData, { shown }) });
+    const prepared = prepare(userId, formData, key.value !== null, { shown });
+    mutation.mutate({ userId, formData, key, prepared, canRetry: true });
   }
 
-  /** Ждёт ответа и отдаёт ошибку вызывающему; `quiet` — без плашки, об итоге расскажет он же. */
+  /**
+   * Ждёт ответа и отдаёт ошибку вызывающему; `quiet` — без плашки, об итоге расскажет он же.
+   * Вернуться может и прежняя запись другого вида — см. `useRecordEntry`.
+   */
   function submitAndWait(
     userId: string,
     formData: TransactionFormData,
-    { quiet = false } = {},
-  ): Promise<Transaction> {
-    return mutation.mutateAsync({ userId, formData, quiet });
+    { key, quiet = false }: SubmitOptions & { quiet?: boolean },
+  ): Promise<RecordEntryResult> {
+    const prepared = prepare(userId, formData, key.value !== null, { quiet });
+    return mutation.mutateAsync({ userId, formData, key, prepared });
   }
 
   return { submit, submitAndWait };
