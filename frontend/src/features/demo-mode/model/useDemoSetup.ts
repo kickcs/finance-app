@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { STORAGE_KEYS } from '@/shared/config/storageKeys';
 import { DEFAULT_CURRENCY } from '@/entities/currency/model/constants';
 

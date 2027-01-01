@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { UButton, UIcon } from '@/shared/ui';
 import { AppHeader } from '@/widgets/header';
 import { findCachedDebt, useDebts, type Debt } from '@/entities/debt';

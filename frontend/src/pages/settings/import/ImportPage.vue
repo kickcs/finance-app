@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { AppHeader } from '@/widgets/header';
 import { UButton, UIcon, UCard } from '@/shared/ui';
 import { navigateBack } from '@/app/router';

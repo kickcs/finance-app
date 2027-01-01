@@ -3,7 +3,7 @@ import { ref, computed, nextTick, watch } from 'vue';
 import { useCurrentUser } from '@/shared/lib/hooks/useCurrentUser';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { useRouter } from 'vue-router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { queryClient } from '@/shared/api/queryClient';
 import { invalidateSubscriptionRelated } from '@/shared/api/invalidation';
 import { AppHeader } from '@/widgets/header';

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { router, goBackOr } from './index';
-import { ROUTE_NAMES } from './routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 
 /**
  * `goBackOr` — страховка для экранов, куда можно попасть без истории (deep

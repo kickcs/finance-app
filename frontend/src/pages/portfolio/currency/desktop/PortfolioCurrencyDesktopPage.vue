@@ -15,7 +15,7 @@ const DeleteTransactionModal = lazyComponent(
 import { DesktopPage, DesktopColumns } from '@/shared/ui/desktop-page';
 import { UButton, UCard, UIcon, EmptyState, Skeleton } from '@/shared/ui';
 import { goBackOr } from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useUserCurrency } from '@/shared/lib/hooks/useUserCurrency';
 import { usePortfolioCurrencyPage } from '../model/usePortfolioCurrencyPage';
 import CurrencySummaryCard from '../ui/CurrencySummaryCard.vue';

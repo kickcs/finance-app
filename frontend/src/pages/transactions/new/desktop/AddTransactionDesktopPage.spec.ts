@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import { renderWithProviders, createTestRouter, mockUser } from '@/test/test-utils';
 import { setIsDesktopForTests } from '@/shared/lib/platform';
 import type * as AppRouter from '@/app/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import AddTransactionDesktopPage from './AddTransactionDesktopPage.vue';
 
 vi.mock('vaul-vue', () => import('@/test/stubs/vaul'));

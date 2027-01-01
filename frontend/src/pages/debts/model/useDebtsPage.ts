@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useRouteQuery } from '@vueuse/router';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import {
   foldGroupsIntoPeople,
   useDebts,

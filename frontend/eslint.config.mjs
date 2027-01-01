@@ -5,6 +5,39 @@ import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended'
 import pluginQuery from '@tanstack/eslint-plugin-query';
 import globals from 'globals';
 
+const LAYERS = ['app', 'pages', 'widgets', 'features', 'entities', 'shared'];
+
+/** Переходами назад и анимацией страниц владеет роутер, он один на приложение. */
+const ROUTER_USERS = ['pages', 'widgets'];
+
+/** Знают о верхних слоях намеренно: сброс кэша видит ключи всех сущностей, вход — роутер. */
+const LAYER_EXCEPTIONS = [
+  'src/shared/api/invalidation.ts',
+  'src/shared/api/composables/useAuth.ts',
+  'src/shared/lib/composables/usePremiumFeature.ts',
+  'src/shared/ui/navigation-progress/NavigationProgress.vue',
+];
+
+/** Импорт только вниз по слоям FSD: каждому слою запрещены все, что выше. */
+const layerRules = LAYERS.slice(1).map((layer, index) => ({
+  files: [`src/${layer}/**/*.{ts,vue}`],
+  ignores: ['**/*.spec.ts', ...LAYER_EXCEPTIONS],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        patterns: LAYERS.slice(0, index + 1).map((upper) => ({
+          regex:
+            upper === 'app' && ROUTER_USERS.includes(layer)
+              ? '^@/app(/(?!router$)|$)'
+              : `^@/${upper}(/|$)`,
+          message: `Слой ${layer} не знает о ${upper}: импорт только вниз (frontend/CLAUDE.md).`,
+        })),
+      },
+    ],
+  },
+}));
+
 export default tseslint.config(
   { ignores: ['dist', 'eslint.config.mjs'] },
 
@@ -71,4 +104,6 @@ export default tseslint.config(
       '@tanstack/query/exhaustive-deps': 'off',
     },
   },
+
+  ...layerRules,
 );

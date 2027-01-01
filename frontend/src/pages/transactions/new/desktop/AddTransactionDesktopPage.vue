@@ -4,7 +4,7 @@ import { UButton, UIcon } from '@/shared/ui';
 import { Skeleton } from '@/shared/ui/primitives/skeleton';
 import { UOverlay } from '@/shared/ui/overlay';
 import { TransactionForm } from '@/features/add-transaction';
-import { ROUTE_NAMES } from '@/app/router/routeNames';
+import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { useAddTransactionPage } from '../model/useAddTransactionPage';
 
 const router = useRouter();
