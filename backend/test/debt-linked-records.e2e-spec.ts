@@ -252,6 +252,15 @@ describe('Запись, за которой стоит Долг', () => {
       expect(await recordOf(recordId)).toMatchObject({ debtId, categoryId: 'debt_given' });
     });
 
+    it('направление из истории меняет и обычное имя Долга', async () => {
+      const { debtId, recordId } = await issue();
+
+      const res = await edit(recordId, { type: 'income', categoryId: 'debt_taken' });
+
+      expect(res.status).toBe(200);
+      expect(await debtOf(debtId)).toMatchObject({ debtType: 'taken', name: 'Долг для Иван' });
+    });
+
     it('направление при платежах — 409', async () => {
       const { debtId, recordId } = await issue();
       await ctx.post(`/debts/${debtId}/payments`, { amount: 400, accountId: ctx.accountId });

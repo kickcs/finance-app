@@ -1,6 +1,7 @@
 import { AggregateRoot } from '../../../../../shared/domain/base';
 import { Money, Currency } from '../../../../../shared/domain/value-objects';
 import { DebtType } from '../../value-objects';
+import { defaultDebtName } from '../../debt-name';
 import { personKey } from '../../person-key';
 import { DebtCreatedEvent, DebtPaymentMadeEvent, DebtClosedEvent } from '../../events';
 
@@ -341,7 +342,7 @@ export class Debt extends AggregateRoot<string> {
     isPrivate?: boolean;
     createdAt?: Date;
   }): void {
-    if (data.name !== undefined) this._name = data.name;
+    const hadDefaultName = this._name === this.defaultName;
     if (data.totalAmount !== undefined)
       this._totalAmount = Money.create(data.totalAmount, this.currency);
     if (data.remainingAmount !== undefined)
@@ -369,6 +370,13 @@ export class Debt extends AggregateRoot<string> {
     // Дата долга правится: её нередко ставят задним числом, когда долг заводят
     // не в день займа.
     if (data.createdAt !== undefined) this._createdAt = data.createdAt;
+    // Обычное имя идёт за человеком и направлением; заданное пользователем или чеком остаётся.
+    if (data.name !== undefined) this._name = data.name;
+    else if (hadDefaultName) this._name = this.defaultName ?? this._name;
+  }
+
+  private get defaultName(): string | null {
+    return this._personName && defaultDebtName(this.debtTypeValue, this._personName);
   }
 
   setTransactionId(transactionId: string): void {

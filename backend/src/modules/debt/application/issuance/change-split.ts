@@ -18,7 +18,6 @@ import {
   type LedgerRecord,
 } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { renameFor } from './rename-debt';
 import { assertDivisible, writeShare } from './split-expense';
 
 /**
@@ -155,7 +154,7 @@ async function updateParticipant(
   if (personName === debt.personName && amount === debt.totalAmountValue) return;
 
   assertUntouched(debt);
-  debt.update({ personName, name: renameFor(debt, { personName }) });
+  debt.update({ personName });
   debt.changeTotalAmount(amount);
   await deps.debtRepository.save(debt, manager);
 }

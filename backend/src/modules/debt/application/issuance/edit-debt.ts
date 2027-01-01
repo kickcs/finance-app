@@ -10,7 +10,6 @@ import { changeFee } from './debt-fee';
 import { assertOwnRecords } from './issue-debt';
 import { issueRecordOf } from './issue-record';
 import type { IssuanceDeps } from './issuance-deps';
-import { renameFor } from './rename-debt';
 
 /** Правка Долга вместе с его операцией и комиссией: одна транзакция под замком долга. */
 export function editDebt(deps: IssuanceDeps, command: UpdateDebtCommand): Promise<Debt> {
@@ -91,9 +90,8 @@ function changesSince(
 
 function applyChanges(debt: Debt, data: UpdateDebtCommand['data']): void {
   const { totalAmount, feeAmount: _fee, debtType, ...rest } = data;
-  const name = rest.name ?? renameFor(debt, { personName: rest.personName?.trim(), debtType });
   if (debtType !== undefined) changeDirection(debt, debtType);
-  debt.update({ ...rest, name });
+  debt.update(rest);
   // Возвращённое остаётся возвращённым: остаток сдвигает сам агрегат.
   if (totalAmount !== undefined) debt.changeTotalAmount(totalAmount);
 }
