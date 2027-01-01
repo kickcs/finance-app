@@ -1,3 +1,5 @@
+import type { HiddenDivergence } from './divergence';
+
 type ImportedTransactionType = 'expense' | 'income' | 'reversal' | 'unparsed';
 type ImportedTransactionStatus = 'pending' | 'confirmed' | 'dismissed';
 
@@ -30,6 +32,11 @@ export interface CardAccountMapping {
   userId: string;
   cardMask: string;
   accountId: string;
+}
+
+/** Карта, привязанная к счёту, и скрытое у неё расхождение. */
+export interface MappedCard extends CardAccountMapping {
+  hidden: HiddenDivergence | null;
 }
 
 export interface CardWithMapping {

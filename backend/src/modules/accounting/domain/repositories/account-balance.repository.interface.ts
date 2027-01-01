@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import type { BalanceHistory } from '../services/balance-history';
 
 export const ACCOUNT_BALANCE_REPOSITORY = Symbol('ACCOUNT_BALANCE_REPOSITORY');
 
@@ -17,6 +18,13 @@ export interface IAccountBalanceRepository {
     accountId: string,
     currency: string,
   ): Promise<AccountBalanceData | null>;
+  /** Остаток счёта на любой момент не раньше `since`; `null` — счёт не ведёт эту валюту. */
+  findHistory(
+    accountId: string,
+    currency: string,
+    since: Date,
+    manager?: EntityManager,
+  ): Promise<BalanceHistory | null>;
   upsert(accountId: string, currency: string, balance: number): Promise<AccountBalanceData>;
   createMany(
     accountId: string,

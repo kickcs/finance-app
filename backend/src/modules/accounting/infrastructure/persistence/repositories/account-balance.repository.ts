@@ -6,7 +6,28 @@ import {
   AccountBalanceData,
 } from '../../../domain/repositories/account-balance.repository.interface';
 import { AccountBalanceOrmEntity } from '../typeorm/account-balance.orm-entity';
+import { BalanceHistory } from '../../../domain/services/balance-history';
 import { roundToCurrency } from '../../../../../shared/domain/value-objects';
+
+interface OperationRow {
+  balance: string;
+  type: string;
+  account_id: string;
+  amount: string;
+  currency: string;
+  is_debt_related: boolean;
+  to_account_id: string | null;
+  to_amount: string | null;
+  to_currency: string | null;
+  date: Date;
+}
+
+/** Операций после `since` нет — остаток приходит один. */
+type HistoryRow = OperationRow | { balance: string; date: null };
+
+function hasOperation(row: HistoryRow): row is OperationRow {
+  return row.date !== null;
+}
 
 @Injectable()
 export class AccountBalanceRepository implements IAccountBalanceRepository {
@@ -46,6 +67,43 @@ export class AccountBalanceRepository implements IAccountBalanceRepository {
     });
 
     return entity ? this.toData(entity) : null;
+  }
+
+  async findHistory(
+    accountId: string,
+    currency: string,
+    since: Date,
+    manager?: EntityManager,
+  ): Promise<BalanceHistory | null> {
+    // Одним запросом: между двумя успела бы записаться операция, и остаток разошёлся бы с ними.
+    const rows: HistoryRow[] = await (manager ?? this.ormRepository).query(
+      `SELECT b.balance, t.type, t.account_id, t.amount, t.currency, t.is_debt_related,
+              t.to_account_id, t.to_amount, t.to_currency, t.date
+         FROM account_balances b
+         LEFT JOIN transactions t
+           ON (t.account_id = $1 OR t.to_account_id = $1)
+          AND t.date > $3
+          AND NOT COALESCE(t.is_informational, false)
+        WHERE b.account_id = $1 AND b.currency = $2`,
+      [accountId, currency, since],
+    );
+    if (rows.length === 0) return null;
+    return new BalanceHistory(
+      Number(rows[0].balance),
+      accountId,
+      currency,
+      rows.filter(hasOperation).map((row) => ({
+        type: row.type,
+        accountId: row.account_id,
+        amount: Number(row.amount),
+        currency: row.currency,
+        isDebtRelated: row.is_debt_related,
+        toAccountId: row.to_account_id,
+        toAmount: row.to_amount === null ? null : Number(row.to_amount),
+        toCurrency: row.to_currency,
+        date: row.date,
+      })),
+    );
   }
 
   async upsert(accountId: string, currency: string, balance: number): Promise<AccountBalanceData> {

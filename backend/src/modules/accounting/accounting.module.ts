@@ -109,6 +109,7 @@ import {
     ACCOUNT_BALANCE_REPOSITORY,
     QUICK_ACTION_REPOSITORY,
     PeriodTotals,
+    PostingService,
   ],
 })
 export class AccountingModule {}
