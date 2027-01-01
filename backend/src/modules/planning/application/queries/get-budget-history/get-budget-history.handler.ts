@@ -64,7 +64,7 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
 
     return {
       items: monthsWithBudgets.map((m, i) => {
-        const spent = convertExpensesToCurrency(
+        const { spent, isIncomplete } = convertExpensesToCurrency(
           statsResults[i].expenseByCurrency,
           m.budget.currency,
           this.exchangeRateCache,
@@ -77,7 +77,7 @@ export class GetBudgetHistoryHandler implements IQueryHandler<GetBudgetHistoryQu
           currency: m.budget.currency,
           spent,
           percentage: calcBudgetPercentage(spent, m.budget.amount),
-          isIncomplete: statsResults[i].isIncomplete,
+          isIncomplete: statsResults[i].isIncomplete || isIncomplete,
         };
       }),
     };

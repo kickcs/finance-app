@@ -13,6 +13,10 @@ import {
   setupCryptoTestContext,
   type CryptoTestContext,
 } from './helpers/crypto-test-db';
+import {
+  EXCHANGE_RATE_CACHE,
+  type IExchangeRateCache,
+} from '../src/modules/exchange/application/services/exchange-rate-cache.service';
 import { UNRETURNED_DEBT_CATEGORY_ID } from '../src/modules/accounting/domain/constants/default-categories';
 
 const RANGE_START = new Date('2026-04-01T00:00:00Z');
@@ -670,6 +674,20 @@ describe('Аналитика и бюджеты: операции в крипто
       await expense(40, 'USD', 'groceries', new Date());
 
       expect(await currentBudget()).toMatchObject({ spent: 40, isIncomplete: true });
+    });
+
+    it('фиат без курса не входит в бюджет и историю, итог помечен неполным', async () => {
+      const rates = ctx.app.get<IExchangeRateCache>(EXCHANGE_RATE_CACHE);
+      const resolve = jest.spyOn(rates, 'resolve').mockImplementation(() => null);
+      await expense(100_000, 'UZS', 'groceries', new Date());
+      await expense(40, 'USD', 'groceries', new Date());
+
+      expect(await currentBudget()).toMatchObject({ spent: 40, isIncomplete: true });
+      const history = await ctx.get('/budgets/history?months=1');
+      expect((history.body as { items: BudgetBody[] }).items).toMatchObject([
+        { spent: 40, percentage: 4, isIncomplete: true },
+      ]);
+      resolve.mockRestore();
     });
   });
 });

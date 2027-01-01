@@ -35,7 +35,7 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
     const { userId, ...month } = query;
     const stats = await this.periodTotals.forMonth(userId, month);
 
-    const spent = convertExpensesToCurrency(
+    const { spent, isIncomplete } = convertExpensesToCurrency(
       stats.expenseByCurrency,
       budget.currency,
       this.exchangeRateCache,
@@ -46,7 +46,7 @@ export class GetBudgetForMonthHandler implements IQueryHandler<GetBudgetForMonth
       spent,
       remaining: roundToCurrency(budget.amount - spent, budget.currency),
       percentage: calcBudgetPercentage(spent, budget.amount),
-      isIncomplete: stats.isIncomplete,
+      isIncomplete: stats.isIncomplete || isIncomplete,
     };
   }
 }

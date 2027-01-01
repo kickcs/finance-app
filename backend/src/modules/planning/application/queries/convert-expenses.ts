@@ -10,22 +10,20 @@ export function calcBudgetPercentage(spent: number, budgetAmount: number): numbe
 }
 
 /**
- * Convert a multi-currency expense map to a single target currency.
- * Returns the total rounded to the target currency precision.
+ * Траты в валюте бюджета. Сумма без курса в итог не входит, а не считается один к одному;
+ * итог тогда неполный — как у криптовалюты без курса (ADR 0003).
  */
 export function convertExpensesToCurrency(
   expenseByCurrency: Record<string, number>,
   targetCurrency: string,
   cache: IExchangeRateCache,
-): number {
+): { spent: number; isIncomplete: boolean } {
   let total = 0;
+  let isIncomplete = false;
   for (const [currency, amount] of Object.entries(expenseByCurrency)) {
-    if (currency === targetCurrency) {
-      total += amount;
-    } else {
-      const rateResult = cache.resolve(currency, targetCurrency);
-      total += rateResult ? amount * rateResult.rate : amount;
-    }
+    const rate = currency === targetCurrency ? 1 : cache.resolve(currency, targetCurrency)?.rate;
+    if (rate !== undefined) total += amount * rate;
+    else if (amount !== 0) isIncomplete = true;
   }
-  return roundToCurrency(total, targetCurrency);
+  return { spent: roundToCurrency(total, targetCurrency), isIncomplete };
 }
