@@ -350,7 +350,7 @@ export class Debt extends AggregateRoot<string> {
     if (data.forgivenAmount !== undefined) this._forgivenAmount = data.forgivenAmount;
     if (data.isPrivate !== undefined) this._isPrivate = data.isPrivate;
     // Дата долга правится: её нередко ставят задним числом, когда долг заводят
-    // не в день займа.
+    // не в день выдачи.
     if (data.createdAt !== undefined) this._createdAt = data.createdAt;
     // Обычное имя идёт за человеком и направлением; заданное пользователем или чеком остаётся.
     if (data.name !== undefined) this._name = data.name;
