@@ -1,6 +1,6 @@
 import { ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useAccounts, conversionTargetBalance } from '@/entities/account';
-import { refreshAfterOperation, transactionsApi } from '@/entities/transaction';
+import { balanceIn, refreshAfterOperation, transactionsApi } from '@/entities/transaction';
 import { useProfile } from '@/shared/api';
 import type { Account } from '@/shared/api/database.types';
 import { getServerMessageText } from '@/shared/api/http';
@@ -54,7 +54,7 @@ export function useEditAccount(userId: MaybeRefOrGetter<string | null>) {
         let attempted = false;
         try {
           for (const [currency, debt] of Object.entries(debts)) {
-            const balance = current?.balances.find((b) => b.currency === currency)?.balance ?? 0;
+            const balance = balanceIn(current, currency);
             const target = conversionTargetBalance(balance, debt);
             if (target === null) continue;
             attempted = true;

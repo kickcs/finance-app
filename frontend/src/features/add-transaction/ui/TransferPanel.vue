@@ -10,7 +10,7 @@ import {
 } from '@/shared/lib/format/currency';
 import { useExchangeRates } from '@/shared/api';
 import type { AccountWithBalances } from '@/entities/account';
-import { hasCryptoSide, transferFee } from '@/entities/transaction/lib/operationBalance';
+import { balanceIn, hasCryptoSide, transferFee } from '@/entities/transaction/lib/operationBalance';
 import type { TransactionFormData } from '../model/useTransactionForm';
 import { usePanelState } from '../model/usePanelState';
 import HeroAmount from './HeroAmount.vue';
@@ -85,9 +85,7 @@ const targetAccountCurrencies = computed(() => {
 
 const targetBalance = computed(() => {
   if (!targetAccount.value || !props.formData.toCurrency) return undefined;
-  return (
-    targetAccount.value.balances.find((b) => b.currency === props.formData.toCurrency)?.balance ?? 0
-  );
+  return balanceIn(targetAccount.value, props.formData.toCurrency);
 });
 
 const showConversion = computed(
