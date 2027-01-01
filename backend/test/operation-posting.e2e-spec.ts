@@ -90,4 +90,36 @@ describe('Проводка: снимок USD и остатки одинаков�
     expect(Number(restored.usd_value)).toBe(80);
     expect(await balances()).toEqual({ UZS: -1_000_000, [btc]: 0.001 });
   });
+
+  it('импорт файла двигает свой счёт и заводит новый вместе с категорией', async () => {
+    const [{ name }]: { name: string }[] = await ctx.dataSource.query(
+      'SELECT name FROM accounts WHERE id = $1',
+      [ctx.accountId],
+    );
+    const line = { note: null, currency: 'UZS', date: '2026-04-15T12:00:00.000Z' };
+
+    const res = await ctx.post('/import/transactions', {
+      transactions: [
+        { ...line, amount: -300, categoryName: 'Импорт', accountName: ` ${name.toUpperCase()} ` },
+        { ...line, amount: 1000, categoryName: 'Импорт', accountName: 'Из файла' },
+        { ...line, amount: -50, currency: 'USD', categoryName: 'Импорт', accountName: 'из файла' },
+      ],
+    });
+
+    expect(res.body).toEqual({
+      importedCount: 3,
+      categoriesCreated: ['Импорт'],
+      accountsCreated: ['Из файла'],
+    });
+    expect(await balances()).toMatchObject({ UZS: -300 });
+    const created: { currency: string; balance: string }[] = await ctx.dataSource.query(
+      `SELECT b.currency, b.balance FROM account_balances b JOIN accounts a ON a.id = b.account_id
+       WHERE a.user_id = $1 AND a.name = 'Из файла' ORDER BY b.currency`,
+      [ctx.userId],
+    );
+    expect(created.map((r) => [r.currency, Number(r.balance)])).toEqual([
+      ['USD', -50],
+      ['UZS', 1000],
+    ]);
+  });
 });
