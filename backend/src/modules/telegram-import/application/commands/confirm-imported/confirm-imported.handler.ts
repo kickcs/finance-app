@@ -45,22 +45,28 @@ export class ConfirmImportedHandler implements ICommandHandler<ConfirmImportedCo
 
     await this.importedRepo.markConfirmed(item.id, command.transactionId);
 
+    // Поступление, записанное переводом, пришло на карту со второго счёта.
+    const [cardAccountId, counterAccountId] =
+      item.type === 'income' && command.toAccountId
+        ? [command.toAccountId, command.accountId]
+        : [command.accountId, command.toAccountId];
+
     if (item.cardMask) {
       await this.cardRepo.upsert({
         userId: command.userId,
         cardMask: item.cardMask,
-        accountId: command.accountId,
+        accountId: cardAccountId,
       });
     }
 
     let counterpartId: string | null = null;
-    if (command.toAccountId && item.amount !== null && item.occurredAt) {
+    if (counterAccountId && item.amount !== null && item.occurredAt) {
       const counterpart = await this.importedRepo.findTransferCounterpart({
         userId: command.userId,
         oppositeType: item.type === 'expense' ? 'income' : 'expense',
         amount: Math.abs(item.amount),
         occurredAt: item.occurredAt,
-        counterAccountId: command.toAccountId,
+        counterAccountId,
         excludeId: item.id,
       });
       if (counterpart) {

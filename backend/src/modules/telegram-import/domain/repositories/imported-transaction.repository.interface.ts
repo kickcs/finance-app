@@ -1,3 +1,5 @@
+import type { EntityManager } from 'typeorm';
+import type { CardNotification } from '../divergence';
 import { type ImportedTransaction } from '../models';
 
 export const IMPORTED_TRANSACTION_REPOSITORY = Symbol('IMPORTED_TRANSACTION_REPOSITORY');
@@ -31,6 +33,12 @@ export interface IImportedTransactionRepository {
   insertIfNew(data: ImportedTransactionCreate): Promise<ImportedTransaction | null>;
   findById(id: string): Promise<ImportedTransaction | null>;
   findPendingWithSuggestions(userId: string): Promise<InboxItem[]>;
+  /** Разобранные уведомления карт не раньше `since`, а неподтверждённые — за всё время. */
+  findCardNotifications(
+    userId: string,
+    since: Date,
+    manager?: EntityManager,
+  ): Promise<CardNotification[]>;
   countPending(userId: string): Promise<number>;
   markConfirmed(id: string, transactionId: string): Promise<void>;
   markDismissed(id: string): Promise<void>;

@@ -6,6 +6,7 @@ import { setIsDesktopForTests } from '@/shared/lib/platform';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { mockAccountResponse, mockCreditCardAccountResponse } from '@/test/mocks/handlers/accounts';
+import { mockDivergenceResponse, serveDivergences } from '@/test/mocks/handlers/divergences';
 import AccountsDesktopPage from './AccountsDesktopPage.vue';
 
 vi.mock('vaul-vue', () => import('@/test/stubs/vaul'));
@@ -92,6 +93,12 @@ describe('десктопные Счета', () => {
   it('без долга по картам строку не показывает', async () => {
     const { wrapper } = await mountPage();
     expect(wrapper.find('[data-testid="credit-card-debt-line"]').exists()).toBe(false);
+  });
+
+  it('над панелью счёта показывает его расхождение с банком', async () => {
+    server.use(serveDivergences([mockDivergenceResponse]));
+    const { wrapper } = await mountPage('/accounts?id=acc-1');
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="divergence"]').exists()).toBe(true));
   });
 
   // Тост о неудачной конвертации отправляет пользователя к этой кнопке, поэтому

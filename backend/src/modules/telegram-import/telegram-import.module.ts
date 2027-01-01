@@ -23,13 +23,16 @@ import { TmaController } from './presentation/controllers/tma.controller';
 import { CommandHandlers } from './application/commands';
 import { QueryHandlers } from './application/queries';
 import { AccountingModule } from '../accounting/accounting.module';
+import { DebtModule } from '../debt/debt.module';
 import { IdentityModule } from '../identity/identity.module';
+import { ReconciliationService } from './application/reconciliation/reconciliation.service';
 
 @Module({
   imports: [
     CqrsModule,
     ConfigModule,
     AccountingModule,
+    DebtModule,
     IdentityModule,
     TypeOrmModule.forFeature([
       TelegramLinkOrmEntity,
@@ -45,6 +48,7 @@ import { IdentityModule } from '../identity/identity.module';
     { provide: IMPORTED_TRANSACTION_REPOSITORY, useClass: ImportedTransactionRepository },
     { provide: CARD_MAPPING_REPOSITORY, useClass: CardMappingRepository },
     TelegramBotService,
+    ReconciliationService,
     ...CommandHandlers,
     ...QueryHandlers,
   ],

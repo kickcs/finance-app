@@ -239,6 +239,45 @@ describe('AddTransactionPage', () => {
       expect(getFormData(wrapper).categoryId).toBe('cat-groceries');
     });
 
+    it('подставляет сумму, валюту и дату расхождения с банком', async () => {
+      const [balance] = mockAccountResponse.balances;
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            mockAccountResponse,
+            {
+              ...mockSecondAccountResponse,
+              balances: [
+                { ...balance, id: 'b-usd', accountId: 'acc-2', currency: 'USD' },
+                { ...balance, id: 'b-eur', accountId: 'acc-2', currency: 'EUR' },
+              ],
+            },
+          ]),
+        ),
+      );
+      const wrapper = await renderPage({
+        type: 'expense',
+        accountId: 'acc-2',
+        amount: '300000.5',
+        currency: 'EUR',
+        date: '2026-12-10T10:05:00.000Z',
+      });
+      expect(getFormData(wrapper)).toMatchObject({
+        type: 'expense',
+        accountId: 'acc-2',
+        amount: 300000.5,
+        currency: 'EUR',
+        date: Date.parse('2026-12-10T10:05:00.000Z'),
+      });
+    });
+
+    it('мусор в сумме, валюте и дате не портит форму', async () => {
+      const before = Date.now();
+      const wrapper = await renderPage({ amount: 'abc', currency: 'XXX', date: 'вчера' });
+      expect(getFormData(wrapper)).toMatchObject({ amount: 0, currency: 'UZS' });
+      expect(getFormData(wrapper).date).toBeGreaterThanOrEqual(before);
+    });
+
     it('ignores invalid type query param', async () => {
       const wrapper = await renderPage({ type: 'invalid' });
       expect(getFormData(wrapper).type).toBe('expense');

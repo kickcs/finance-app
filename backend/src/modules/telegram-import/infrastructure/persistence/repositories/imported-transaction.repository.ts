@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { EntityManager, IsNull, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { ImportedTransactionOrmEntity } from '../typeorm';
 import {
   IImportedTransactionRepository,
@@ -8,6 +8,7 @@ import {
   InboxItem,
 } from '../../../domain/repositories/imported-transaction.repository.interface';
 import { ImportedTransaction } from '../../../domain/models';
+import type { CardNotification } from '../../../domain/divergence';
 import {
   buildCategorySuggestionMap,
   CATEGORY_SUGGESTION_MIN_COUNT,
@@ -159,6 +160,28 @@ export class ImportedTransactionRepository implements IImportedTransactionReposi
         }),
       ),
     );
+  }
+
+  async findCardNotifications(
+    userId: string,
+    since: Date,
+    manager?: EntityManager,
+  ): Promise<CardNotification[]> {
+    const repo = manager ? manager.getRepository(ImportedTransactionOrmEntity) : this.repo;
+    const parsed = { userId, type: Not('unparsed' as const), cardMask: Not(IsNull()) };
+    const rows = await repo.find({
+      where: [
+        { ...parsed, occurredAt: MoreThanOrEqual(since) },
+        { ...parsed, occurredAt: Not(IsNull()), status: 'pending' },
+      ],
+      // Порядок внутри минуты — по приходу: банк ставит время без секунд.
+      order: { createdAt: 'DESC' },
+    });
+    return rows.map((orm) => ({
+      ...toDomain(orm),
+      cardMask: orm.cardMask!,
+      occurredAt: orm.occurredAt!,
+    }));
   }
 
   async countPending(userId: string): Promise<number> {

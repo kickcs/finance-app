@@ -90,6 +90,9 @@ URL мини-приложения строится из `PUBLIC_APP_URL` (`<PUBL
 | 9 | DELETE | `/cards/:cardMask` | — | `{ success }` |
 | 10 | POST | `/tma-auth` | `{ initData }` | `@Public()` + throttle 10/min. `{ linked: false }` либо `{ linked: true, accessToken, user }` + refresh-cookie |
 | 11 | POST | `/tma-link` | `{ initData }` | JWT. Привязывает Telegram к текущему аккаунту; `already_linked_other` → 409 |
+| 12 | GET | `/divergences` | — | `{ items }` — расхождения с банком, без скрытых |
+| 13 | PUT | `/cards/:cardMask/hidden-difference` | `{ difference }`, `null` — вернуть | `{ success }` |
+| 14 | POST | `/cards/:cardMask/align` | `{ id, difference }`, `id` — ключ повтора | Корректировка; 409, если разница уже другая |
 
 `:cardMask` декодируется через `decodeURIComponent` (маски содержат `*`). Эндпоинты 5/6 — `@HttpCode(200)`.
 
@@ -157,11 +160,13 @@ URL мини-приложения строится из `PUBLIC_APP_URL` (`<PUBL
 | `IngestBankMessage` | Найти link по telegramUserId (иначе `not_linked`); распарсить; `insertIfNew` (идемпотентно по dedup). Возвращает `imported\|duplicate\|unparsed\|not_linked` |
 | `LinkTelegramAccount` | Атомарно `consume(token)`; коллизия с другим userId → `already_linked_other`; чистит старые связи по userId И telegramUserId (перелинковка); создаёт связь |
 | `CreateLinkToken` | 24 байта `base64url`, TTL 15 мин, `deepLink = https://t.me/<BOT_USERNAME>?start=<token>` |
-| `ConfirmImported` | Проверка владения (userId), статус pending; **`assertAccountOwnership` для accountId и toAccountId** (через `ACCOUNT_REPOSITORY`); `markConfirmed(id, transactionId)`; upsert card→account; если `toAccountId` задан — `findTransferCounterpart` (обратный тип, та же сумма, ±15 мин, карта замаплена на counter-account) и тоже подтвердить. Возвращает `{ success, counterpartId }` |
+| `ConfirmImported` | Проверка владения (userId), статус pending; **`assertAccountOwnership` для accountId и toAccountId** (через `ACCOUNT_REPOSITORY`); `markConfirmed(id, transactionId)`; upsert card→account (у поступления, записанного переводом, это `toAccountId`); если `toAccountId` задан — `findTransferCounterpart` (обратный тип, та же сумма, ±15 мин, карта замаплена на counter-account) и тоже подтвердить. Возвращает `{ success, counterpartId }` |
 | `DismissImported` | Проверка владения + pending → `markDismissed` |
 | `UnlinkTelegram` | `deleteByUserId` |
 | `SetCardMapping` | Проверка владения аккаунтом → upsert `(userId, cardMask, accountId)` |
 | `DeleteCardMapping` | `delete(userId, cardMask)` |
+| `HideDivergence` | Запоминает у карты скрытую разницу и время; `null` стирает |
+| `AlignBalance` | Ключ повтора → замок счёта → разница считается заново → корректировка «Сверка с банком» через `PostingService` датой последнего уведомления |
 
 **Запросы** (`application/queries/`):
 
@@ -170,6 +175,7 @@ URL мини-приложения строится из `PUBLIC_APP_URL` (`<PUBL
 | `GetLinkStatus` | `findByUserId` → `{ linked, telegramUsername }` |
 | `GetInbox` | `findPendingWithSuggestions` — pending (без `unparsed`), LEFT JOIN маппингов для `suggestedAccountId`, `suggestedCategoryId` из истории «мерчант → категория» (≥3 подтверждений одной категорией, самая частая; `domain/category-suggestion.ts`); для снятия наличных — `isCashWithdrawal` и `suggestedToAccountId` (счёт последнего записанного снятия в той же валюте), сортировка `occurredAt DESC` |
 | `GetCards` | `listCards` — DISTINCT карты из imported_transactions + LEFT JOIN маппингов |
+| `GetDivergences` | `ReconciliationService.divergences` без скрытых, см. 3.8 |
 
 ### 3.5. Домен и хранилище
 
@@ -195,15 +201,15 @@ ImportedTransactionStatus = pending | confirmed | dismissed
 | `imported_transactions` | **UNIQUE (user_id, dedup_hash)** — дедуп; INDEX (user_id, status); `amount`/`balance_after` = `numeric(18,2)` (читается строкой → `Number()`) |
 | `telegram_links` | UNIQUE user_id; UNIQUE telegram_user_id; `telegram_user_id` = `bigint` (строка из pg) |
 | `telegram_link_tokens` | UNIQUE token |
-| `card_account_mappings` | UNIQUE (user_id, card_mask); `account_id` FK → accounts ON DELETE CASCADE |
+| `card_account_mappings` | UNIQUE (user_id, card_mask); `account_id` FK → accounts ON DELETE CASCADE; `hidden_difference`, `hidden_at` — скрытое расхождение |
 
 Все таблицы: FK → `profiles(id) ON DELETE CASCADE`.
 
-**Миграция:** `src/database/migrations/1781308800000-CreateTelegramImport.ts` — создаёт все 4 таблицы с FK/индексами; `down()` дропает их.
+**Миграция:** `src/database/migrations/1781308800000-CreateTelegramImport.ts` — создаёт все 4 таблицы с FK/индексами; `down()` дропает их. Скрытое расхождение — `1796100000000-AddHiddenDivergence.ts`.
 
 ### 3.6. Регистрация модуля
 
-`telegram-import.module.ts` импортирует `CqrsModule`, `ConfigModule`, **`AccountingModule`** (даёт `ACCOUNT_REPOSITORY` для проверки владения счётом в Confirm/SetCardMapping), `TypeOrmModule.forFeature([4 сущности])`. Провайдеры: 4 репозитория (токены) + `TelegramBotService` + CommandHandlers + QueryHandlers.
+`telegram-import.module.ts` импортирует `CqrsModule`, `ConfigModule`, **`AccountingModule`** (даёт `ACCOUNT_REPOSITORY` для проверки владения счётом в Confirm/SetCardMapping, остатки и `PostingService` для сверки), `DebtModule` (ключ повтора), `TypeOrmModule.forFeature([4 сущности])`. Провайдеры: 4 репозитория (токены) + `TelegramBotService` + CommandHandlers + QueryHandlers.
 
 Подключён в `app.module.ts` (массив `imports`).
 
@@ -221,6 +227,18 @@ ImportedTransactionStatus = pending | confirmed | dismissed
 | `TELEGRAM_IMPORT_WEBHOOK_SECRET` | `TelegramBotService` + webhook-контроллер | Секрет для `x-telegram-bot-api-secret-token` |
 
 > Неймспейс `TELEGRAM_IMPORT_*` намеренно отделён от `TELEGRAM_BOT_TOKEN` существующего CI-бота деплой-уведомлений — не путать.
+
+### 3.8. Сверка с банком
+
+`ReconciliationService` сравнивает `balance_after` из уведомлений с остатком счёта на тот же момент. Правила — в `domain/divergence.ts`, остаток в прошлом считает `BalanceHistory` модуля учёта.
+
+- Сверяются последние 30 дней. Расхождение — три уведомления подряд не сошлись (`DIVERGED_IN_A_ROW`).
+- Неподтверждённые импорты прибавляются к остатку приложения.
+- Банк ставит время до минуты, поэтому уведомления одной минуты проверяются вместе: достаточно, чтобы сошлось одно.
+- Если после последнего уведомления записали операцию (или несколько подряд) ровно на сумму разницы, расхождения нет: недостающее записано, но другой датой. С нынешним остатком не сравниваем: он мог уйти дальше из-за других операций.
+- Счёт не сверяется, если за 30 дней к нему писали две карты, пришли уведомления в разных валютах или счёт не ведёт валюту карты. Разница меньше 1 сума не показывается.
+- По кредитной карте банк присылает остаток со знаком минус, как и приложение: долг 2 млн — это −2 млн.
+- Скрытое расхождение вернётся, когда разница изменится или остатки сойдутся и снова разойдутся. Считается по времени уведомлений, а не нажатия: пересылают их и с опозданием.
 
 ---
 
@@ -240,6 +258,7 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
   - `useImportedTransactions(userId)` → `items`, `pendingCount`, `confirmImported`, `dismissImported`. **Поллинг `refetchInterval: 30_000` + `staleTime: 15_000`** (только активная вкладка). Один query на баннер и инбокс.
   - `useTelegramLink(userId)` → `status`, `refetchStatus`, `createLinkToken`, `unlink`. Без поллинга.
   - `useTelegramCards(userId)` → `cards`, `setCardAccount`, `deleteCardMapping`.
+  - `useDivergences(userId)` → `divergences`, `hideDivergence`, `showDivergence`, `alignBalance`. Перечитывается вместе с остатками (`invalidateAccountRelated`) и после записи импорта. Подтверждение импорта отменяет начатый запрос: операция уже записана, а импорт ещё `pending`, и сумма посчиталась бы дважды.
 
 ### 4.2. Feature `link-telegram`
 
@@ -267,6 +286,10 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 ### 4.4. Widget `ImportInboxBanner`
 
 `src/widgets/ImportInboxBanner/` — баннер «N операций на подтверждение», `pendingCount` из `useImportedTransactions` (тот же query), `v-if pendingCount>0`, клик → `IMPORT_INBOX`. Встроен в **HistoryPage** (первым элементом контента, до фильтров).
+
+### 4.4a. Feature `reconcile-card`
+
+`src/features/reconcile-card/` — плашка `DivergenceNotice` на экране «На подтверждение» и на экране счёта (мобильном и десктопном). «Добавить операцию» открывает форму с заполненными видом, суммой, счётом, валютой и датой; «Выровнять» и «Скрыть» отменяются из тоста.
 
 ### 4.5. Роутинг
 
@@ -301,6 +324,9 @@ FSD. Стек: Vue 3, TanStack Vue Query, Tailwind v4 (семантически�
 | Список карт | `getCards()` | GET `/cards` |
 | Привязать карту | `setCardAccount(mask, acc)` | PUT `/cards/:cardMask` |
 | Удалить привязку | `deleteCardMapping(mask)` | DELETE `/cards/:cardMask` |
+| Расхождения | `getDivergences()` | GET `/divergences` |
+| Скрыть / вернуть | `hideDivergence(mask, difference)`, `showDivergence(mask)` | PUT `/cards/:cardMask/hidden-difference` |
+| Выровнять | `alignBalance(mask, …)` | POST `/cards/:cardMask/align` |
 
 ---
 
@@ -388,8 +414,11 @@ presentation/controllers/  telegram-webhook.controller.ts, telegram-import.contr
 presentation/dto/          confirm-imported.dto.ts, set-card-mapping.dto.ts, tma-auth.dto.ts
 application/commands/       ingest-bank-message, link-telegram-account, create-link-token,
                            confirm-imported, dismiss-imported, unlink-telegram,
-                           set-card-mapping, delete-card-mapping, tma-auth, link-telegram-via-tma
-application/queries/        get-link-status, get-inbox, get-cards
+                           set-card-mapping, delete-card-mapping, tma-auth, link-telegram-via-tma,
+                           hide-divergence, align-balance
+application/queries/        get-link-status, get-inbox, get-cards, get-divergences
+application/reconciliation/ reconciliation.service.ts
+domain/divergence.ts       правила сверки с банком
 domain/parsers/            humo-message.parser.ts, parser-registry.ts, parsed-bank-message.ts, dedup-hash.ts
 domain/models.ts, domain/repositories/  (4 интерфейса)
 domain/tma/                init-data.validator.ts — валидация Telegram initData (HMAC)
@@ -405,6 +434,7 @@ telegram-import.module.ts
 entities/imported-transaction/   model/types.ts, api/* (Api, queryKeys, 3 composables)
 features/link-telegram/ui/        TelegramSection.vue, TelegramCardsList.vue
 features/tma-auth/                model/useTmaEntry.ts, ui/TmaLoginForm.vue
+features/reconcile-card/          model/useReconcileCard.ts, ui/DivergenceNotice.vue
 pages/import-inbox/               ImportInboxPage.vue, confirm/ImportConfirmPage.vue, ui/*, model/* (черновик, вопросы, запись)
 pages/tma/                        TmaEntryPage.vue
 widgets/ImportInboxBanner/        ImportInboxBanner.vue

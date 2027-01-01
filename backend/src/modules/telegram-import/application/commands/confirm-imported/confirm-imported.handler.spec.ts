@@ -124,6 +124,22 @@ describe('ConfirmImportedHandler', () => {
     expect(result).toEqual({ success: true, counterpartId: 'imp-2' });
   });
 
+  it('поступление переводом: карта — на счёте, куда пришли деньги, встречное — на втором', async () => {
+    importedRepo.findById.mockResolvedValue({ ...basePending, type: 'income' });
+    importedRepo.findTransferCounterpart.mockResolvedValue(null);
+
+    await handler.execute(
+      new ConfirmImportedCommand('user-1', 'imp-1', 'tx-1', 'deposit', 'card-account'),
+    );
+
+    expect(cardRepo.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ cardMask: '*1951', accountId: 'card-account' }),
+    );
+    expect(importedRepo.findTransferCounterpart).toHaveBeenCalledWith(
+      expect.objectContaining({ oppositeType: 'expense', counterAccountId: 'deposit' }),
+    );
+  });
+
   it('перевод без встречного — просто подтверждает', async () => {
     importedRepo.findById.mockResolvedValue(basePending);
     importedRepo.findTransferCounterpart.mockResolvedValue(null);

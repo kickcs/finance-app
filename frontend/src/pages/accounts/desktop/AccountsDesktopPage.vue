@@ -5,6 +5,7 @@ import { DesktopPage, DesktopColumns } from '@/shared/ui/desktop-page';
 import { UButton, UIcon, UCard, IconBadge, SectionHeader, Skeleton, EmptyState } from '@/shared/ui';
 import { AccountCard, AccountDetailPanel, CreditCardDebtLine } from '@/entities/account';
 import { EditAccountDrawer, DeleteAccountModal } from '@/features/edit-account';
+import { DivergenceNotice } from '@/features/reconcile-card';
 import { AdjustBalanceModal } from '@/features/adjust-balance';
 import { formatCurrency } from '@/shared/lib/format/currency';
 import type { AccountWithBalances } from '@/entities/account';
@@ -209,7 +210,11 @@ async function onDeleteConfirm() {
           @edit="openEditModal"
           @adjust="openAdjustBalance()"
           @delete="openDeleteModal"
-        />
+        >
+          <template #notice>
+            <DivergenceNotice :account-id="selectedAccount.id" />
+          </template>
+        </AccountDetailPanel>
       </template>
     </DesktopColumns>
   </DesktopPage>

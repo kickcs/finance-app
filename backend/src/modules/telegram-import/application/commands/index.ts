@@ -14,6 +14,10 @@ export * from './set-card-mapping/set-card-mapping.command';
 export * from './set-card-mapping/set-card-mapping.handler';
 export * from './delete-card-mapping/delete-card-mapping.command';
 export * from './delete-card-mapping/delete-card-mapping.handler';
+export * from './hide-divergence/hide-divergence.command';
+export * from './hide-divergence/hide-divergence.handler';
+export * from './align-balance/align-balance.command';
+export * from './align-balance/align-balance.handler';
 export * from './tma-auth/tma-auth.command';
 export * from './tma-auth/tma-auth.handler';
 export * from './link-telegram-via-tma/link-telegram-via-tma.command';
@@ -27,6 +31,8 @@ import { ConfirmImportedHandler } from './confirm-imported/confirm-imported.hand
 import { DismissImportedHandler } from './dismiss-imported/dismiss-imported.handler';
 import { SetCardMappingHandler } from './set-card-mapping/set-card-mapping.handler';
 import { DeleteCardMappingHandler } from './delete-card-mapping/delete-card-mapping.handler';
+import { HideDivergenceHandler } from './hide-divergence/hide-divergence.handler';
+import { AlignBalanceHandler } from './align-balance/align-balance.handler';
 import { TmaAuthHandler } from './tma-auth/tma-auth.handler';
 import { LinkTelegramViaTmaHandler } from './link-telegram-via-tma/link-telegram-via-tma.handler';
 
@@ -39,6 +45,8 @@ export const CommandHandlers = [
   DismissImportedHandler,
   SetCardMappingHandler,
   DeleteCardMappingHandler,
+  HideDivergenceHandler,
+  AlignBalanceHandler,
   TmaAuthHandler,
   LinkTelegramViaTmaHandler,
 ];

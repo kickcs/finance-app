@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { CardAccountMappingOrmEntity, ImportedTransactionOrmEntity } from '../typeorm';
 import { ICardMappingRepository } from '../../../domain/repositories/card-mapping.repository.interface';
-import { CardAccountMapping, CardWithMapping } from '../../../domain/models';
+import { CardAccountMapping, CardWithMapping, MappedCard } from '../../../domain/models';
+import type { HiddenDivergence } from '../../../domain/divergence';
 
 @Injectable()
 export class CardMappingRepository implements ICardMappingRepository {
@@ -27,6 +28,35 @@ export class CardMappingRepository implements ICardMappingRepository {
 
   async delete(userId: string, cardMask: string): Promise<void> {
     await this.repo.delete({ userId, cardMask });
+  }
+
+  async findMapped(userId: string, manager?: EntityManager): Promise<MappedCard[]> {
+    const repo = manager ? manager.getRepository(CardAccountMappingOrmEntity) : this.repo;
+    const cards = await repo.find({ where: { userId } });
+    return cards.map(({ cardMask, accountId, hiddenDifference, hiddenAt }) => ({
+      userId,
+      cardMask,
+      accountId,
+      hidden:
+        hiddenDifference !== null && hiddenAt !== null
+          ? { difference: Number(hiddenDifference), at: hiddenAt }
+          : null,
+    }));
+  }
+
+  async setHidden(
+    userId: string,
+    cardMask: string,
+    hidden: HiddenDivergence | null,
+  ): Promise<boolean> {
+    const { affected } = await this.repo.update(
+      { userId, cardMask },
+      {
+        hiddenDifference: hidden === null ? null : String(hidden.difference),
+        hiddenAt: hidden?.at ?? null,
+      },
+    );
+    return affected === 1;
   }
 
   async listCards(userId: string): Promise<CardWithMapping[]> {
