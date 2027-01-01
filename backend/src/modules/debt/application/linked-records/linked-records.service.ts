@@ -9,8 +9,10 @@ import {
   DEBT_CATEGORY_IDS,
   INFORMATIONAL_ONLY_CATEGORY_IDS,
 } from '../../../accounting/domain/constants/default-categories';
+import { RecordChangedException } from '../../../accounting/application/helpers/lock-transaction';
 import { changeAmount, changeDirection } from '../change-debt';
 import { DEBTS_OF_RECORDS_SQL, DEBTS_UNDER_KEY_SQL, DEBTS_WITH_FEE_SQL } from './debt-links';
+import { findRecordParts } from '../record-locks';
 import { assertSharesFit, sumOf } from './shares';
 
 type RecordChanges = UpdateTransactionCommand['data'];
@@ -51,7 +53,7 @@ export class LinkedRecordsService {
   }
 
   async lock(record: RecordKey, userId: string, manager: EntityManager): Promise<LinkedDebts> {
-    const recordIds = await partsOf(record, manager);
+    const recordIds = await partIdsOf(record, manager);
     const debtIds = await debtIdsOf(recordIds, userId, manager);
     const debts = await this.debtRepository.findByIdsForUpdate(debtIds, userId, manager);
     return new LinkedDebts(this.debtRepository, manager, userId, recordIds, debts);
@@ -64,7 +66,7 @@ export class LinkedRecordsService {
     userId: string,
     manager: EntityManager,
   ): Promise<Debt[]> {
-    const parts = record ? await partsOf(record, manager) : [];
+    const parts = record ? await partIdsOf(record, manager) : [];
     const rows = await manager.query<{ id: string }[]>(DEBTS_UNDER_KEY_SQL, [key, parts]);
     const debts = await this.debtRepository.findByIds(
       rows.map((row) => row.id),
@@ -81,14 +83,7 @@ export class LinkedRecordsService {
     const ids = rows.map((row) => row.id);
     const debts = await this.debtRepository.findByIdsForUpdate(ids, userId, manager);
     return {
-      removed: async (recordIds) => {
-        const removed = new Set(recordIds);
-        for (const debt of debts) {
-          if (!debt.feeTransactionId || !removed.has(debt.feeTransactionId)) continue;
-          debt.setFee(0, null);
-          await this.debtRepository.save(debt, manager);
-        }
-      },
+      removed: (recordIds) => clearFees(this.debtRepository, debts, recordIds, manager),
     };
   }
 }
@@ -142,11 +137,7 @@ export class LinkedDebts {
         'Нельзя удалить транзакцию, пока есть связанные открытые долги. Сначала закройте долги.',
       );
     }
-    for (const debt of this.debts) {
-      if (!this.isMine(debt.feeTransactionId)) continue;
-      debt.setFee(0, null);
-      await this.debtRepository.save(debt, this.manager);
-    }
+    await clearFees(this.debtRepository, this.debts, this.recordIds, this.manager);
   }
 
   private async editSplit(
@@ -210,7 +201,7 @@ export class LinkedDebts {
     const known = new Set(this.debts.map((debt) => debt.id));
     const current = await debtIdsOf(this.recordIds, this.userId, this.manager);
     if (current.some((id) => !known.has(id))) {
-      throw new ConflictException('Операция только что изменилась, повторите действие');
+      throw new RecordChangedException();
     }
   }
 }
@@ -283,14 +274,23 @@ function changesDate(next: Date | undefined, current: Date): boolean {
   return next !== undefined && next.getTime() !== current.getTime();
 }
 
-/** Запись и, при оплате с двух счетов, вторая её часть: долги могут висеть на любой. */
-async function partsOf(record: RecordKey, manager: EntityManager): Promise<string[]> {
-  if (!record.paymentGroupId) return [record.id];
-  const rows = await manager.query<{ id: string }[]>(
-    'SELECT id FROM transactions WHERE payment_group_id = $1',
-    [record.paymentGroupId],
-  );
-  return [...new Set([record.id, ...rows.map((row) => row.id)])];
+/** Долги могут висеть на любой из двух частей оплаты. */
+async function partIdsOf(record: RecordKey, manager: EntityManager): Promise<string[]> {
+  return (await findRecordParts(manager, record)).map((part) => part.id);
+}
+
+/** Запись комиссии удаляют — у её Долга комиссии больше нет. */
+async function clearFees(
+  debtRepository: IDebtRepository,
+  debts: readonly Debt[],
+  removed: readonly string[],
+  manager: EntityManager,
+): Promise<void> {
+  for (const debt of debts) {
+    if (!debt.feeTransactionId || !removed.includes(debt.feeTransactionId)) continue;
+    debt.setFee(0, null);
+    await debtRepository.save(debt, manager);
+  }
 }
 
 async function debtIdsOf(

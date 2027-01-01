@@ -1,13 +1,12 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Debt } from '../../domain/aggregates/debt';
 import { defaultDebtName } from '../../domain/debt-name';
 import { isFiatCurrencyCode } from '../../../../shared/domain/value-objects';
+import {
+  assertAccountOwner,
+  findAccountOwner,
+} from '../../../accounting/application/helpers/account-rows';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import type { CreateDebtCommand } from '../commands/create-debt/create-debt.command';
 import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
@@ -161,10 +160,5 @@ export async function assertOwnAccount(
   userId: string,
   accountId: string,
 ): Promise<void> {
-  const rows = await manager.query<{ user_id: string }[]>(
-    'SELECT user_id FROM accounts WHERE id = $1',
-    [accountId],
-  );
-  if (rows.length === 0) throw new NotFoundException('Счёт не найден');
-  if (rows[0].user_id !== userId) throw new ForbiddenException('Это чужой счёт');
+  assertAccountOwner(await findAccountOwner(manager, accountId), userId);
 }

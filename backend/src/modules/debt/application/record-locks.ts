@@ -1,4 +1,5 @@
 import type { EntityManager } from 'typeorm';
+import { lockAccounts } from '../../accounting/application/helpers/account-rows';
 
 /** Что Долгу нужно знать о записи истории. */
 export interface LedgerRecord {
@@ -56,9 +57,7 @@ export async function lockRecordsWithAccounts(
     [recordIds.filter((id) => id !== null)],
   );
   const touched = [...records.map((record) => record.accountId), ...accountIds];
-  await manager.query(
-    'SELECT id FROM accounts WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',
-    [touched.filter((id) => !!id)],
-  );
+  const ids = touched.filter((id): id is string => !!id);
+  await lockAccounts(manager, ids);
   return records;
 }

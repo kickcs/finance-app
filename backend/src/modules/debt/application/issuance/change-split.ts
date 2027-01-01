@@ -8,6 +8,7 @@ import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import { isReceiptName } from '../../domain/debt-name';
 import { roundToCurrency } from '../../../../shared/domain/value-objects';
+import { assertSamePayment } from '../../../accounting/application/helpers/lock-transaction';
 import { UpdateTransactionCommand } from '../../../accounting/application/commands/update-transaction/update-transaction.command';
 import type { ChangeSplitCommand } from '../commands/change-split/change-split.command';
 import { assertSharesFit } from '../linked-records';
@@ -103,10 +104,10 @@ async function lockExpense(
     ],
     [expense?.accountId, expense?.secondPart?.accountId],
   );
-  const current = locked.find((record) => record.id === found.id);
-  if (current?.paymentGroupId !== found.paymentGroupId) {
-    throw new ConflictException('Операция только что изменилась, повторите действие');
-  }
+  assertSamePayment(
+    found,
+    locked.find((record) => record.id === found.id),
+  );
 }
 
 async function removeParticipant(

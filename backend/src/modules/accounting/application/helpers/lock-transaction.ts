@@ -3,6 +3,21 @@ import type { EntityManager } from 'typeorm';
 import type { Transaction } from '../../domain/aggregates/transaction';
 import type { ITransactionRepository } from '../../domain/repositories/transaction.repository.interface';
 
+/** Операцию изменили, пока правка ждала её замка. */
+export class RecordChangedException extends ConflictException {
+  constructor() {
+    super('Операция только что изменилась, повторите действие');
+  }
+}
+
+/** Вторую часть добавили или убрали, пока ждали замка: заперта уже не та пара. */
+export function assertSamePayment(
+  found: { paymentGroupId: string | null },
+  locked: { paymentGroupId: string | null } | undefined,
+): void {
+  if (locked?.paymentGroupId !== found.paymentGroupId) throw new RecordChangedException();
+}
+
 /**
  * Операция `found` и вторая часть её оплаты, перечитанные под замком до конца транзакции. Правка и
  * удаление откатывают прежнюю сумму: взятая до замка, она откатилась бы дважды при повторном запросе.
@@ -19,9 +34,6 @@ export async function lockTransactionWithSibling(
 
   const transaction = locked.find((row) => row.id === found.id);
   if (!transaction) throw new NotFoundException('Transaction not found');
-  // Вторую часть добавили или убрали, пока ждали замка: заперта уже не та пара.
-  if (transaction.paymentGroupId !== found.paymentGroupId) {
-    throw new ConflictException('Операция только что изменилась, повторите действие');
-  }
+  assertSamePayment(found, transaction);
   return { transaction, sibling: locked.find((row) => row.id === pair?.id) ?? null };
 }
