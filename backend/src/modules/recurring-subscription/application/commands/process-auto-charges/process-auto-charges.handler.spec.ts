@@ -27,7 +27,6 @@ describe('ProcessAutoChargesHandler', () => {
     findById: jest.fn(),
     findByUserId: jest.fn(),
     findActiveByUserId: jest.fn(),
-    findActiveByBillingDate: jest.fn(),
     findUpcoming: jest.fn(),
     save: jest.fn(),
     delete: jest.fn(),

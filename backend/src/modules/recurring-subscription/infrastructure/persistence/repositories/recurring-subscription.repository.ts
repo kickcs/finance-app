@@ -38,14 +38,6 @@ export class RecurringSubscriptionRepository implements IRecurringSubscriptionRe
     return ormEntities.map((e) => RecurringSubscriptionMapper.toDomain(e));
   }
 
-  async findActiveByBillingDate(billingDate: Date): Promise<RecurringSubscription[]> {
-    const dateStr = billingDate.toISOString().split('T')[0];
-    const ormEntities = await this.ormRepository.find({
-      where: { billingDate: dateStr as unknown as Date, status: 'active' },
-    });
-    return ormEntities.map((e) => RecurringSubscriptionMapper.toDomain(e));
-  }
-
   async findUpcoming(userId: string, days: number): Promise<UpcomingSubscriptionRow[]> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -65,12 +57,7 @@ export class RecurringSubscriptionRepository implements IRecurringSubscriptionRe
     const upcoming: UpcomingSubscriptionRow[] = [];
     for (const orm of ormEntities) {
       const sub = RecurringSubscriptionMapper.toDomain(orm);
-      const nextDue = RecurringSubscription.nextDueOnOrAfter(
-        sub.billingDate,
-        today,
-        sub.frequency,
-        sub.frequencyDays,
-      );
+      const nextDue = sub.nextDue(today);
       if (nextDue <= endDate) {
         upcoming.push({ subscription: sub, nextDue });
       }

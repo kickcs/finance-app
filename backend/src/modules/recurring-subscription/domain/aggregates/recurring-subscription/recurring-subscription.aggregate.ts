@@ -82,7 +82,7 @@ export class RecurringSubscription extends AggregateRoot<string> {
     autoCharge: boolean = false,
   ): RecurringSubscription {
     const now = new Date();
-    return new RecurringSubscription({
+    const subscription = new RecurringSubscription({
       id,
       userId,
       name,
@@ -102,6 +102,8 @@ export class RecurringSubscription extends AggregateRoot<string> {
       createdAt: now,
       updatedAt: now,
     });
+    if (autoCharge) subscription.skipPastDues(now);
+    return subscription;
   }
 
   static reconstitute(props: RecurringSubscriptionProps): RecurringSubscription {
@@ -175,6 +177,7 @@ export class RecurringSubscription extends AggregateRoot<string> {
     categoryId?: string;
     autoCharge?: boolean;
   }): void {
+    const chargedFrom = this._autoCharge ? this._billingDate.getTime() : null;
     if (data.name !== undefined) this._name = data.name;
     if (data.description !== undefined) this._description = data.description;
     if (data.amount !== undefined) this._amount = data.amount;
@@ -189,6 +192,10 @@ export class RecurringSubscription extends AggregateRoot<string> {
     if (data.categoryId !== undefined) this._categoryId = data.categoryId;
     if (data.autoCharge !== undefined) this._autoCharge = data.autoCharge;
     this._updatedAt = new Date();
+    // Автосписание включили или сдвинули его дату — прежние сроки оно не догоняет.
+    if (this._autoCharge && this._billingDate.getTime() !== chargedFrom) {
+      this.skipPastDues(this._updatedAt);
+    }
   }
 
   pause(): void {
@@ -199,25 +206,55 @@ export class RecurringSubscription extends AggregateRoot<string> {
   resume(): void {
     this._status = 'active';
     this._updatedAt = new Date();
+    this.skipPastDues(this._updatedAt);
   }
 
-  advanceBillingDate(): void {
-    this._billingDate = RecurringSubscription.advanceDate(
+  /** Ближайший срок не раньше дня `day`: сам `billingDate` может остаться в прошлом. */
+  nextDue(day: Date): Date {
+    return RecurringSubscription.nextDueOnOrAfter(
       this._billingDate,
+      day,
+      this._frequency,
+      this._frequencyDays,
+    );
+  }
+
+  isDueOn(day: Date): boolean {
+    return this.nextDue(day).getTime() === day.getTime();
+  }
+
+  /** Последний наступивший срок, который ещё не списан; `null` — списывать пока нечего. */
+  outstandingDue(today: Date): Date | null {
+    let due: Date | null = null;
+    for (let next = this._billingDate; next <= today; ) {
+      due = next;
+      next = RecurringSubscription.advanceDate(due, this._frequency, this._frequencyDays);
+      if (next <= due) break;
+    }
+    return due;
+  }
+
+  /** Срок `due` списан: вместе с ним закрыты и более ранние, следующий — через период. */
+  settleDue(due: Date): void {
+    this._billingDate = RecurringSubscription.advanceDate(
+      due,
       this._frequency,
       this._frequencyDays,
     );
     this._updatedAt = new Date();
   }
 
+  private skipPastDues(today: Date): void {
+    this._billingDate = this.nextDue(today);
+  }
+
   /**
    * Roll a billing anchor forward until it lands on or after `from`.
-   * Used when the stored billingDate is stale (auto-charge off, scheduler hasn't run).
    *
    * All arithmetic is performed in UTC to match the calendar-day semantics
    * of the PostgreSQL `date` column (which is read back as a UTC-midnight Date).
    */
-  static nextDueOnOrAfter(
+  private static nextDueOnOrAfter(
     anchor: Date,
     from: Date,
     frequency: SubscriptionFrequency,
