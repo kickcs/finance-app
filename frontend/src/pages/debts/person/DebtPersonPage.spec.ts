@@ -228,6 +228,33 @@ describe('DebtPersonPage', () => {
     expect(wrapper!.find('[data-testid="person-note-offset"]').exists()).toBe(true);
   });
 
+  it('Зачёт берёт долги под любым написанием имени — столько же, сколько сервер', async () => {
+    let body: unknown = null;
+    server.use(
+      http.post('*/api/debts/offset', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ personName: '', currency: 'UZS', offsetAmount: 0, debts: [] });
+      }),
+    );
+    const upper = { ...tickets, person_name: 'АЛЕКСЕЙ ', remaining_amount: 100_000 };
+    const lower = { ...counter, id: 'd', person_name: ' алексей', remaining_amount: 300_000 };
+    await render({ cached: [upper, laptop, counter, lower] });
+
+    expect(text('person-note-counter')).toContain('Вы тоже должны ему 500 000');
+    await wrapper!.get('[data-testid="person-note-offset"]').trigger('click');
+    await flushPromises();
+    const dialog = wrapper!.findComponent({ name: 'OffsetDebtsModal' });
+    expect(dialog.props('position')).toEqual({
+      currency: 'UZS',
+      given: 2_000_000,
+      taken: 500_000,
+      offsetAmount: 500_000,
+    });
+    dialog.vm.$emit('confirm');
+    await flushPromises();
+    expect(body).toEqual({ personName: 'Алексей', currency: 'UZS' });
+  });
+
   it('«Вернул всё» сразу закрывает все долги стороны, «Отменить» в тосте снимает расчёт', async () => {
     let closeBody: CloseAllBody | null = null;
     let reversed: string | null = null;

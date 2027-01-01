@@ -378,6 +378,23 @@ describe('useEditDebt', () => {
       expect(sent.debts).toEqual([{ totalAmount: 60000 }]);
     });
 
+    it('сумму не больше возвращённой сервер не берёт: причина видна, форма цела', async () => {
+      const message = 'По долгу уже вернули не меньше: сумма должна быть больше';
+      server.use(
+        http.patch('*/api/debts/:id', () => HttpResponse.json({ message }, { status: 409 })),
+      );
+      const { result } = mountComposable(
+        makeDebt({ total_amount: 100000, remaining_amount: 50000 }),
+      );
+      result.updateField('amount', 50000);
+
+      expect(await result.submit()).toBe(false);
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ description: message, variant: 'error' }),
+      );
+      expect(result.formData.value.amount).toBe(50000);
+    });
+
     it('shows success toast and haptic on success', async () => {
       serveEdits();
       const { result } = mountComposable();
