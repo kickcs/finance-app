@@ -20,7 +20,8 @@ export interface IRecurringSubscriptionRepository {
   findById(id: string): Promise<RecurringSubscription | null>;
   findByUserId(userId: string): Promise<RecurringSubscription[]>;
   findActiveByUserId(userId: string): Promise<RecurringSubscription[]>;
-  findUpcoming(userId: string, days: number): Promise<UpcomingSubscriptionRow[]>;
+  /** Сроки с `today` (день пользователя полночью UTC) по `days` дней вперёд включительно. */
+  findUpcoming(userId: string, today: Date, days: number): Promise<UpcomingSubscriptionRow[]>;
   save(subscription: RecurringSubscription): Promise<RecurringSubscription>;
   delete(id: string): Promise<void>;
 }

@@ -225,5 +225,22 @@ describe('Автосписание подписки: пропущенный ср
 
       expect(await billingDate(id)).toBe('2026-12-08');
     });
+
+    it('ближайшие подписки: вчерашнего срока нет, окно считается от дня пользователя', async () => {
+      const manual = { autoCharge: false, frequency: 'monthly' };
+      const names = { yesterday: '2026-12-09', today: '2026-12-10', edge: '2026-12-17' };
+      for (const [name, billingDate] of Object.entries({ ...names, beyond: '2026-12-18' })) {
+        await subscribe({ ...manual, name, billingDate });
+      }
+      setNow('2026-12-09T21:00:00Z');
+
+      const res = await ctx.get('/recurring-subscriptions/upcoming?days=7');
+
+      const rows = res.body as { name: string; billingDate: string }[];
+      expect(rows.map((row) => [row.name, row.billingDate.slice(0, 10)])).toEqual([
+        ['today', '2026-12-10'],
+        ['edge', '2026-12-17'],
+      ]);
+    });
   });
 });

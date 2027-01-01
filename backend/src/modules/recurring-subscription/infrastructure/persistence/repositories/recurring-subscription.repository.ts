@@ -38,11 +38,13 @@ export class RecurringSubscriptionRepository implements IRecurringSubscriptionRe
     return ormEntities.map((e) => RecurringSubscriptionMapper.toDomain(e));
   }
 
-  async findUpcoming(userId: string, days: number): Promise<UpcomingSubscriptionRow[]> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  async findUpcoming(
+    userId: string,
+    today: Date,
+    days: number,
+  ): Promise<UpcomingSubscriptionRow[]> {
     const endDate = new Date(today);
-    endDate.setDate(endDate.getDate() + days);
+    endDate.setUTCDate(endDate.getUTCDate() + days);
 
     // billingDate is the anchor of the next charge, but if auto-charge is off
     // or hasn't run yet, it can be stuck in the past. Roll each subscription
