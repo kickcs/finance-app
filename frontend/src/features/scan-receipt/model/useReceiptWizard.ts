@@ -124,7 +124,7 @@ export function useReceiptWizard(
     submitStep.payerId.value = importedId() ? null : draft.payerId;
     // Черновики, сохранённые до оплаты с двух счетов, этого поля не знают.
     formData.value = { ...draft.formData, secondPart: draft.formData.secondPart ?? null };
-    recordKey.value = draft.recordKey ?? null;
+    submitStep.startOver(draft.recordKey);
     manualMode.value = draft.manualMode;
     currentStep.value = Math.min(Math.max(draft.step, STEP.items), STEP.payment) as ReceiptStep;
     trigger('selection');
@@ -182,7 +182,7 @@ export function useReceiptWizard(
   // Step 1: Photo (delegated to usePhotoStep)
   function handleOcrResult(result: OcrResult) {
     manualMode.value = false;
-    recordKey.value = null;
+    submitStep.startOver();
     items.value = result.items.map((item) => ({
       id: uid(),
       name: item.name,
@@ -252,7 +252,7 @@ export function useReceiptWizard(
     currency.value = defaultCurrency;
     formData.value.currency = defaultCurrency;
     // Это другой чек: от прежнего ничего не остаётся
-    recordKey.value = null;
+    submitStep.startOver();
     setOcrTotalAmount(null);
     items.value = [];
     userCharges.value = [];

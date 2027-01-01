@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
+import { importRecordKey } from '@/entities/imported-transaction';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { operationDay } from '@/shared/lib/date';
@@ -882,13 +883,17 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
     expect(wizard.isFormValid.value).toBe(true);
   });
 
-  async function readyWizard() {
-    const ledger = createDebtLedger();
+  async function readyWizard(ledger = createDebtLedger(), importedId: string | null = null) {
     server.use(
       http.post('*/api/receipts/scan', () => HttpResponse.json(makeOcrResponse())),
       ...ledger.handlers,
     );
-    const wizard = mountComposable(() => useReceiptWizard(() => USER_ID));
+    const wizard = mountComposable(() =>
+      useReceiptWizard(
+        () => USER_ID,
+        () => importedId,
+      ),
+    );
     wizard.addFile(new File(['data'], 'r.jpg', { type: 'image/jpeg' }));
     wizard.scanReceipt();
     await flushPromises();
@@ -930,6 +935,28 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
       transaction: { amount: 13000, secondPart: { accountId: 'acc-2', amount: 5000 } },
       participants: [],
     });
+  });
+
+  it('операция импорта: ключ общий с инбоксом, чек заново её не записывает', async () => {
+    const confirms: unknown[] = [];
+    server.use(
+      http.post('*/api/telegram-import/inbox/:id/confirm', async ({ request }) => {
+        confirms.push(await request.json());
+        return HttpResponse.json({ success: true, counterpartId: null });
+      }),
+    );
+    const { wizard, ledger } = await readyWizard(undefined, 'imp-1');
+    ledger.dropNext('after');
+    await wizard.handleSubmit();
+    const [expense] = [...ledger.expenses.values()];
+    expect(importRecordKey('imp-1').value).toBe(expense.id);
+
+    const { wizard: rescanned } = await readyWizard(ledger, 'imp-1');
+    await rescanned.handleSubmit();
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(confirms).toEqual([expect.objectContaining({ transactionId: expense.id })]);
+    expect(importRecordKey('imp-1').value).toBeNull();
   });
 
   it('другой чек после сбоя пишется отдельно от прежнего', async () => {

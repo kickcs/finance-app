@@ -119,6 +119,7 @@ afterEach(async () => {
   wrapper = null;
   document.body.innerHTML = '';
   await flushPromises();
+  localStorage.clear();
 });
 
 describe('ImportConfirmPage: остаток после записи', () => {

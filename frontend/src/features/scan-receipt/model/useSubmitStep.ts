@@ -2,11 +2,13 @@ import { ref, computed, type Ref, type ComputedRef } from 'vue';
 import { useIssueDebt } from '@/entities/debt';
 import type { Transaction } from '@/shared/api/database.types';
 import { getServerErrorMessage } from '@/shared/api/http';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
 import { roundAmount } from '@/shared/lib/format/currency';
 import {
+  importRecordKey,
   importedTransactionsApi,
   importedTransactionQueryKeys,
 } from '@/entities/imported-transaction';
@@ -61,8 +63,14 @@ export function useSubmitStep(
   // Другой участник — транзакция не создаётся, создаётся мой долг ему.
   const payerId = ref<string | null>(null);
 
-  /** Живёт в черновике чека: после сбоя или перезагрузки повторяется та же запись, а не новая. */
-  const recordKey = ref<string | null>(null);
+  /** После сбоя или перезагрузки повторяется та же запись: ключ хранит черновик чека или импорт. */
+  const linkedImport = importedId();
+  const recordKey: RecordKey = linkedImport ? importRecordKey(linkedImport) : ref(null);
+
+  /** Другой чек — другая запись, если это не чек к той же операции импорта. */
+  function startOver(restored: string | null = null) {
+    if (!linkedImport) recordKey.value = restored;
+  }
   /** Деньги записаны; до `isSuccess` остаётся закрыть импорт. */
   const isRecorded = ref(false);
 
@@ -218,10 +226,9 @@ export function useSubmitStep(
 
   /** Расход уже записан, поэтому сбой здесь чек не отменяет — только предупреждаем. */
   async function confirmImport(transaction: Transaction) {
-    const linkedImportId = importedId();
-    if (!linkedImportId) return;
+    if (!linkedImport) return;
     try {
-      await importedTransactionsApi.confirm(linkedImportId, {
+      await importedTransactionsApi.confirm(linkedImport, {
         transactionId: transaction.id,
         accountId: transaction.account_id,
       });
@@ -262,6 +269,7 @@ export function useSubmitStep(
     isSuccess,
     isRecorded,
     recordKey,
+    startOver,
     missingPayment,
     isFormValid,
     handleSubmit,

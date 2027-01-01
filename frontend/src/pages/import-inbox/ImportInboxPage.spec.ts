@@ -127,6 +127,7 @@ afterEach(async () => {
   wrapper = null;
   document.body.innerHTML = '';
   await flushPromises();
+  localStorage.clear();
 });
 
 describe('ImportInboxPage: группы', () => {
@@ -657,6 +658,16 @@ describe('ImportInboxPage: вопросы', () => {
       expect(warnings()[0].title).toBe('Уже записано');
       expect(warnings()[0].description.replace(/\s/g, ' ')).toContain('500 000');
       expect(warnings()[0].description).toContain('Иван');
+    });
+
+    it('страницу перезагрузили: повтор узнаёт записанный расход', async () => {
+      const { calls, ledger } = await loseFirst(inboxItem('imp-1'));
+      page().unmount();
+      await renderPage();
+      await recordAll().trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(ledger.expenses.size).toBe(1);
     });
 
     it('расход → «В долг»: второго списания нет', async () => {
