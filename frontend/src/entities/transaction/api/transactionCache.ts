@@ -6,19 +6,144 @@ import type {
   TransactionUpdates,
   TransactionsSummary,
 } from './transactionsApi';
-import type { Transaction } from '@/shared/api/database.types';
-import { buildPaymentSiblingRow, planPaymentGroupEdit } from '../lib/paymentGroup';
+import type { AccountWithBalances, Transaction } from '@/shared/api/database.types';
+import { invalidateAccountRelated, invalidateTransactionRelated } from '@/shared/api/invalidation';
+import { accountQueryKeys } from '@/entities/account/api/queryKeys';
+import { applyBalanceDelta } from '@/entities/account/lib/applyBalanceDelta';
+import { balanceChanges, type BalanceChange } from '../lib/operationBalance';
+import { buildPaymentSiblingRow, paymentTotal, planPaymentGroupEdit } from '../lib/paymentGroup';
 
 type InfinitePages = InfiniteData<PaginatedResult<Transaction>>;
 
+/** Строки операции: оплата с двух счетов — это две связанные строки. */
+function operationRows(operation: Transaction): Transaction[] {
+  const sibling = buildPaymentSiblingRow(operation);
+  return sibling ? [operation, sibling] : [operation];
+}
+
+function operationChanges(operation: Transaction, fee: number): BalanceChange[] {
+  const { type, payment_sibling: sibling } = operation;
+  // Такие записи живут только в истории и счета не двигают.
+  if (type === 'adjustment' || operation.is_informational) return [];
+  return balanceChanges({
+    type,
+    accountId: operation.account_id,
+    amount: paymentTotal(operation),
+    currency: operation.currency,
+    secondPart: sibling && { accountId: sibling.account_id, amount: sibling.amount },
+    toAccountId: operation.to_account_id,
+    toAmount: operation.to_amount,
+    toCurrency: operation.to_currency,
+    feeAmount: fee,
+  });
+}
+
+function shiftBalances(queryClient: QueryClient, userId: string, changes: BalanceChange[]) {
+  queryClient.setQueryData<AccountWithBalances[]>(
+    accountQueryKeys.list(userId),
+    (accounts) => accounts && changes.reduce(applyBalanceDelta, accounts),
+  );
+}
+
+/** Порядок сервера: сначала позже по дате, потом позже по времени записи. */
+function isNewer(a: Transaction, b: Transaction): boolean {
+  const byDate = Date.parse(a.date) - Date.parse(b.date);
+  return byDate !== 0 ? byDate > 0 : Date.parse(a.created_at) > Date.parse(b.created_at);
+}
+
+interface Page {
+  data: Transaction[];
+  hasMore: boolean;
+}
+
+/** Ставит строки на их место по дате; место за пределами загруженного — не вставляет. */
+function placeInPages<T extends Page>(pages: T[], rows: Transaction[]): T[] {
+  const found = pages.findIndex((page) => page.data.some((t) => !isNewer(t, rows[0])));
+  const pageIndex = found >= 0 ? found : pages.length - 1;
+  const page = pages[pageIndex];
+  if (!page || (found < 0 && page.hasMore)) return pages;
+  const at = found >= 0 ? page.data.findIndex((t) => !isNewer(t, rows[0])) : page.data.length;
+  const data = [...page.data.slice(0, at), ...rows, ...page.data.slice(at)];
+  return pages.map((old, index) => (index === pageIndex ? { ...page, data } : old));
+}
+
 /**
- * A single transaction can be cached in several places at once: `recent`
- * (any limit), the legacy `list`, and every infinite-scroll page (user-wide
- * or per-account). Edit/delete mutations must patch all of them or a stale
- * copy lingers until the next invalidation.
+ * Записанная операция — сразу в «последние», в ленты своих счетов и в остатки, не дожидаясь
+ * перезапроса. В ленты с фильтрами вслепую не вставляем: их обновит `refreshAfterOperation`,
+ * и звать его обязательно — летящие загрузки этих списков здесь отменяются, иначе их ответ
+ * затёр бы правку. Операцию, которая уже в кэше, второй раз не пишет.
+ * @param fee комиссия перевода: в самой операции её нет
+ * @returns откат к состоянию до записи
  */
-function recentPrefix(userId: string) {
-  return [...transactionQueryKeys.all, 'recent', userId] as const;
+export function insertOperation(
+  queryClient: QueryClient,
+  userId: string,
+  operation: Transaction,
+  fee = 0,
+): () => void {
+  const recentKey = transactionQueryKeys.recentPrefix(userId);
+  const rows = operationRows(operation);
+  const accountIds = rows.flatMap((row) => [row.account_id, row.to_account_id]);
+  const feeds = [...new Set(accountIds)]
+    .filter((id) => id !== null)
+    .map((id) => ({
+      key: transactionQueryKeys.infiniteByAccount(id),
+      rows: rows.filter((row) => row.account_id === id || row.to_account_id === id),
+    }));
+
+  const isCached = () =>
+    [
+      ...queryClient.getQueriesData<Transaction[]>({ queryKey: recentKey }).map(([, list]) => list),
+      ...feeds.flatMap(({ key }) =>
+        queryClient.getQueryData<InfinitePages>(key)?.pages.map((page) => page.data),
+      ),
+    ].some((list) => list?.some((row) => row.id === operation.id));
+  if (isCached()) return () => {};
+
+  for (const queryKey of [recentKey, accountQueryKeys.list(userId), ...feeds.map((f) => f.key)]) {
+    void queryClient.cancelQueries({ queryKey });
+  }
+
+  for (const [key] of queryClient.getQueriesData({ queryKey: recentKey })) {
+    const limit = Number(key.at(-1));
+    queryClient.setQueryData<Transaction[]>(
+      key,
+      (list) => list && placeInPages([{ data: list, hasMore: list.length >= limit }], rows)[0].data,
+    );
+  }
+  for (const feed of feeds) {
+    queryClient.setQueryData<InfinitePages>(
+      feed.key,
+      (old) => old && { ...old, pages: placeInPages(old.pages, feed.rows) },
+    );
+  }
+  const changes = operationChanges(operation, fee);
+  shiftBalances(queryClient, userId, changes);
+
+  const wasPlaced = isCached();
+  // Откат возвращает только свою операцию: снимок стёр бы соседнюю, записанную следом.
+  return () => {
+    // Строки уже нет — перезапрос принёс списки и остатки сервера, возвращать нечего.
+    if (wasPlaced && !isCached()) return;
+    removeTransactionsFromCaches(
+      queryClient,
+      userId,
+      rows.map((row) => row.id),
+    );
+    shiftBalances(
+      queryClient,
+      userId,
+      changes.map((change) => ({ ...change, delta: -change.delta })),
+    );
+  };
+}
+
+/** После ответа сервера на любую запись операций: всё, что считается из операций и остатков. */
+export async function refreshAfterOperation(queryClient: QueryClient, userId: string) {
+  await Promise.all([
+    invalidateTransactionRelated(queryClient, userId),
+    invalidateAccountRelated(queryClient, userId),
+  ]);
 }
 
 /**
@@ -27,8 +152,9 @@ function recentPrefix(userId: string) {
  */
 export function snapshotTransactionCaches(queryClient: QueryClient, userId: string) {
   return [
-    ...queryClient.getQueriesData<Transaction[]>({ queryKey: recentPrefix(userId) }),
-    ...queryClient.getQueriesData<Transaction[]>({ queryKey: transactionQueryKeys.list(userId) }),
+    ...queryClient.getQueriesData<Transaction[]>({
+      queryKey: transactionQueryKeys.recentPrefix(userId),
+    }),
     ...queryClient.getQueriesData<InfinitePages>({
       queryKey: transactionQueryKeys.infinitePrefix(),
     }),
@@ -54,11 +180,9 @@ export function patchTransactionInCaches(
   id: string,
   patch: Partial<Transaction>,
 ) {
-  queryClient.setQueriesData<Transaction[]>({ queryKey: recentPrefix(userId) }, (old) =>
-    old?.map((t) => (t.id === id ? { ...t, ...patch } : t)),
-  );
-  queryClient.setQueryData<Transaction[]>(transactionQueryKeys.list(userId), (old) =>
-    old?.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+  queryClient.setQueriesData<Transaction[]>(
+    { queryKey: transactionQueryKeys.recentPrefix(userId) },
+    (old) => old?.map((t) => (t.id === id ? { ...t, ...patch } : t)),
   );
   const patchPages = (old: InfinitePages | undefined) => {
     if (!old) return old;
@@ -83,11 +207,9 @@ export function removeTransactionsFromCaches(
   ids: readonly string[],
 ) {
   const removed = new Set(ids);
-  queryClient.setQueriesData<Transaction[]>({ queryKey: recentPrefix(userId) }, (old) =>
-    old?.filter((t) => !removed.has(t.id)),
-  );
-  queryClient.setQueryData<Transaction[]>(transactionQueryKeys.list(userId), (old) =>
-    old?.filter((t) => !removed.has(t.id)),
+  queryClient.setQueriesData<Transaction[]>(
+    { queryKey: transactionQueryKeys.recentPrefix(userId) },
+    (old) => old?.filter((t) => !removed.has(t.id)),
   );
   const removeFromPages = (old: InfinitePages | undefined) => {
     if (!old) return old;
@@ -166,22 +288,4 @@ export function applyTransactionUpdateToCaches(
   if (!siblingId) return;
   if (plan.sibling) patchTransactionInCaches(queryClient, userId, siblingId, plan.sibling);
   if (plan.dropSibling) removeTransactionFromCaches(queryClient, userId, siblingId);
-}
-
-/**
- * Prepend a server-created transaction to `recent` only: infinite lists are
- * filtered (account, type, search), so a blind insert would leak it into lists
- * it doesn't belong to — those catch up via invalidation. A payment group's sibling goes in too.
- */
-export function prependTransactionToRecent(
-  queryClient: QueryClient,
-  userId: string,
-  transaction: Transaction,
-) {
-  const rows = [transaction, buildPaymentSiblingRow(transaction)].filter(
-    (t): t is Transaction => t !== null,
-  );
-  queryClient.setQueriesData<Transaction[]>({ queryKey: recentPrefix(userId) }, (old) =>
-    old ? [...rows, ...old] : old,
-  );
 }

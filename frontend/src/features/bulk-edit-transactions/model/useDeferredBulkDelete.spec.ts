@@ -65,7 +65,7 @@ const SUMMARY_KEY = transactionQueryKeys.summary(USER_ID, NO_FILTER);
 
 function seedCaches(ids = ['tx-1', 'tx-2', 'tx-3', 'tx-4']) {
   const rows = ids.map(makeTx);
-  queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), rows);
+  queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), rows);
   queryClient.setQueryData(transactionQueryKeys.infinite(USER_ID), {
     pages: [{ data: rows, nextCursor: null, hasMore: false }],
     pageParams: [undefined],
@@ -84,7 +84,9 @@ const listedIds = () =>
     .getQueryData<{ pages: { data: Transaction[] }[] }>(transactionQueryKeys.infinite(USER_ID))
     ?.pages[0].data.map((t) => t.id);
 const recentIds = () =>
-  queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID))?.map((t) => t.id);
+  queryClient
+    .getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID, 10))
+    ?.map((t) => t.id);
 const summaryCount = () => queryClient.getQueryData<{ count: number }>(SUMMARY_KEY)?.count;
 
 /** Вызвать onClick кнопки «Отменить» последнего показанного тоста. */

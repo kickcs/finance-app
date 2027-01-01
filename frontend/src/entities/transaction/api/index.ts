@@ -34,5 +34,6 @@ export {
   shrinkSummaryCaches,
   cachedFilterRows,
   applyTransactionUpdateToCaches,
-  prependTransactionToRecent,
+  insertOperation,
+  refreshAfterOperation,
 } from './transactionCache';

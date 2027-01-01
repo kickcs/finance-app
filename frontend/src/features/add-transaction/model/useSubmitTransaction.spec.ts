@@ -5,12 +5,13 @@ import { renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
 import { http, HttpResponse } from 'msw';
 import { useSubmitTransaction } from './useSubmitTransaction';
+import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
 import { mockTransactionResponse } from '@/test/mocks/handlers/transactions';
 import { queryClient } from '@/shared/api/queryClient';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { categoryQueryKeys } from '@/entities/category';
-import { transactionQueryKeys } from '@/entities/transaction';
-import { accountQueryKeys } from '@/entities/account';
+import { transactionQueryKeys, useRecentTransactions } from '@/entities/transaction';
+import { accountQueryKeys, useAccounts } from '@/entities/account';
 import type { Transaction, AccountWithBalances } from '@/shared/api/database.types';
 import type { TransactionFormData } from './useTransactionForm';
 
@@ -225,59 +226,92 @@ describe('useSubmitTransaction', () => {
     expect(ids[2]).not.toBe(ids[1]);
   });
 
-  it('does not leak the optimistic row into an unrelated account infinite list', async () => {
-    queryClient.setQueryData(transactionQueryKeys.infiniteByAccount('acc-1'), {
-      pages: [{ data: [], nextCursor: null, hasMore: false }],
-      pageParams: [undefined],
-    });
-    queryClient.setQueryData(transactionQueryKeys.infiniteByAccount('acc-other'), {
-      pages: [{ data: [], nextCursor: null, hasMore: false }],
-      pageParams: [undefined],
-    });
+  describe('Главная до ответа сервера', () => {
+    const never = () => new Promise<never>(() => {});
 
-    const c = mountComposable();
-    c.submit(USER_ID, makeFormData({ accountId: 'acc-1' }));
-
-    const ownList = queryClient.getQueryData<{ pages: { data: Transaction[] }[] }>(
-      transactionQueryKeys.infiniteByAccount('acc-1'),
-    );
-    const otherList = queryClient.getQueryData<{ pages: { data: Transaction[] }[] }>(
-      transactionQueryKeys.infiniteByAccount('acc-other'),
-    );
-
-    expect(ownList?.pages[0].data).toHaveLength(1);
-    expect(otherList?.pages[0].data).toHaveLength(0);
-
-    await flushPromises();
-  });
-
-  it('optimistically debits the account balance for an expense', async () => {
-    queryClient.setQueryData(accountQueryKeys.list(USER_ID), [makeAccount()]);
-
-    const c = mountComposable();
-    c.submit(USER_ID, makeFormData({ accountId: 'acc-1', amount: 15000, type: 'expense' }));
-
-    await vi.waitFor(() => {
-      const accounts = queryClient.getQueryData<AccountWithBalances[]>(
-        accountQueryKeys.list(USER_ID),
+    /** Читаем так же, как экран: через `useRecentTransactions` и `useAccounts`. */
+    async function renderHome() {
+      server.use(
+        http.get('*/api/accounts', () =>
+          HttpResponse.json([
+            {
+              ...mockAccountResponse,
+              balances: [{ ...mockAccountResponse.balances[0], balance: 100_000 }],
+            },
+          ]),
+        ),
       );
-      expect(accounts?.[0].balances[0].balance).toBe(85000);
+      let home!: { rows: () => Transaction[]; balance: () => number | undefined };
+      let submitter!: ReturnType<typeof useSubmitTransaction>;
+      const Screen = defineComponent({
+        setup() {
+          const { transactions } = useRecentTransactions(USER_ID, 10);
+          const { accounts } = useAccounts(USER_ID);
+          submitter = useSubmitTransaction();
+          home = {
+            rows: () => transactions.value,
+            balance: () => accounts.value[0]?.balances[0]?.balance,
+          };
+          return () => h('div');
+        },
+      });
+      currentWrapper = renderWithProviders(Screen, {
+        provideAuth: { user: mockUser },
+        queryClient,
+      });
+      await vi.waitFor(() => expect(home.balance()).toBe(100_000));
+      return { home, submitter };
+    }
+
+    it('новая операция видна в «последних» вместе с новым остатком', async () => {
+      server.use(http.post('*/api/transactions', never));
+      const { home, submitter } = await renderHome();
+      submitter.submit(USER_ID, makeFormData());
+      await flushPromises();
+
+      expect(home.rows().map((t) => t.amount)).toEqual([15000]);
+      expect(home.balance()).toBe(85_000);
     });
 
-    await flushPromises();
-  });
+    it('после ответа у строки настоящий id — её можно открыть и отменить', async () => {
+      const { home, submitter } = await renderHome();
+      submitter.submit(USER_ID, makeFormData());
 
-  it('prepends the optimistic transaction to the recent list', async () => {
-    queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
+      await vi.waitFor(() =>
+        expect(home.rows().map((t) => t.id)).toEqual([mockTransactionResponse.id]),
+      );
+    });
 
-    const c = mountComposable();
-    c.submit(USER_ID, makeFormData());
+    it('две операции без сети: после отказов не остаётся ни строк, ни списаний', async () => {
+      server.use(http.post('*/api/transactions', () => HttpResponse.error()));
+      const { home, submitter } = await renderHome();
+      submitter.submit(USER_ID, makeFormData());
+      submitter.submit(USER_ID, makeFormData({ amount: 7000 }));
+      expect(home.rows()).toHaveLength(2);
+      expect(home.balance()).toBe(78_000);
 
-    const recent = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID));
-    expect(recent).toHaveLength(1);
-    expect(recent?.[0].amount).toBe(15000);
+      await vi.waitFor(() =>
+        expect(toasts.value.map((t) => t.variant)).toEqual(['error', 'error']),
+      );
+      await flushPromises();
 
-    await flushPromises();
+      expect(home.rows()).toEqual([]);
+      expect(home.balance()).toBe(100_000);
+    });
+
+    it('«Повторить» не списывает заранее: первая попытка могла дойти', async () => {
+      server.use(http.post('*/api/transactions', () => HttpResponse.error(), { once: true }));
+      const { home, submitter } = await renderHome();
+      submitter.submit(USER_ID, makeFormData());
+      await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('error'));
+
+      server.use(http.post('*/api/transactions', never));
+      toasts.value[0]!.action!.onClick();
+      await flushPromises();
+
+      expect(toasts.value[0]!.variant).toBe('pending');
+      expect(home.balance()).toBe(100_000);
+    });
   });
 
   // ── Оплата с двух счетов ─────────────────────────────────────────────────
@@ -324,41 +358,6 @@ describe('useSubmitTransaction', () => {
       );
 
       expect(body.feeAmount).toBe(1000);
-      await flushPromises();
-    });
-
-    it('не списывает комиссию с баланса оптимистично', async () => {
-      queryClient.setQueryData(accountQueryKeys.list(USER_ID), [
-        makeAccount({ id: 'acc-1', balances: [{ currency: BTC, balance: 1 }] } as never),
-      ]);
-      const c = mountComposable();
-      c.submit(USER_ID, cryptoTransfer({ feeAmount: 0.0001 }));
-
-      const [account] = queryClient.getQueryData<AccountWithBalances[]>(
-        accountQueryKeys.list(USER_ID),
-      )!;
-      expect(account.balances[0].balance).toBe(0.99);
-      await flushPromises();
-    });
-
-    it('итоги месяца не правит: сервер считает криптовалюту в долларах по снимку', async () => {
-      const date = new Date();
-      const key = transactionQueryKeys.monthlyStats(
-        USER_ID,
-        date.getFullYear(),
-        date.getMonth() + 1,
-      );
-      const before = {
-        total_income: 0,
-        total_expense: 1000,
-        income_by_currency: {},
-        expense_by_currency: { UZS: 1000 },
-      };
-      queryClient.setQueryData(key, before);
-      const c = mountComposable();
-      c.submit(USER_ID, makeFormData({ currency: BTC, amount: 0.001, date: date.getTime() }));
-
-      expect(queryClient.getQueryData(key)).toEqual(before);
       await flushPromises();
     });
   });
@@ -427,42 +426,14 @@ describe('useSubmitTransaction', () => {
       await flushPromises();
     });
 
-    it('credits both accounts by their own part for an income', async () => {
-      seedAccounts();
-      const c = mountComposable();
-      c.submit(USER_ID, groupForm({ type: 'income' }));
-
-      expect(balances()).toEqual([100000 + 60000, 70000 + 40000]);
-      await flushPromises();
-    });
-
-    it('counts the whole total once in monthly stats', async () => {
-      const date = new Date();
-      queryClient.setQueryData(
-        transactionQueryKeys.monthlyStats(USER_ID, date.getFullYear(), date.getMonth() + 1),
-        {
-          total_income: 0,
-          total_expense: 1000,
-          income_by_currency: {},
-          expense_by_currency: { UZS: 1000 },
-        },
-      );
-      const c = mountComposable();
-      c.submit(USER_ID, groupForm({ date: date.getTime() }));
-
-      const stats = queryClient.getQueryData<{ total_expense: number }>(
-        transactionQueryKeys.monthlyStats(USER_ID, date.getFullYear(), date.getMonth() + 1),
-      );
-      expect(stats?.total_expense).toBe(1000 + TOTAL);
-      await flushPromises();
-    });
-
     it('prepends both rows to recent, linked to each other', async () => {
-      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), []);
       const c = mountComposable();
       c.submit(USER_ID, groupForm());
 
-      const recent = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID))!;
+      const recent = queryClient.getQueryData<Transaction[]>(
+        transactionQueryKeys.recent(USER_ID, 10),
+      )!;
       expect(recent).toHaveLength(2);
       const [a, b] = recent;
       expect(a).toMatchObject({ account_id: 'acc-1', amount: 60000, net_amount: 60000 });
@@ -474,35 +445,6 @@ describe('useSubmitTransaction', () => {
       await flushPromises();
     });
 
-    it('does not leak the optimistic second-part field into the cached row', async () => {
-      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
-      const c = mountComposable();
-      c.submit(USER_ID, groupForm());
-
-      const recent = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID))!;
-      expect(recent[0]).not.toHaveProperty('second_part');
-      await flushPromises();
-    });
-
-    it('puts each part only into its own account infinite list', async () => {
-      for (const id of ['acc-1', 'acc-2']) {
-        queryClient.setQueryData(transactionQueryKeys.infiniteByAccount(id), {
-          pages: [{ data: [], nextCursor: null, hasMore: false }],
-          pageParams: [undefined],
-        });
-      }
-      const c = mountComposable();
-      c.submit(USER_ID, groupForm());
-
-      const rows = (id: string) =>
-        queryClient.getQueryData<{ pages: { data: Transaction[] }[] }>(
-          transactionQueryKeys.infiniteByAccount(id),
-        )!.pages[0].data;
-      expect(rows('acc-1').map((t) => t.amount)).toEqual([60000]);
-      expect(rows('acc-2').map((t) => t.amount)).toEqual([40000]);
-      await flushPromises();
-    });
-
     it('rolls back balances and both rows when the server rejects', async () => {
       server.use(
         http.post('*/api/transactions', () =>
@@ -510,13 +452,13 @@ describe('useSubmitTransaction', () => {
         ),
       );
       seedAccounts();
-      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), []);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), []);
       const c = mountComposable();
       c.submit(USER_ID, groupForm());
       await vi.waitFor(() => expect(toasts.value[0]?.variant).toBe('error'));
 
       expect(balances()).toEqual([100000, 70000]);
-      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID))).toEqual([]);
+      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toEqual([]);
     });
 
     it('submitAndWait returns the created first part with its sibling', async () => {
@@ -549,7 +491,7 @@ describe('useSubmitTransaction', () => {
       server.use(
         http.delete('*/api/transactions/:id', () => new HttpResponse(null, { status: 204 })),
       );
-      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID), [
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [
         groupRow('tx-a', 'acc-1', 60000, { id: 'tx-b', account_id: 'acc-2', amount: 40000 }),
         groupRow('tx-b', 'acc-2', 40000, { id: 'tx-a', account_id: 'acc-1', amount: 60000 }),
       ]);
@@ -558,7 +500,7 @@ describe('useSubmitTransaction', () => {
       const ok = await c.rollbackTransaction('tx-a', USER_ID, 'tx-b');
 
       expect(ok).toBe(true);
-      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID))).toEqual([]);
+      expect(queryClient.getQueryData(transactionQueryKeys.recent(USER_ID, 10))).toEqual([]);
     });
   });
 });

@@ -4,17 +4,16 @@ import { useQueryClient, useMutation } from '@tanstack/vue-query';
 import { useQuickActions, type QuickAction } from '@/features/configure-quick-action';
 import { useKeyboardTrigger } from '@/shared/lib/composables';
 import { useToast, type ToastHandle } from '@/shared/ui';
-import type { AccountWithBalances } from '@/shared/api/database.types';
 import {
   transactionsApi,
-  prependTransactionToRecent,
+  insertOperation,
+  refreshAfterOperation,
   removeTransactionFromCaches,
   transactionToastText,
   accountBalanceChange,
   useOperationToast,
 } from '@/entities/transaction';
-import { accountQueryKeys, applyBalanceDelta, useAccounts } from '@/entities/account';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { useAccounts } from '@/entities/account';
 
 export function useDashboardQuickActions(
   allCategories: ComputedRef<Array<{ id: string; name: string; icon: string; color: string }>>,
@@ -30,7 +29,6 @@ export function useDashboardQuickActions(
   const oneTapMutation = useMutation({
     mutationFn: (params: {
       date: string;
-      isRetry: boolean;
       accountId: string;
       categoryId: string;
       amount: number;
@@ -49,24 +47,13 @@ export function useDashboardQuickActions(
       }),
     // Операцию и остаток правим сразу по ответу, не дожидаясь перезапроса: следующий тап
     // считает «до и после» от этого остатка.
-    onSuccess: (created, { isRetry }) => {
+    onSuccess: (created) => {
       const uid = toValue(userId);
-      // Первая попытка могла дойти, и тогда перезапрос уже принёс её в кэш.
-      if (!uid || isRetry) return;
-      prependTransactionToRecent(queryClient, uid, created);
-      queryClient.setQueryData<AccountWithBalances[]>(
-        accountQueryKeys.list(uid),
-        (old) =>
-          old && applyBalanceDelta(old, created.account_id, created.currency, -created.amount),
-      );
+      if (uid) insertOperation(queryClient, uid, created);
     },
     onSettled: () => {
       const uid = toValue(userId);
-      if (!uid) return;
-      void Promise.all([
-        invalidateTransactionRelated(queryClient, uid),
-        invalidateAccountRelated(queryClient, uid),
-      ]);
+      if (uid) void refreshAfterOperation(queryClient, uid);
     },
   });
 
@@ -127,7 +114,6 @@ export function useDashboardQuickActions(
     try {
       const created = await oneTapMutation.mutateAsync({
         date,
-        isRetry: !!shown,
         accountId: action.accountId,
         categoryId: action.categoryId,
         amount,
@@ -146,15 +132,12 @@ export function useDashboardQuickActions(
     removeTransactionFromCaches(queryClient, uid, transactionId);
     try {
       await transactionsApi.delete(transactionId);
-      void Promise.all([
-        invalidateTransactionRelated(queryClient, uid),
-        invalidateAccountRelated(queryClient, uid),
-      ]);
+      void refreshAfterOperation(queryClient, uid);
       return true;
     } catch (e) {
       console.error('Failed to undo quick action transaction:', e);
       // Undo failed server-side — resync so the optimistically removed row comes back.
-      void invalidateTransactionRelated(queryClient, uid);
+      void refreshAfterOperation(queryClient, uid);
       operationToast.undoFailed();
       return false;
     }

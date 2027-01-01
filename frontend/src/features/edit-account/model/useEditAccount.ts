@@ -1,11 +1,10 @@
 import { ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useAccounts, conversionTargetBalance } from '@/entities/account';
-import { transactionsApi } from '@/entities/transaction';
+import { refreshAfterOperation, transactionsApi } from '@/entities/transaction';
 import { useProfile } from '@/shared/api';
 import type { Account } from '@/shared/api/database.types';
 import { getServerMessageText } from '@/shared/api/http';
 import { queryClient } from '@/shared/api/queryClient';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
 import { useToast } from '@/shared/ui';
 
 const CONVERSION_DESCRIPTION = 'Перевод счёта в кредитную карту';
@@ -78,10 +77,7 @@ export function useEditAccount(userId: MaybeRefOrGetter<string | null>) {
           // Даже оборванная на полпути серия записей делает кэш устаревшим.
           if (attempted) {
             const uid = toValue(userId) ?? '';
-            await Promise.all([
-              invalidateAccountRelated(queryClient, uid),
-              invalidateTransactionRelated(queryClient, uid),
-            ]);
+            await refreshAfterOperation(queryClient, uid);
           }
         }
       }
@@ -105,12 +101,9 @@ export function useEditAccount(userId: MaybeRefOrGetter<string | null>) {
 
     try {
       await deleteAccount(accountId);
-      // Invalidate all related caches (accounts, balances, transactions, monthly stats)
+      // Invalidate all related caches (accounts, balances, transactions)
       const uid = toValue(userId) ?? '';
-      await Promise.all([
-        invalidateAccountRelated(queryClient, uid),
-        invalidateTransactionRelated(queryClient, uid),
-      ]);
+      await refreshAfterOperation(queryClient, uid);
       toast({ title: 'Счёт удалён', variant: 'success' });
       return true;
     } catch (e) {

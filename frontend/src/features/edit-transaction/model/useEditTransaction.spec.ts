@@ -327,12 +327,14 @@ describe('useEditTransaction', () => {
 
     it('patches the cached transaction list optimistically', async () => {
       const tx = makeTransaction({ id: 'tx-list' });
-      queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [tx]);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [tx]);
 
       const c = mountComposable();
       await c.update(tx, { description: 'New description' });
 
-      const cached = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID));
+      const cached = queryClient.getQueryData<Transaction[]>(
+        transactionQueryKeys.recent(USER_ID, 10),
+      );
       expect(cached?.[0].description).toBe('New description');
     });
 
@@ -344,12 +346,14 @@ describe('useEditTransaction', () => {
         ),
       );
       const tx = makeTransaction({ id: 'tx-rollback', description: 'Original' });
-      queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [tx]);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [tx]);
 
       const c = mountComposable();
       await c.update(tx, { description: 'Broken update' });
 
-      const cached = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID));
+      const cached = queryClient.getQueryData<Transaction[]>(
+        transactionQueryKeys.recent(USER_ID, 10),
+      );
       expect(cached?.[0].description).toBe('Original');
       consoleSpy.mockRestore();
     });
@@ -591,13 +595,15 @@ describe('useEditTransaction', () => {
           debt_id: 'debt-1',
           settlement_id: 's-1',
         });
-        queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [record, leg]);
+        queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [record, leg]);
 
         const c = mountComposable();
         const pending = c.remove(record);
         await vi.waitFor(() => expect(requested).toBe(true));
 
-        const cached = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID));
+        const cached = queryClient.getQueryData<Transaction[]>(
+          transactionQueryKeys.recent(USER_ID, 10),
+        );
         expect(cached?.map((t) => t.id)).toEqual(['tx-return', 'tx-leg']);
 
         release();
@@ -668,12 +674,14 @@ describe('useEditTransaction', () => {
 
     it('removes the transaction from the cached list optimistically', async () => {
       const tx = makeTransaction({ id: 'tx-to-remove' });
-      queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [tx]);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [tx]);
 
       const c = mountComposable();
       await c.remove(tx);
 
-      const cached = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID));
+      const cached = queryClient.getQueryData<Transaction[]>(
+        transactionQueryKeys.recent(USER_ID, 10),
+      );
       expect(cached).toEqual([]);
     });
 
@@ -685,12 +693,14 @@ describe('useEditTransaction', () => {
         ),
       );
       const tx = makeTransaction({ id: 'tx-keep' });
-      queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [tx]);
+      queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [tx]);
 
       const c = mountComposable();
       await c.remove(tx);
 
-      const cached = queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID));
+      const cached = queryClient.getQueryData<Transaction[]>(
+        transactionQueryKeys.recent(USER_ID, 10),
+      );
       expect(cached?.map((t) => t.id)).toContain('tx-keep');
       consoleSpy.mockRestore();
     });
@@ -721,10 +731,10 @@ describe('useEditTransaction: payment group', () => {
     });
 
   function seed() {
-    queryClient.setQueryData(transactionQueryKeys.list(USER_ID), [first(), second()]);
+    queryClient.setQueryData(transactionQueryKeys.recent(USER_ID, 10), [first(), second()]);
   }
   const cachedList = () =>
-    queryClient.getQueryData<Transaction[]>(transactionQueryKeys.list(USER_ID))!;
+    queryClient.getQueryData<Transaction[]>(transactionQueryKeys.recent(USER_ID, 10))!;
 
   beforeEach(() => {
     vi.clearAllMocks();
