@@ -69,6 +69,8 @@ export interface OperationToast {
   saved: (undo: () => Promise<boolean>) => void;
   /** `retry` получает эту же плашку, чтобы повтор шёл в ней. */
   failed: (error: unknown, retry?: (shown: ToastHandle) => unknown) => void;
+  /** Итог — не «записали» и не «не записали»: вместо плашки обычный тост. */
+  replace: (outcome: ToastOptions) => void;
 }
 
 /** Плашка операции: «записываем», а в ней же — итог с отменой или провал с повтором. */
@@ -108,6 +110,10 @@ export function useOperationToast() {
           description: `${text.amount}. ${failureReason(error)}`,
           action: retry && { label: 'Повторить', onClick: () => retry(handle) },
         }),
+      replace: (outcome) => {
+        handle.dismiss();
+        toast(outcome);
+      },
     };
   }
 

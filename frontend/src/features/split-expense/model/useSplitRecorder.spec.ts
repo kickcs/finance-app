@@ -6,6 +6,7 @@ import type { QueryClient } from '@tanstack/vue-query';
 import { createTestQueryClient, mockUser, renderWithProviders } from '@/test/test-utils';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { server } from '@/test/mocks/server';
+import { accountQueryKeys } from '@/entities/account';
 import { transactionQueryKeys } from '@/entities/transaction';
 import { useToast } from '@/shared/lib/composables/useToast';
 import type { Transaction } from '@/shared/api/database.types';
@@ -71,7 +72,7 @@ describe('useSplitRecorder', () => {
       { person_name: 'Анна', total_amount: 30_000, created_at: DATE },
       { person_name: 'Коля', total_amount: 30_000, created_at: DATE },
     ]);
-    expect(debts[0].source_transaction_id).toBe(transaction.id);
+    expect(debts[0].source_transaction_id).toBe(transaction!.id);
     expect(key.value).toBeNull();
   });
 
@@ -96,7 +97,7 @@ describe('useSplitRecorder', () => {
 
     const { transaction } = await record();
 
-    expect(recent()?.map((t) => t.id)).toEqual([transaction.id]);
+    expect(recent()?.map((t) => t.id)).toEqual([transaction!.id]);
   });
 
   it.each(['before', 'after'] as const)(
@@ -107,7 +108,7 @@ describe('useSplitRecorder', () => {
 
       const { transaction } = await record();
 
-      expect([...ledger.expenses.keys()]).toEqual([transaction.id]);
+      expect([...ledger.expenses.keys()]).toEqual([transaction!.id]);
       expect(ledger.debts.size).toBe(2);
       expect(toasts.value).toHaveLength(0);
     },
@@ -119,20 +120,49 @@ describe('useSplitRecorder', () => {
 
     const { transaction } = await record({ amount: 120_000 });
 
-    expect(transaction.amount).toBe(90_000);
+    expect(transaction?.amount).toBe(90_000);
     expect(ledger.expenses.size).toBe(1);
-    expect(toasts.value).toMatchObject([{ variant: 'warning', title: 'Расход уже записан' }]);
+    expect(toasts.value).toMatchObject([{ variant: 'warning', title: 'Уже записано' }]);
+    expect(toasts.value[0].description).toMatch(/^Расход 90\s000.*вам должны: Анна, Коля/);
   });
 
-  it('участников добавили после потерянного ответа: записан расход без них, об этом сказано', async () => {
+  it('участников добавили после потерянного ответа: они дописаны к записанному расходу', async () => {
+    ledger.dropNext('after');
+    await expect(record({ amount: 80_000 }, [])).rejects.toThrow();
+
+    const { transaction, debts } = await record();
+
+    expect(ledger.expenses.size).toBe(1);
+    expect(transaction).toMatchObject({ amount: 90_000 });
+    expect(debts).toMatchObject([{ person_name: 'Анна' }, { person_name: 'Коля' }]);
+    expect(ledger.debts.size).toBe(2);
+    expect(toasts.value).toHaveLength(0);
+  });
+
+  it('участников дописали, но ответ снова потерян: повтор не задваивает и их', async () => {
     ledger.dropNext('after');
     await expect(record({}, [])).rejects.toThrow();
+    ledger.dropNext('after', 'edit');
+    await expect(record()).rejects.toThrow();
 
-    const { debts } = await record();
+    await record();
 
-    expect(debts).toEqual([]);
     expect(ledger.expenses.size).toBe(1);
-    expect(toasts.value).toMatchObject([{ title: 'Расход уже записан' }]);
+    expect(ledger.debts.size).toBe(2);
+    expect(toasts.value).toHaveLength(0);
+  });
+
+  it('ответ потерян: остатки, операции и долги запрашиваются заново', async () => {
+    queryClient.setQueryData(transactionQueryKeys.recent(mockUser.id, 10), []);
+    queryClient.setQueryData(accountQueryKeys.list(mockUser.id), []);
+    ledger.dropNext('after');
+
+    await expect(record()).rejects.toThrow();
+
+    const isStale = (queryKey: readonly unknown[]) =>
+      queryClient.getQueryState(queryKey)?.isInvalidated;
+    expect(isStale(transactionQueryKeys.recent(mockUser.id, 10))).toBe(true);
+    expect(isStale(accountQueryKeys.list(mockUser.id))).toBe(true);
   });
 
   it('отказ сервера ничего не записал: следующая попытка — новая запись', async () => {
@@ -161,7 +191,7 @@ describe('useSplitRecorder', () => {
       await toasts.value[0].action!.onClick();
 
       expect(ledger.debts.size).toBe(0);
-      expect(deleted).toEqual([transaction.id]);
+      expect(deleted).toEqual([transaction!.id]);
       expect(recent()).toEqual([]);
     });
 

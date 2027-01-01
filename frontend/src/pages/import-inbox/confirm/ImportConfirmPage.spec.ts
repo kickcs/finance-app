@@ -7,6 +7,8 @@ import {
   mockUser,
   renderWithProviders,
 } from '@/test/test-utils';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
+import { mockGivenDebtResponse } from '@/test/mocks/handlers/debts';
 import { server } from '@/test/mocks/server';
 import { ROUTE_NAMES } from '@/shared/config/routeNames';
 import { mockAccountResponse } from '@/test/mocks/handlers/accounts';
@@ -454,5 +456,60 @@ describe('ImportConfirmPage: снятие наличных', () => {
     expect(page().get('[data-testid="cash-amounts"]').text()).toMatch(/60\s600.*60\s000/s);
     expect(page().text()).toContain('Выберите счёт');
     expect(page().get('[data-testid="submit-btn"]').attributes('disabled')).toBeDefined();
+  });
+});
+
+describe('ImportConfirmPage: возврат долга после потерянного ответа', () => {
+  async function recordThenRepay(when: 'before' | 'after') {
+    const calls = serve({
+      inbox: [
+        importItem('imp-1', { type: 'income', amount: 30_000, suggestedCategoryId: 'cat-salary' }),
+      ],
+      debts: [mockGivenDebtResponse],
+    });
+    const ledger = createDebtLedger();
+    server.use(...ledger.handlers);
+    const repayments: Body[] = [];
+    server.use(
+      http.post('*/api/debts/close-all', async ({ request }) => {
+        repayments.push((await request.clone().json()) as Body);
+      }),
+    );
+    await renderPage();
+    const clickButton = async (text: string) => {
+      // Шторки живут в body, сама страница — нет.
+      const find = () =>
+        [page().element as HTMLElement, document.body]
+          .flatMap((root) => [...root.querySelectorAll('button')])
+          .find((b) => !b.disabled && b.textContent?.includes(text));
+      await vi.waitFor(() => expect(find(), text).toBeDefined());
+      find()!.click();
+      await flushPromises();
+    };
+
+    await clickButton('Нет, это доход');
+    ledger.dropNext(when);
+    await submit();
+    await vi.waitFor(() => expect(ledger.bodies.operation).toHaveLength(1));
+    await clickButton('Возврат долга');
+    await clickButton('Алексей');
+    await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+    return { calls, ledger, repayments };
+  }
+
+  it('доход уже записан: возврат не проводится, импорт закрыт доходом', async () => {
+    const { calls, ledger, repayments } = await recordThenRepay('after');
+    const [income] = [...ledger.expenses.values()];
+    expect(repayments).toEqual([]);
+    expect(calls.confirms[0].body).toMatchObject({ transactionId: income.id });
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Уже записано', variant: 'warning' }),
+    );
+  });
+
+  it('доход до сервера не дошёл: возврат проводится', async () => {
+    const { ledger, repayments } = await recordThenRepay('before');
+    expect(ledger.expenses.size).toBe(0);
+    expect(repayments).toHaveLength(1);
   });
 });

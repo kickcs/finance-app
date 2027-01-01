@@ -2,7 +2,7 @@ import { computed, toRef, type MaybeRefOrGetter, type Ref } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
-import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
+import { useRecordEntry } from '@/entities/debt';
 import {
   checkTransfer,
   importMoment,
@@ -19,6 +19,7 @@ import {
   type CryptoRecordResult,
 } from '@/features/add-crypto/model/useCryptoRecordSubmit';
 import { useUsdPrices } from '@/features/add-crypto/model/useUsdPrices';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { placeNote, type CryptoTicket } from './cryptoPurchase';
 
 /** Откуда ушли деньги: счёт и валюта из формы страницы, общие с обычными типами. */
@@ -47,6 +48,8 @@ export function useImportCryptoPurchase(options: {
   ticket: CryptoTicket;
   /** Справочник и курсы нужны только в этом режиме — до него их не запрашиваем. */
   active: MaybeRefOrGetter<boolean>;
+  /** Ключ повтора черновика: он один на покупку, расход и долг. */
+  recordKey: RecordKey;
   confirmImported: ConfirmImported;
 }) {
   const { accounts, ticket, sent } = options;
@@ -55,6 +58,7 @@ export function useImportCryptoPurchase(options: {
     baseCurrency: options.baseCurrency,
     enabled: options.active,
   });
+  const { recordOperation } = useRecordEntry();
   const recorder = useCryptoRecordSubmit({
     userId: options.userId,
     confirmImported: options.confirmImported,
@@ -128,7 +132,8 @@ export function useImportCryptoPurchase(options: {
       accounts: accounts.value,
       link: { importId: item.id, accountId },
       record: (toAccountId) =>
-        transactionsApi.create(
+        recordOperation(
+          options.recordKey,
           cryptoTransferPayload({
             userId: meta.userId,
             fromAccountId: accountId,

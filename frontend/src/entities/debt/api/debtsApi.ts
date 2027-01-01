@@ -14,6 +14,7 @@ import type {
   DebtUpdate,
   PaginatedDebtsResult,
 } from '../model/types';
+import type { RecordedEntry } from '../lib/recordedEntry';
 
 // Response type from NestJS backend (camelCase)
 interface DebtResponse {
@@ -134,11 +135,6 @@ export interface IssueDebtInput {
   fee_amount?: number;
 }
 
-export interface IssuedDebt {
-  debt: Debt;
-  transaction: Transaction | null;
-}
-
 export interface SplitShareInput {
   person_name: string;
   amount: number;
@@ -179,6 +175,11 @@ interface SplitExpenseBackendResponse {
   debts: DebtResponse[];
 }
 
+interface AlreadyRecordedBody {
+  code?: string;
+  recorded?: { transaction: TransactionResponse | null; debts: DebtResponse[] };
+}
+
 function transformSplitExpense(data: SplitExpenseBackendResponse): SplitExpenseResult {
   return {
     transaction: transformTransaction(data.transaction),
@@ -215,6 +216,17 @@ function transformDebt(debt: DebtResponse): Debt {
     // Долги, созданные до появления комиссии, приезжают без поля
     fee_amount: debt.feeAmount ?? 0,
     fee_transaction_id: debt.feeTransactionId ?? null,
+  };
+}
+
+/** Под id запроса уже лежит запись другого вида — сервер отдаёт её вместе с отказом. */
+export function recordedUnderSameId(error: unknown): RecordedEntry | null {
+  if (!(error instanceof HttpError) || error.status !== 409) return null;
+  const { code, recorded } = (error.data ?? {}) as AlreadyRecordedBody;
+  if (code !== 'ALREADY_RECORDED' || !recorded) return null;
+  return {
+    transaction: recorded.transaction && transformTransaction(recorded.transaction),
+    debts: recorded.debts.map(transformDebt),
   };
 }
 
@@ -273,7 +285,7 @@ export const debtsApi = {
     }
   },
 
-  async issue(input: IssueDebtInput): Promise<IssuedDebt> {
+  async issue(input: IssueDebtInput): Promise<RecordedEntry> {
     const data = await http.post<{ debt: DebtResponse; transaction: TransactionResponse | null }>(
       '/debts/issue',
       {
@@ -293,8 +305,8 @@ export const debtsApi = {
       },
     );
     return {
-      debt: transformDebt(data.debt),
       transaction: data.transaction && transformTransaction(data.transaction),
+      debts: [transformDebt(data.debt)],
     };
   },
 

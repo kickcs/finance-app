@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useAccounts } from '@/entities/account/api/useAccounts';
 import type { AccountWithBalances } from '@/entities/account';
+import { useRecordEntry } from '@/entities/debt';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import { spendableBalance } from '@/entities/transaction/lib/operationBalance';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
@@ -8,6 +9,7 @@ import type { ImportedTransaction } from '@/entities/imported-transaction';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import { getTodayISO, operationDay, operationMoment } from '@/shared/lib/date';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { useToast } from '@/shared/lib/composables/useToast';
 import {
   checkOpening,
@@ -69,6 +71,7 @@ export function useAddCryptoForm(
   },
 ) {
   const { toast } = useToast();
+  const { recordOperation, findRecorded } = useRecordEntry();
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
   const { items: importItems, confirmImported } = useImportedTransactions(userId);
   const { currencies, usdPriceOf } = useUsdPrices({ userId, baseCurrency: options.baseCurrency });
@@ -88,6 +91,7 @@ export function useAddCryptoForm(
   // сбое связка не должна потеряться.
   const linkedImport = shallowRef<ImportedTransaction | null>(null);
   const isSubmitting = ref(false);
+  const recordKey: RecordKey = ref(null);
   let preset: AddCryptoPreset = {};
 
   const sourceAccount = computed(
@@ -201,6 +205,7 @@ export function useAddCryptoForm(
   function reset(next: AddCryptoPreset = {}) {
     preset = next;
     recorder.reset();
+    recordKey.value = null;
     mode.value = 'transfer';
     sent.value = 0;
     paidUsd.value = 0;
@@ -214,34 +219,29 @@ export function useAddCryptoForm(
     place.value = accountsLoading.value ? null : initialPlace(accounts.value);
   }
 
-  // Держим до успеха: по той же дате повтор узнаётся и не записывается второй раз.
-  let attemptDate: string | undefined;
-
-  function transactionDate(): string {
-    if (date.value !== getTodayISO()) return operationMoment(date.value);
-    return (attemptDate ??= operationMoment(date.value));
-  }
-
   function recordRequest() {
     const transfer = mode.value === 'transfer';
     const linked = transfer ? linkedImport.value : null;
     const coinCode = coin.value!.code;
     const quantity = received.value;
-    const when = linked ? importMoment(linked) : transactionDate();
+    const when = linked ? importMoment(linked) : operationMoment(date.value);
     const uid = toValue(userId)!;
 
     if (!transfer) {
       const paid = paidUsd.value;
       return {
         link: null,
-        record: (accountId: string) =>
-          transactionsApi.createOpeningPosition({
-            accountId,
-            currency: coinCode,
-            amount: quantity,
-            usdValue: paid > 0 ? paid : undefined,
-            date: when,
-          }),
+        record: async (accountId: string) =>
+          (await findRecorded(recordKey)) ?? {
+            transaction: await transactionsApi.createOpeningPosition({
+              accountId,
+              currency: coinCode,
+              amount: quantity,
+              usdValue: paid > 0 ? paid : undefined,
+              date: when,
+            }),
+            isAsWanted: true,
+          },
       };
     }
 
@@ -251,7 +251,8 @@ export function useAddCryptoForm(
     return {
       link: linked ? { importId: linked.id, accountId: fromAccountId } : null,
       record: (toAccountId: string) =>
-        transactionsApi.create(
+        recordOperation(
+          recordKey,
           cryptoTransferPayload({
             userId: uid,
             fromAccountId,
@@ -277,9 +278,10 @@ export function useAddCryptoForm(
         ...recordRequest(),
       });
       if (result.status === 'failed') console.error('Failed to add crypto:', result.error);
-      else attemptDate = undefined;
       const linked = mode.value === 'transfer' && !!linkedImport.value;
-      toast(cryptoRecordToast(result, RECORD_TEXTS, linked));
+      if (result.status !== 'done' || result.isAsWanted) {
+        toast(cryptoRecordToast(result, RECORD_TEXTS, linked));
+      }
       return result.status === 'done';
     } finally {
       isSubmitting.value = false;

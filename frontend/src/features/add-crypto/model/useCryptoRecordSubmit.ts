@@ -1,6 +1,8 @@
 import { readonly, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import type { AccountWithBalances } from '@/entities/account';
+import type { RecordEntryResult } from '@/entities/debt';
+import { wasRejected } from '@/shared/api/http';
 import type { ToastOptions } from '@/shared/lib/composables/useToast';
 import { refreshAfterCryptoRecord } from './cryptoTransfer';
 import { discardPlaceAccount, ensurePlaceAccount, type PlaceAccount } from './ensurePlaceAccount';
@@ -13,21 +15,30 @@ export interface ImportLink {
   toAccountId?: string;
 }
 
+/** `isAsWanted` ложно, когда записанной оказалась прежняя попытка с другими данными. */
+type RecordedOperation = Pick<RecordEntryResult, 'transaction' | 'isAsWanted'>;
+
 export interface CryptoRecordRequest {
   place: PlaceChoice;
   otherName?: string;
   accounts: readonly AccountWithBalances[];
-  /** Сама запись на счёт места: перевод или начальная позиция. Отдаёт id операции. */
-  record: (placeAccountId: string) => Promise<{ id: string }>;
+  /** Сама запись на счёт места: перевод или начальная позиция. */
+  record: (placeAccountId: string) => Promise<RecordedOperation>;
   link?: ImportLink | null;
 }
 
 export type CryptoRecordResult =
-  | { status: 'done'; transactionId: string; place: PlaceAccount }
+  | { status: 'done'; transactionId: string; place: PlaceAccount; isAsWanted: boolean }
   /** Ничего не записано (или созданный счёт убран). */
   | { status: 'failed'; error: unknown }
   /** Операция записана, но уведомление не закрылось: повтор только закроет его. */
   | { status: 'unlinked'; error: unknown };
+
+interface RecordedPurchase {
+  transactionId: string;
+  place: PlaceAccount;
+  isAsWanted: boolean;
+}
 
 type ConfirmImported = (
   id: string,
@@ -84,20 +95,23 @@ export function useCryptoRecordSubmit(options: {
   const queryClient = useQueryClient();
 
   let placeAccount: (PlaceAccount & { key: string }) | null = null;
-  let recorded: { transactionId: string; place: PlaceAccount } | null = null;
+  let recorded: RecordedPurchase | null = null;
+  /** Исход прошлой записи неизвестен: перевод мог лечь на новый счёт места. */
+  let isUncertain = false;
   /** Операция записана, уведомление нет: форма замораживается, повтор только закрывает его. */
   const isRecorded = ref(false);
 
   function reset() {
     placeAccount = null;
     recorded = null;
+    isUncertain = false;
     isRecorded.value = false;
   }
 
-  async function recordOnce(
+  async function recordAtPlace(
     userId: string,
     request: CryptoRecordRequest,
-  ): Promise<{ transactionId: string; place: PlaceAccount } | { error: unknown }> {
+  ): Promise<RecordedPurchase | { error: unknown }> {
     const key = placeKey(request.place, request.otherName);
     // Счёт от прошлой попытки годится, только если место то же.
     if (placeAccount?.key !== key) placeAccount = null;
@@ -117,11 +131,20 @@ export function useCryptoRecordSubmit(options: {
 
     const place = placeAccount;
     try {
-      const transaction = await request.record(place.accountId);
-      return { transactionId: transaction.id, place };
+      const { transaction, isAsWanted } = await request.record(place.accountId);
+      const { id, account_id, to_account_id } = transaction!;
+      // Прежняя попытка записала не сюда: новый счёт остался бы пустым.
+      const isHere = account_id === place.accountId || to_account_id === place.accountId;
+      const isLeft = !isHere && (await discardPlaceAccount(place));
+      return {
+        transactionId: id,
+        place: isLeft ? { ...place, created: false } : place,
+        isAsWanted,
+      };
     } catch (error) {
-      // Не убрался — оставляем: повтор возьмёт этот же счёт и не наплодит дублей.
-      if (await discardPlaceAccount(place)) placeAccount = null;
+      isUncertain ||= !wasRejected(error);
+      // Вместе со счётом пропал бы и записанный перевод. Остался — повтор возьмёт этот же счёт.
+      if (!isUncertain && (await discardPlaceAccount(place))) placeAccount = null;
       return { error };
     }
   }
@@ -131,7 +154,7 @@ export function useCryptoRecordSubmit(options: {
     if (!userId) return { status: 'failed', error: new Error('User not authenticated') };
 
     if (!recorded) {
-      const result = await recordOnce(userId, request);
+      const result = await recordAtPlace(userId, request);
       if ('error' in result) return { status: 'failed', error: result.error };
       recorded = result;
       await refreshAfterCryptoRecord(queryClient, userId);

@@ -169,9 +169,11 @@ export function useSubmitStep(
     isSubmitting.value = true;
     submitError.value = null;
     try {
-      const { synced } = payer.value
+      const { transaction, synced } = payer.value
         ? await recordMyDebt(uid_, payer.value.name)
         : await recordExpense(uid_);
+      isRecorded.value = true;
+      if (transaction) await confirmImport(transaction);
       await synced;
       isSuccess.value = true;
       trigger('success');
@@ -185,8 +187,8 @@ export function useSubmitStep(
   }
 
   /** «Платил не я»: расхода нет, есть только мой долг плательщику. */
-  async function recordMyDebt(uid_: string, payerName: string) {
-    const issued = await issueDebt(
+  function recordMyDebt(uid_: string, payerName: string) {
+    return issueDebt(
       uid_,
       {
         debt_type: 'taken',
@@ -200,11 +202,9 @@ export function useSubmitStep(
       },
       recordKey,
     );
-    isRecorded.value = true;
-    return issued;
   }
 
-  async function recordExpense(uid_: string) {
+  function recordExpense(uid_: string) {
     const shares = formData.value.createDebts
       ? debtors.value.map(({ name, total }) => ({
           person_name: name,
@@ -212,15 +212,8 @@ export function useSubmitStep(
           name: debtName.value,
         }))
       : [];
-    const recorded = await recordSplit(
-      uid_,
-      { ...formData.value, amount: totalAmount.value },
-      shares,
-      { key: recordKey, quiet: true },
-    );
-    isRecorded.value = true;
-    await confirmImport(recorded.transaction);
-    return recorded;
+    const expense = { ...formData.value, amount: totalAmount.value };
+    return recordSplit(uid_, expense, shares, { key: recordKey, quiet: true });
   }
 
   /** Расход уже записан, поэтому сбой здесь чек не отменяет — только предупреждаем. */
