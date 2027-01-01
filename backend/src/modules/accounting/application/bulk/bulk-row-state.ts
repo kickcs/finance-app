@@ -1,6 +1,6 @@
 import type { Transaction } from '../../domain/aggregates/transaction';
 import { BalanceCalculationService } from '../../domain/services/balance-calculation.service';
-import { BalanceLedger, type BalanceDelta } from './balance-ledger';
+import { BalanceLedger, type BalanceDelta } from '../posting/balance-ledger';
 import type { BulkUndoRow, BulkUndoRowState } from './bulk-undo.token';
 
 /** Поля строки, которые правка вправе менять и которые отмена сверяет и возвращает. */

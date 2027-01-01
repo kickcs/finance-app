@@ -15,6 +15,7 @@ import {
 import { CommandHandlers } from './application/commands';
 import { QueryHandlers } from './application/queries';
 import { PeriodTotals } from './application/period-totals';
+import { PostingService } from './application/posting';
 
 // Infrastructure
 import {
@@ -93,6 +94,7 @@ import {
     },
 
     PeriodTotals,
+    PostingService,
 
     // Command Handlers
     ...CommandHandlers,

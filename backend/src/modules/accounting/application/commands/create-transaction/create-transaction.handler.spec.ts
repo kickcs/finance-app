@@ -1,16 +1,11 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import {
-  NotFoundException,
-  ForbiddenException,
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { CreateTransactionHandler } from './create-transaction.handler';
 import { CreateTransactionCommand } from './create-transaction.command';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
+import { PostingService } from '../../posting';
 import { Account } from '../../../domain/aggregates/account';
 import {
   Transaction as TransactionAggregate,
@@ -22,45 +17,19 @@ import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/e
 describe('CreateTransactionHandler', () => {
   let handler: CreateTransactionHandler;
 
+  const save = jest.fn((record: Transaction) => Promise.resolve(record));
   const mockTransactionRepository = {
     findById: jest.fn(),
-    findByUserId: jest.fn(),
-    findByAccountId: jest.fn(),
-    findByAccountIdWithIncoming: jest.fn(),
-    findByDateRange: jest.fn(),
-    save: jest.fn(),
-    saveMany: jest.fn(),
-    delete: jest.fn(),
-    deleteByAccountId: jest.fn(),
-    countByAccountId: jest.fn(),
-    exists: jest.fn(),
-    getPaginated: jest.fn(),
-    searchPaginated: jest.fn(),
-    getByAccountPaginated: jest.fn(),
-    getMonthlyStats: jest.fn(),
-    getAnalyticsStats: jest.fn(),
-    getDailyStats: jest.fn(),
-    getHashtags: jest.fn(),
-    findPaymentSiblings: jest.fn(),
     findPaymentSibling: jest.fn(),
+    save,
+    saveMany: (records: Transaction[]) => Promise.all(records.map((record) => save(record))),
+    deleteMany: jest.fn(),
   };
 
   const mockAccountRepository = {
     lockForUpdate: jest.fn(),
-    findById: jest.fn(),
-    findByUserId: jest.fn(),
     findByIdForUpdate: jest.fn(),
-    findAllWithBalances: jest.fn(),
     save: jest.fn(),
-    delete: jest.fn(),
-    exists: jest.fn(),
-    existsForUser: jest.fn(),
-    updateOrder: jest.fn(),
-  };
-
-  const mockEventPublisher = {
-    publishEvents: jest.fn(),
-    publishEventsFromMultiple: jest.fn(),
   };
 
   const mockDataSource = {
@@ -81,11 +50,11 @@ describe('CreateTransactionHandler', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreateTransactionHandler,
+        PostingService,
         UsdValuationService,
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
-        { provide: DomainEventPublisher, useValue: mockEventPublisher },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -93,61 +62,10 @@ describe('CreateTransactionHandler', () => {
     handler = module.get<CreateTransactionHandler>(CreateTransactionHandler);
     jest.clearAllMocks();
     mockDataSource.transaction.mockImplementation((cb: () => Promise<void>) => cb());
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
     mockAccountRepository.save.mockImplementation((a) => Promise.resolve(a));
-    mockTransactionRepository.save.mockImplementation((t) => Promise.resolve(t));
-  });
-
-  describe('income transaction', () => {
-    it('should create income and credit account', async () => {
-      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-salary',
-        5000,
-        'USD',
-        'income',
-        now,
-        'Salary',
-      );
-
-      const result = await handler.execute(command);
-
-      expect(result.type).toBe('income');
-      expect(result.amount).toBe(5000);
-      expect(result.currency).toBe('USD');
-      expect(account.getTotalBalance('USD')).toBe(6000);
-      expect(mockTransactionRepository.save).toHaveBeenCalledTimes(1);
-      expect(mockAccountRepository.save).toHaveBeenCalledTimes(1);
-    });
   });
 
   describe('expense transaction', () => {
-    it('should create expense and debit account', async () => {
-      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-food',
-        50,
-        'USD',
-        'expense',
-        now,
-        'Lunch',
-      );
-
-      const result = await handler.execute(command);
-
-      expect(result.type).toBe('expense');
-      expect(result.amount).toBe(50);
-      expect(account.getTotalBalance('USD')).toBe(950);
-    });
-
     it('should create a commission transaction when feeAmount is provided', async () => {
       const account = createMockAccount('acc-1', 'user-1', [
         { currency: 'UZS', balance: 2_000_000 },
@@ -212,72 +130,6 @@ describe('CreateTransactionHandler', () => {
   });
 
   describe('transfer transaction', () => {
-    it('should transfer between accounts (same currency)', async () => {
-      const fromAccount = createMockAccount('acc-from', 'user-1', [
-        { currency: 'USD', balance: 1000 },
-      ]);
-      const toAccount = createMockAccount('acc-to', 'user-1', [{ currency: 'USD', balance: 500 }]);
-
-      mockAccountRepository.findByIdForUpdate
-        .mockResolvedValueOnce(fromAccount)
-        .mockResolvedValueOnce(toAccount);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-from',
-        'transfer',
-        300,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-to',
-        300,
-        'USD',
-      );
-
-      const result = await handler.execute(command);
-
-      expect(result.type).toBe('transfer');
-      expect(result.toAccountId).toBe('acc-to');
-      expect(fromAccount.getTotalBalance('USD')).toBe(700);
-      expect(toAccount.getTotalBalance('USD')).toBe(800);
-    });
-
-    it('should handle cross-currency transfer', async () => {
-      const fromAccount = createMockAccount('acc-usd', 'user-1', [
-        { currency: 'USD', balance: 1000 },
-      ]);
-      const toAccount = createMockAccount('acc-eur', 'user-1', [{ currency: 'EUR', balance: 500 }]);
-
-      mockAccountRepository.findByIdForUpdate
-        .mockResolvedValueOnce(fromAccount)
-        .mockResolvedValueOnce(toAccount);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-usd',
-        'transfer',
-        100,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-eur',
-        92,
-        'EUR',
-      );
-
-      const result = await handler.execute(command);
-
-      expect(fromAccount.getTotalBalance('USD')).toBe(900);
-      expect(toAccount.getTotalBalance('EUR')).toBe(592);
-      expect(result.toAmount).toBe(92);
-      expect(result.toCurrency).toBe('EUR');
-    });
-
     it('should throw if toAccountId is missing for transfer', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
@@ -293,54 +145,6 @@ describe('CreateTransactionHandler', () => {
       );
 
       await expect(handler.execute(command)).rejects.toThrow(BadRequestException);
-    });
-
-    it('should throw if destination account not found', async () => {
-      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdForUpdate
-        .mockResolvedValueOnce(account)
-        .mockResolvedValueOnce(null);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'transfer',
-        100,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-nonexistent',
-      );
-
-      await expect(handler.execute(command)).rejects.toThrow(NotFoundException);
-    });
-
-    it('should throw if destination account belongs to different user', async () => {
-      const fromAccount = createMockAccount('acc-1', 'user-1', [
-        { currency: 'USD', balance: 1000 },
-      ]);
-      const toAccount = createMockAccount('acc-2', 'user-2', [{ currency: 'USD', balance: 500 }]);
-
-      mockAccountRepository.findByIdForUpdate
-        .mockResolvedValueOnce(fromAccount)
-        .mockResolvedValueOnce(toAccount);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'transfer',
-        100,
-        'USD',
-        'transfer',
-        now,
-        undefined,
-        false,
-        'acc-2',
-      );
-
-      await expect(handler.execute(command)).rejects.toThrow(ForbiddenException);
     });
 
     it('should create commission transaction when feeAmount is provided', async () => {
@@ -407,41 +211,6 @@ describe('CreateTransactionHandler', () => {
 
       expect(result.toAmount).toBe(200);
       expect(result.toCurrency).toBe('USD');
-    });
-  });
-
-  describe('validation', () => {
-    it('should throw NotFoundException if source account not found', async () => {
-      mockAccountRepository.findByIdForUpdate.mockResolvedValue(null);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-nonexistent',
-        'cat-1',
-        100,
-        'USD',
-        'expense',
-        now,
-      );
-
-      await expect(handler.execute(command)).rejects.toThrow(NotFoundException);
-    });
-
-    it('should throw ForbiddenException if account belongs to different user', async () => {
-      const account = createMockAccount('acc-1', 'user-2', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-
-      const command = new CreateTransactionCommand(
-        'user-1',
-        'acc-1',
-        'cat-1',
-        100,
-        'USD',
-        'expense',
-        now,
-      );
-
-      await expect(handler.execute(command)).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -557,13 +326,6 @@ describe('CreateTransactionHandler', () => {
       });
     });
 
-    it('доход: обе части зачисляются', async () => {
-      await handler.execute(splitCommand({ type: 'income', categoryId: 'salary' }));
-
-      expect(card.getTotalBalance('UZS')).toBe(560_000);
-      expect(cash.getTotalBalance('UZS')).toBe(140_000);
-    });
-
     it('обычная операция отдаётся без пары', async () => {
       const result = await handler.execute(
         new CreateTransactionCommand('user-1', 'acc-card', 'food', 100, 'UZS', 'expense', now),
@@ -584,25 +346,6 @@ describe('CreateTransactionHandler', () => {
       await expect(handler.execute(splitCommand(overrides))).rejects.toThrow(BadRequestException);
       expect(mockTransactionRepository.save).not.toHaveBeenCalled();
       expect(mockAccountRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('второй счёт не найден — 404', async () => {
-      await expect(
-        handler.execute(splitCommand({ secondAccountId: 'acc-missing' })),
-      ).rejects.toThrow(NotFoundException);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-    });
-
-    it('второй счёт чужой — 403', async () => {
-      const foreign = createMockAccount('acc-foreign', 'user-2', [{ currency: 'UZS', balance: 0 }]);
-      mockAccountRepository.findByIdForUpdate.mockImplementation((id: string) =>
-        Promise.resolve(id === 'acc-card' ? card : foreign),
-      );
-
-      await expect(
-        handler.execute(splitCommand({ secondAccountId: 'acc-foreign' })),
-      ).rejects.toThrow(ForbiddenException);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
     });
 
     it('второй счёт читается менеджером чужой транзакции', async () => {

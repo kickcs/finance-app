@@ -5,7 +5,7 @@ import {
   BalanceCalculationService,
   type BalanceAffectingRow,
 } from '../../../domain/services/balance-calculation.service';
-import { BalanceLedger, type BalanceDelta } from '../../bulk/balance-ledger';
+import { BalanceLedger, type BalanceDelta } from '../../posting/balance-ledger';
 import { snapshotRow } from '../../bulk/bulk-row-state';
 import { appendTag, hasTag, normalizeTag } from './bulk-tag';
 
