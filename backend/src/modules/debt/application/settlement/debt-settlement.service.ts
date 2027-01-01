@@ -20,6 +20,7 @@ import { planOffset, planPayment } from './settlement-plan';
 import type { SettlementDeps } from './settlement-deps';
 import {
   loadOpenDebt,
+  lockPaymentAccounts,
   toSettlementDebt,
   writeDebtPayment,
   writeOffsetParts,
@@ -92,6 +93,7 @@ export class DebtSettlementService {
         excessCategoryId,
         work,
       });
+      await lockPaymentAccounts(manager, [debt], accountId, work);
       const writer = this.writer(manager, userId);
       const written = await writeDebtPayment(writer, {
         debt,

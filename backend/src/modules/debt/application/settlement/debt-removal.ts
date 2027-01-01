@@ -3,7 +3,7 @@ import type { Debt } from '../../domain/aggregates/debt';
 import { runInTransaction } from '../../../../shared/infrastructure/run-in-transaction';
 import { loadOwnedDebt, lockDebts } from '../debt-lock';
 import { recordIdsOf } from '../linked-records';
-import { lockRecordsWithAccounts } from '../record-locks';
+import { expensePartsOf, lockRecordsWithAccounts } from '../record-locks';
 import type { SettlementDeps } from './settlement-deps';
 import { deleteRecords, reverseSettlement } from './settlement-reversal';
 
@@ -54,12 +54,15 @@ async function recordsOfSettlements(
   return rows.map((row) => row.id);
 }
 
-/** Исходная запись чека общая для долгов разделения: уходит только вместе с последним из них. */
-async function ownsSourceTransaction(manager: EntityManager, debt: Debt): Promise<boolean> {
-  if (!debt.sourceTransactionId) return false;
+/** Расход общий для долгов участников, на какой бы части оплаты они ни были: уходит с последним. */
+async function isLastParticipant(manager: EntityManager, debt: Debt): Promise<boolean> {
+  const parts = await expensePartsOf(manager, debt.sourceTransactionId);
+  if (parts.length === 0) return false;
   const [{ exists }] = await manager.query<{ exists: boolean }[]>(
-    'SELECT EXISTS(SELECT 1 FROM debts WHERE source_transaction_id = $1 AND id <> $2) AS exists',
-    [debt.sourceTransactionId, debt.id],
+    `SELECT EXISTS(
+       SELECT 1 FROM debts WHERE source_transaction_id = ANY($1::uuid[]) AND id <> $2
+     ) AS exists`,
+    [parts.map((part) => part.id), debt.id],
   );
   return !exists;
 }
@@ -87,7 +90,7 @@ async function remainingRecords(
   debt: Debt,
   keepSource: boolean,
 ): Promise<string[]> {
-  const withExpense = !keepSource && (await ownsSourceTransaction(manager, debt));
+  const withExpense = !keepSource && (await isLastParticipant(manager, debt));
 
   // Один запрос заодно убирает дубли и уже удалённые записи.
   const rows = await manager.query<{ id: string }[]>(

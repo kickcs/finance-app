@@ -1981,6 +1981,96 @@ describe('Расчёт по долгу: параллельные расчёты'
     });
   });
 
+  describe('порядок замков', () => {
+    /**
+     * Чужая операция запирает две строки по id: меньшую — до действия, большую — когда оно уже
+     * идёт. Действие, которое берёт их в другом порядке, ждало бы её по кругу.
+     */
+    async function besideOrdered(table: string, ids: string[], action: () => Promise<unknown>) {
+      const [low, high] = [...ids].sort();
+      const runner = ctx.dataSource.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      const lock = (id: string) =>
+        runner.query(`SELECT id FROM ${table} WHERE id = $1 FOR NO KEY UPDATE`, [id]);
+      try {
+        await lock(low);
+        const outcome = Promise.allSettled([action()]);
+        await sleep(300);
+        await lock(high);
+        await runner.commitTransaction();
+        return (await outcome)[0];
+      } finally {
+        if (runner.isTransactionActive) await runner.rollbackTransaction();
+        await runner.release();
+      }
+    }
+
+    /** Отработка двух долгов: старший — на счёте с большим id, и его записи идут первыми. */
+    const workedOff = async () => {
+      const accounts = [ctx.accountId, ctx.secondAccountId];
+      const [low, high] = [...accounts].sort();
+      const input = { debtType: 'given', amount: 300 } as const;
+      const debtIds = [
+        await createDebt(ctx, { ...input, accountId: high, createdAt: new Date('2026-10-01') }),
+        await createDebt(ctx, { ...input, accountId: low, createdAt: new Date('2026-10-02') }),
+      ];
+      const closeWithWork = () =>
+        ctx.commandBus.execute<CloseAllDebtsCommand, CloseAllResult>(
+          new CloseAllDebtsCommand(ctx.userId, {
+            debtIds,
+            accountId: ctx.accountId,
+            date: DATE,
+            forgiveRemainder: false,
+            work: { categoryId: 'other_expense' },
+          }),
+        );
+      return { accounts, debtIds, high, closeWithWork };
+    };
+    const closedOf = async (debtIds: string[]) =>
+      Promise.all(debtIds.map(async (id) => (await debtOf(ctx, id)).isClosed));
+
+    it('«Закрыть все» отработкой по двум счетам дожидается чужой операции', async () => {
+      const { accounts, debtIds, closeWithWork } = await workedOff();
+
+      const outcome = await besideOrdered('accounts', accounts, closeWithWork);
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await closedOf(debtIds)).toEqual([true, true]);
+    });
+
+    it('отмена расчёта по двум счетам дожидается чужой операции', async () => {
+      const { accounts, debtIds, high, closeWithWork } = await workedOff();
+      const { settlementId } = await closeWithWork();
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ settlementId, accountId: high }, { createdAt: new Date('2026-10-25') });
+
+      const outcome = await besideOrdered('accounts', accounts, () => reverse(settlementId));
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await closedOf(debtIds)).toEqual([false, false]);
+      expect(await recordsOfSettlement(ctx, settlementId)).toHaveLength(0);
+    });
+
+    it('отмена запирает записи расчёта по id, в каком бы порядке их ни создали', async () => {
+      const debtId = await createDebt(ctx, { debtType: 'given', amount: 300 });
+      const { settlementId } = await ctx.commandBus.execute<PayDebtCommand, PayResult>(
+        new PayDebtCommand(ctx.userId, debtId, 350, ctx.accountId, DATE, false, 'other_income'),
+      );
+      const ids = (await recordsOfSettlement(ctx, settlementId)).map((record) => record.id).sort();
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ id: ids[1] }, { createdAt: new Date('2026-10-25') });
+
+      const outcome = await besideOrdered('transactions', ids, () => reverse(settlementId));
+
+      expect(outcome.status).toBe('fulfilled');
+      expect(await debtOf(ctx, debtId)).toMatchObject({ remainingAmount: 300, isClosed: false });
+      expect(await balanceOf(ctx, ctx.accountId)).toBe(INITIAL_BALANCE - 300);
+    });
+  });
+
   describe('удаление долга', () => {
     it('долг, исчезнувший за время ожидания блокировки, — 404, а не молчаливый успех', async () => {
       const debtId = await createDebt(ctx, { debtType: 'given', amount: 300 });

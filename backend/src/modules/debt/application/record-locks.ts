@@ -43,6 +43,15 @@ export function findRecordParts(
   ]);
 }
 
+/** Части расхода, из которого выделен Долг: участники бывают на любой из них. */
+export async function expensePartsOf(
+  manager: EntityManager,
+  sourceTransactionId: string | null,
+): Promise<LedgerRecord[]> {
+  const expense = sourceTransactionId && (await findRecord(manager, sourceTransactionId));
+  return expense ? findRecordParts(manager, expense) : [];
+}
+
 /**
  * Запирает записи, потом их счета и `accountIds` — каждое по id и до первого изменения. Взятые по
  * ходу правок, те же замки шли бы в разном порядке, и две операции ждали бы друг друга по кругу.
