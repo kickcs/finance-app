@@ -2,7 +2,6 @@ import { computed, toValue, type MaybeRefOrGetter } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { debtQueryKeys } from './queryKeys';
 import { debtsApi } from './debtsApi';
-import { useDebtMutations } from './useDebtMutations';
 import type { DebtStatus } from '../model/types';
 
 export interface UseDebtsOptions {
@@ -35,7 +34,6 @@ export function useDebts(userId: MaybeRefOrGetter<string | null>, options: UseDe
   });
 
   const debts = computed(() => data.value ?? []);
-  const { createDebt, updateDebt, deleteDebt } = useDebtMutations(userId);
 
   return {
     debts,
@@ -44,9 +42,6 @@ export function useDebts(userId: MaybeRefOrGetter<string | null>, options: UseDe
     /** Ответа по этому ключу ещё не было — в том числе пока запрос выключен. */
     isPending,
     error,
-    createDebt,
-    updateDebt,
-    deleteDebt,
     refetch,
   };
 }

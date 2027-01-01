@@ -2,19 +2,14 @@ import { computed, ref, type MaybeRefOrGetter, toValue } from 'vue';
 import {
   useDebtMutations,
   useDebtFormModel,
-  buildDebtName,
-  debtCategoryId,
-  debtTransactionType,
+  debtsApi,
   getDebtSplit,
   type Debt,
   type DebtFormFields,
   type DebtUpdate,
 } from '@/entities/debt';
-import { transactionsApi } from '@/entities/transaction';
 import { operationDay, operationMoment } from '@/shared/lib/date';
-import type { Transaction } from '@/shared/api/database.types';
-import { queryClient } from '@/shared/api/queryClient';
-import { invalidateTransactionRelated, invalidateAccountRelated } from '@/shared/api/invalidation';
+import { getServerErrorMessage } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
 import { useHaptics } from '@/shared/lib/haptics';
 
@@ -45,7 +40,7 @@ export function useEditDebt(
   const { toast } = useToast();
   const { trigger } = useHaptics();
 
-  const { fields, original, isValid, isDirty, changed, updateField, reset } = useDebtFormModel({
+  const { fields, isValid, isDirty, changed, updateField, reset } = useDebtFormModel({
     initial: () => toFormFields(toValue(debt)),
     // Счёт нельзя обнулить у долга, за которым стоит операция: ей некуда лечь.
     requiresAccount: () => !!toValue(debt)?.transaction_id,
@@ -92,22 +87,13 @@ export function useEditDebt(
     if (!d || !isValid.value || !isDirty.value) return false;
 
     isSubmitting.value = true;
-    let transactionSaved = false;
     try {
       const f = fields.value;
       const c = changed.value;
       const updates: DebtUpdate = {};
 
-      const nextType = canChangeDirection.value ? f.debt_type : original.value.debt_type;
-      const directionChanged = nextType !== original.value.debt_type;
-
       if (c.person_name !== undefined) updates.person_name = f.person_name;
-      // Имя собирается из направления и человека, поэтому его пересобирает
-      // любое из двух изменений.
-      if (c.person_name !== undefined || directionChanged) {
-        updates.name = buildDebtName(nextType, f.person_name);
-      }
-      if (directionChanged) updates.debt_type = nextType;
+      if (c.debt_type !== undefined && canChangeDirection.value) updates.debt_type = f.debt_type;
       // Остаток за суммой двигает сервер: правило «возвращённое остаётся
       // возвращённым» одно на всех, и клиенту его знать незачем.
       if (c.amount !== undefined) updates.total_amount = f.amount;
@@ -118,58 +104,23 @@ export function useEditDebt(
       }
       if (c.due_date !== undefined) updates.next_payment_date = f.due_date;
       if (c.account_id !== undefined) updates.account_id = f.account_id;
-      // Комиссию правит сервер: он же двигает её расходную запись.
       if (c.fee !== undefined && canChangeFee.value) updates.fee_amount = f.fee;
 
-      // Всё, что долг делит со своей операцией создания, едет одним патчем:
-      // за одно редактирование могли изменить и сумму, и счёт, и направление.
-      const transactionPatch: Partial<Transaction> = {};
-      if (updates.total_amount !== undefined) transactionPatch.amount = updates.total_amount;
-      if (updates.created_at !== undefined) transactionPatch.date = updates.created_at;
-      if (c.account_id !== undefined && f.account_id) transactionPatch.account_id = f.account_id;
-      if (directionChanged) {
-        // «Дал» — деньги ушли со счёта, «взял» — пришли. Категория идёт следом:
-        // по ней операция опознаётся как долговая в истории и аналитике.
-        transactionPatch.type = debtTransactionType(nextType);
-        transactionPatch.category_id = debtCategoryId(nextType);
+      // Долю участника меняет правка расхода: только она не даст долям его превысить.
+      if (d.source_transaction_id && c.amount !== undefined && getDebtSplit(d).paid === 0) {
+        await debtsApi.editSplit(d.source_transaction_id, {
+          update: [{ debt_id: d.id, amount: f.amount }],
+        });
       }
-
-      // Сначала операция, потом долг. Оборвётся посередине — долг останется
-      // прежним, форма грязной, и повтор доведёт дело до конца. Обратный
-      // порядок оставил бы долг «взял» поверх расхода по счёту, а такое из
-      // интерфейса уже не починить.
-      const uid = toValue(userId);
-      const transactionId = Object.keys(transactionPatch).length > 0 ? d.transaction_id : null;
-
-      if (transactionId) {
-        await transactionsApi.update(transactionId, transactionPatch);
-        transactionSaved = true;
-        if (uid) {
-          await Promise.all([
-            invalidateTransactionRelated(queryClient, uid),
-            invalidateAccountRelated(queryClient, uid),
-          ]);
-        }
-      }
-
       await updateDebt(d.id, updates);
-
-      // Инвалидация только метит кэш устаревшим — баланс на экране должен
-      // смениться сразу, поэтому активные запросы дёргаем принудительно.
-      if ((transactionId || updates.fee_amount !== undefined) && uid) {
-        await queryClient.refetchQueries({ type: 'active' });
-      }
 
       trigger('success');
       toast({ title: 'Долг обновлён' });
       return true;
-    } catch {
-      // Операция могла уже уехать — молчать об этом нельзя, иначе долг и
-      // история разойдутся незаметно.
+    } catch (e) {
       toast({
-        title: transactionSaved
-          ? 'Долг не обновлён, но операция уже изменена'
-          : 'Не удалось обновить долг',
+        title: 'Не удалось обновить долг',
+        description: getServerErrorMessage(e),
         variant: 'error',
       });
       return false;

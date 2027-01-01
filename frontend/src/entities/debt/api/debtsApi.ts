@@ -1,8 +1,15 @@
 import { http, HttpError } from '@/shared/api/http';
-import type { Debt, DebtInsert } from '@/shared/api/database.types';
+import type { Debt, DebtInsert, Transaction } from '@/shared/api/database.types';
+import {
+  transactionUpdatesToServer,
+  transformTransaction,
+  type TransactionResponse,
+  type TransactionUpdates,
+} from '@/entities/transaction/api/transactionsApi';
 import type {
   DebtsPaginatedCursor,
   DebtsFilters,
+  DebtDirection,
   DebtStatus,
   DebtUpdate,
   PaginatedDebtsResult,
@@ -107,6 +114,84 @@ interface CloseAllBackendResponse {
   paymentTransactionIds: string[];
 }
 
+/** Выдача Долга вместе с его операцией и комиссией. */
+export interface IssueDebtInput {
+  /** Id долга — он же ключ повтора. */
+  id: string;
+  /** Без операции деньги не двигаются. */
+  transaction_id: string | null;
+  debt_type: DebtDirection;
+  person_name: string;
+  amount: number;
+  currency: string;
+  account_id: string | null;
+  date: string;
+  /** По умолчанию «Долг от X» / «Долг для X». */
+  name?: string;
+  description?: string | null;
+  is_private?: boolean;
+  next_payment_date?: string | null;
+  /** Сверх суммы, отдельным связанным расходом. */
+  fee_amount?: number;
+}
+
+export interface IssuedDebt {
+  debt: Debt;
+  transaction: Transaction | null;
+}
+
+export interface SplitShareInput {
+  person_name: string;
+  amount: number;
+  /** По умолчанию «Долг от X». */
+  name?: string;
+}
+
+export interface SplitExpenseInput {
+  transaction: {
+    /** Id операции — он же ключ повтора. */
+    id: string;
+    account_id: string;
+    category_id: string;
+    /** При второй части — сумма первой. */
+    amount: number;
+    second_part?: { account_id: string; amount: number };
+    currency: string;
+    date: string;
+    description: string | null;
+  };
+  participants: SplitShareInput[];
+}
+
+/** Разница, а не полный состав: кого здесь нет, тот не меняется. */
+export interface SplitExpenseChanges {
+  /** Id нового долга придумывает клиент — повтор по нему ничего не задвоит. */
+  add?: (SplitShareInput & { id: string })[];
+  update?: { debt_id: string; person_name?: string; amount?: number }[];
+  remove?: string[];
+}
+
+export interface SplitExpenseResult {
+  transaction: Transaction;
+  debts: Debt[];
+}
+
+interface SplitExpenseBackendResponse {
+  transaction: TransactionResponse;
+  debts: DebtResponse[];
+}
+
+function transformSplitExpense(data: SplitExpenseBackendResponse): SplitExpenseResult {
+  return {
+    transaction: transformTransaction(data.transaction),
+    debts: data.debts.map(transformDebt),
+  };
+}
+
+function shareToServer(share: SplitShareInput) {
+  return { personName: share.person_name, amount: share.amount, name: share.name };
+}
+
 function transformDebt(debt: DebtResponse): Debt {
   return {
     id: debt.id,
@@ -188,6 +273,72 @@ export const debtsApi = {
       }
       throw error;
     }
+  },
+
+  /** Операция, Долг, комиссия и их связи одной записью: либо всё, либо ничего. */
+  async issue(input: IssueDebtInput): Promise<IssuedDebt> {
+    const data = await http.post<{ debt: DebtResponse; transaction: TransactionResponse | null }>(
+      '/debts/issue',
+      {
+        id: input.id,
+        transactionId: input.transaction_id ?? undefined,
+        debtType: input.debt_type,
+        personName: input.person_name,
+        amount: input.amount,
+        currency: input.currency,
+        accountId: input.account_id ?? undefined,
+        date: input.date,
+        name: input.name,
+        description: input.description,
+        isPrivate: input.is_private,
+        nextPaymentDate: input.next_payment_date,
+        feeAmount: input.fee_amount,
+      },
+    );
+    return {
+      debt: transformDebt(data.debt),
+      transaction: data.transaction && transformTransaction(data.transaction),
+    };
+  },
+
+  /** Расход и долги участников одной записью; без участников — обычный расход. */
+  async split({ transaction, participants }: SplitExpenseInput): Promise<SplitExpenseResult> {
+    const data = await http.post<SplitExpenseBackendResponse>('/debts/split', {
+      transaction: {
+        id: transaction.id,
+        accountId: transaction.account_id,
+        categoryId: transaction.category_id,
+        amount: transaction.amount,
+        currency: transaction.currency,
+        date: transaction.date,
+        description: transaction.description,
+        secondPart: transaction.second_part && {
+          accountId: transaction.second_part.account_id,
+          amount: transaction.second_part.amount,
+        },
+      },
+      participants: participants.map(shareToServer),
+    });
+    return transformSplitExpense(data);
+  },
+
+  /** Операция и состав участников одной записью; убранный участник расход не уносит. */
+  async editSplit(
+    transactionId: string,
+    { add, update, remove }: SplitExpenseChanges,
+    transaction?: TransactionUpdates,
+  ): Promise<SplitExpenseResult> {
+    const data = await http.patch<SplitExpenseBackendResponse>(`/debts/split/${transactionId}`, {
+      transaction: transaction && transactionUpdatesToServer(transaction),
+      add: add?.map((share) => ({ id: share.id, ...shareToServer(share) })),
+      update: update?.map((u) => ({
+        debtId: u.debt_id,
+        personName: u.person_name,
+        amount: u.amount,
+      })),
+      remove,
+    });
+    return transformSplitExpense(data);
   },
 
   async create(debt: DebtInsert): Promise<Debt> {

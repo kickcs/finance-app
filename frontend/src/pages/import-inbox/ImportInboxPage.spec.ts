@@ -16,7 +16,14 @@ import { mockCategoryResponses } from '@/test/mocks/handlers/categories';
 import { mockGivenDebtResponse, mockTakenDebtResponse } from '@/test/mocks/handlers/debts';
 import { mockPersonResponse } from '@/test/mocks/handlers/people';
 import { balanceResponse } from '@/test/fixtures/crypto';
-import { importCard, inboxItem, serveImports, type Body } from '@/test/fixtures/importInbox';
+import {
+  IMPORT_OCCURRED_AT,
+  importCard,
+  inboxItem,
+  serveImports,
+  type Body,
+} from '@/test/fixtures/importInbox';
+import { createDebtLedger } from '@/test/mocks/debtLedger';
 import ImportInboxPage from './ImportInboxPage.vue';
 import { importDraftStore } from './model/importDraftStore';
 
@@ -592,6 +599,50 @@ describe('ImportInboxPage: вопросы', () => {
       ['Коля', 'tx-2'],
     ]);
     expect(calls.confirms[0].body).toMatchObject({ transactionId: 'tx-2' });
+  });
+
+  describe('«В долг»', () => {
+    async function lendToIvan() {
+      const queryClient = createTestQueryClient();
+      await renderPage(null, { queryClient });
+      importDraftStore(queryClient)
+        .drafts.get('imp-1')!
+        .applyDebtAssign({ personName: 'Иван', fee: 5_000 });
+      await flushPromises();
+      await button(/^Записать: KORZINKA/).trigger('click');
+    }
+
+    it('долг и комиссия пишутся одним запросом с датой операции', async () => {
+      const calls = serveImports({ inbox: [inboxItem('imp-1', { amount: -305_000 })] });
+      const ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+      await lendToIvan();
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+
+      const [debt] = [...ledger.debts.values()];
+      expect(debt).toMatchObject({
+        personName: 'Иван',
+        totalAmount: 300_000,
+        feeAmount: 5_000,
+        createdAt: IMPORT_OCCURRED_AT,
+      });
+      expect(calls.confirms[0].body).toMatchObject({ transactionId: debt.transactionId });
+      expect(calls.transactions).toHaveLength(0);
+    });
+
+    it('ответ потерян: повтор закрывает импорт тем же долгом', async () => {
+      const calls = serveImports({ inbox: [inboxItem('imp-1')] });
+      const ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+      ledger.dropNext('after');
+      await lendToIvan();
+      await vi.waitFor(() => expect(rows('ready')[0]).toContain('Не удалось создать долг'));
+      expect(calls.confirms).toHaveLength(0);
+
+      await button('Повторить').trigger('click');
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      expect(ledger.debts.size).toBe(1);
+    });
   });
 
   it('профиль не загрузился: порог не меняем, иначе стёрли бы настройки главной', async () => {

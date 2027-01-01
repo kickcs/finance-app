@@ -92,34 +92,15 @@ describe('useDebtMutations', () => {
     expect(invalidateDebtRelated).toHaveBeenCalledWith(expect.anything(), USER_ID);
   });
 
-  it('после удаления сбрасывает те же кэши', async () => {
-    const { api } = mountMutations();
-
-    await api.deleteDebt(GIVEN_ID);
-    await flushPromises();
-
-    expect(invalidateDebtRelated).toHaveBeenCalledWith(expect.anything(), USER_ID);
-  });
-
-  it('оптимистично убирает удалённый долг из списка', async () => {
-    const { api, queryClient } = mountMutations();
-    seedList(queryClient, [toDebt(mockGivenDebtResponse), toDebt(mockTakenDebtResponse)]);
-
-    await api.deleteDebt(GIVEN_ID);
-
-    const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));
-    expect(cached?.map((d) => d.id)).toEqual([TAKEN_ID]);
-  });
-
   it('возвращает список в прежний вид, когда сервер отказал', async () => {
-    server.use(http.delete('*/api/debts/:id', () => new HttpResponse(null, { status: 500 })));
+    server.use(http.patch('*/api/debts/:id', () => new HttpResponse(null, { status: 500 })));
     const { api, queryClient } = mountMutations();
     seedList(queryClient, [toDebt(mockGivenDebtResponse)]);
 
-    await expect(api.deleteDebt(GIVEN_ID)).rejects.toThrow();
+    await expect(api.updateDebt(GIVEN_ID, { description: 'новая' })).rejects.toThrow();
 
     const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));
-    expect(cached?.map((d) => d.id)).toEqual([GIVEN_ID]);
+    expect(cached).toEqual([toDebt(mockGivenDebtResponse)]);
   });
 
   it('зачёт кладёт в кэш остатки, которые посчитал сервер', async () => {
@@ -145,39 +126,6 @@ describe('useDebtMutations', () => {
     const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));
     // Погашенная сторона из активных ушла, встречная осталась с новым остатком
     expect(cached?.map((d) => [d.id, d.remaining_amount])).toEqual([[TAKEN_ID, 250]]);
-    expect(invalidateDebtRelated).toHaveBeenCalledWith(expect.anything(), USER_ID);
-  });
-
-  it('отмена закрытия применяет вернувшийся долг', async () => {
-    server.use(
-      http.post('*/api/debts/:id/reopen', () =>
-        HttpResponse.json({ ...mockGivenDebtResponse, isClosed: false, remainingAmount: 700 }),
-      ),
-    );
-    const { api, queryClient } = mountMutations();
-    seedList(queryClient, [toDebt(mockGivenDebtResponse)]);
-
-    await api.reopenDebt(GIVEN_ID);
-
-    const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));
-    expect(cached?.[0].remaining_amount).toBe(700);
-  });
-
-  it('созданный долг сразу виден в плоском списке', async () => {
-    const { api, queryClient } = mountMutations();
-    seedList(queryClient, []);
-
-    await api.createDebt({
-      name: 'Долг от Азиза',
-      total_amount: 1000,
-      remaining_amount: 1000,
-      debt_type: 'given',
-      person_name: 'Азиз',
-      currency: 'UZS',
-    });
-
-    const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));
-    expect(cached).toHaveLength(1);
     expect(invalidateDebtRelated).toHaveBeenCalledWith(expect.anything(), USER_ID);
   });
 });

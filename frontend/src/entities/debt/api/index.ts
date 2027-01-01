@@ -4,10 +4,15 @@ export {
   type CloseAllResult,
   type CloseAllPreviewInput,
   type OffsetResult,
+  type IssuedDebt,
+  type SplitExpenseChanges,
+  type SplitExpenseResult,
+  type SplitShareInput,
   type WorkOffInput,
 } from './debtsApi';
 export { useDebts, type UseDebtsOptions } from './useDebts';
 export { useDebtMutations } from './useDebtMutations';
+export { useIssueDebt, type DebtToIssue } from './useIssueDebt';
 export { debtQueryKeys, type DebtQueryKeys } from './queryKeys';
 export {
   snapshotDebtCaches,

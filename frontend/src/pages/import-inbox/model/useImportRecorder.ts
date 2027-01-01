@@ -1,13 +1,12 @@
-import { toValue, type MaybeRefOrGetter } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
+import { toRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { useIssueDebt } from '@/entities/debt';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
 import { useCloseAllDebts } from '@/features/pay-debt/model/useCloseAllDebts';
 import type { CryptoRecordResult } from '@/features/add-crypto/model/useCryptoRecordSubmit';
-import { invalidateDebtRelated } from '@/shared/api/invalidation';
 import { getServerErrorMessage } from '@/shared/api/http';
 import { useToast } from '@/shared/ui';
-import { createCommissionTransaction, createDebtForImport } from './debtAssign';
+import { debtNetAmount } from './debtAssign';
 import type { RepaymentGroup } from './debtRepayment';
 import type { ImportDraft, ImportRecord } from './importDraft';
 import type { ImportDraftStore } from './importDraftStore';
@@ -39,10 +38,10 @@ export function useImportRecorder(options: {
   /** Куда записать переплату при возврате долга. */
   excessCategoryId: (group: RepaymentGroup) => string;
 }) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
   const { submitAndWait, submitQuietly, rollbackTransaction } = useSubmitTransaction();
   const { closeAllDebts } = useCloseAllDebts();
+  const { issueDebt } = useIssueDebt();
 
   /** Держит черновик занятым, пока идут шаги: второе нажатие и сбой посередине его не сломают. */
   async function run(
@@ -89,20 +88,25 @@ export function useImportRecorder(options: {
   ): Promise<string | null> {
     const { formData, debtAssign, debtFee, debtDirection } = draft;
     try {
-      const created = await createDebtForImport(userId, {
-        direction: debtDirection!,
-        personName: debtAssign.personName,
-        totalAmount: formData.amount,
-        fee: debtFee,
-        accountId,
-        currency: formData.currency,
-        dateMs: formData.date,
-        description: formData.description,
-      });
-      draft.record = { kind: 'transaction', transactionId: created.transactionId, accountId };
+      const { transaction } = await issueDebt(
+        userId,
+        {
+          debt_type: debtDirection!,
+          person_name: debtAssign.personName,
+          amount: debtNetAmount(formData.amount, debtFee),
+          fee: debtFee,
+          currency: formData.currency,
+          account_id: accountId,
+          date: new Date(formData.date).toISOString(),
+          description: formData.description || null,
+          moves_money: true,
+        },
+        toRef(draft, 'recordKey'),
+      );
+      draft.record = { kind: 'transaction', transactionId: transaction!.id, accountId };
       return null;
-    } catch {
-      return 'Не удалось создать долг';
+    } catch (e) {
+      return getServerErrorMessage(e) ?? 'Не удалось создать долг';
     }
   }
 
@@ -131,27 +135,6 @@ export function useImportRecorder(options: {
       siblingId: created.payment_sibling?.id ?? null,
     };
     return null;
-  }
-
-  // Комиссия идёт отдельной операцией после долга; её сбой долг не отменяет — только предупреждаем.
-  async function createCommission(draft: ImportDraft, userId: string) {
-    const record = draft.record!;
-    if (draft.debtFee <= 0 || record.commissionCreated) return;
-    try {
-      await createCommissionTransaction(userId, {
-        accountId: record.accountId,
-        amount: draft.debtFee,
-        currency: draft.formData.currency,
-        dateMs: draft.formData.date,
-      });
-      record.commissionCreated = true;
-    } catch {
-      toast({
-        title: 'Долг создан',
-        description: 'Не удалось записать комиссию — добавьте её вручную.',
-        variant: 'warning',
-      });
-    }
   }
 
   async function createSplitDebts(draft: ImportDraft, userId: string): Promise<string | null> {
@@ -198,11 +181,7 @@ export function useImportRecorder(options: {
             : await createTransaction(draft, userId, accountId, quiet);
           if (reason !== null) return fail(draft, reason || null);
         }
-        if (isDebt) {
-          await createCommission(draft, userId);
-          // После комиссии: иначе её списание со счёта не попадёт в кэш.
-          invalidateDebtRelated(queryClient, userId).catch(console.error);
-        } else if (draft.hasSplit) {
+        if (!isDebt && draft.hasSplit) {
           const reason = await createSplitDebts(draft, userId);
           if (reason) return fail(draft, reason);
         }

@@ -27,7 +27,6 @@ export interface ImportRecord {
   toAccountId?: string;
   /** Вторая часть оплаты с двух счетов — откат убирает её вместе с первой. */
   siblingId?: string | null;
-  commissionCreated?: boolean;
   /** `partial` — долги могли создаться не все: повтор сначала отменит операцию вместе с ними. */
   splitDebts?: 'created' | 'partial';
 }
@@ -61,6 +60,8 @@ export function createImportDraft(source: ImportedTransaction) {
   const status = ref<'idle' | 'saving' | 'done'>('idle');
   const error = ref<string | null>(null);
   const record = ref<ImportRecord | null>(null);
+  /** Ключ повтора: им черновик узнаёт запись, ответ на которую потерялся. */
+  const recordKey = ref<string | null>(null);
   /** Вопрос на момент начала записи: пока она идёт, строка не должна сменить группу. */
   const heldQuestion = ref<QuestionKind | null>(null);
   const isOnFullScreen = ref(false);
@@ -361,6 +362,7 @@ export function createImportDraft(source: ImportedTransaction) {
     status,
     error,
     record,
+    recordKey,
     heldQuestion,
     isOnFullScreen,
 

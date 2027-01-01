@@ -200,7 +200,7 @@ function transformDailyStatsEntry(entry: DailyStatsEntryResponse): DailyStatsEnt
 }
 
 // Response type from NestJS backend (camelCase)
-interface TransactionResponse {
+export interface TransactionResponse {
   id: string;
   userId: string;
   accountId: string;
@@ -230,7 +230,7 @@ interface TransactionResponse {
 }
 
 // Transform camelCase to snake_case
-function transformTransaction(tx: TransactionResponse): Transaction {
+export function transformTransaction(tx: TransactionResponse): Transaction {
   return {
     id: tx.id,
     user_id: tx.userId,
@@ -370,6 +370,28 @@ async function postOnce(body: Record<string, unknown>): Promise<TransactionRespo
   }
 }
 
+export function transactionUpdatesToServer(updates: TransactionUpdates) {
+  return {
+    accountId: updates.account_id,
+    categoryId: updates.category_id,
+    amount: updates.amount,
+    currency: updates.currency,
+    type: updates.type,
+    description: updates.description,
+    date: updates.date,
+    isDebtRelated: updates.is_debt_related,
+    debtId: updates.debt_id,
+    toAccountId: updates.to_account_id,
+    toAmount: updates.to_amount,
+    toCurrency: updates.to_currency,
+    // null снимает вторую часть, undefined (ключ пропадает из JSON) её не трогает.
+    secondPart: updates.second_part && {
+      accountId: updates.second_part.account_id,
+      amount: updates.second_part.amount,
+    },
+  };
+}
+
 export const transactionsApi = {
   async getAll(_userId: string, limit?: number): Promise<Transaction[]> {
     // Backend gets userId from JWT token
@@ -474,25 +496,10 @@ export const transactionsApi = {
   },
 
   async update(id: string, updates: TransactionUpdates): Promise<Transaction> {
-    const data = await http.patch<TransactionResponse>(`/transactions/${id}`, {
-      accountId: updates.account_id,
-      categoryId: updates.category_id,
-      amount: updates.amount,
-      currency: updates.currency,
-      type: updates.type,
-      description: updates.description,
-      date: updates.date,
-      isDebtRelated: updates.is_debt_related,
-      debtId: updates.debt_id,
-      toAccountId: updates.to_account_id,
-      toAmount: updates.to_amount,
-      toCurrency: updates.to_currency,
-      // null снимает вторую часть, undefined (ключ пропадает из JSON) её не трогает.
-      secondPart: updates.second_part && {
-        accountId: updates.second_part.account_id,
-        amount: updates.second_part.amount,
-      },
-    });
+    const data = await http.patch<TransactionResponse>(
+      `/transactions/${id}`,
+      transactionUpdatesToServer(updates),
+    );
     return transformTransaction(data);
   },
 
