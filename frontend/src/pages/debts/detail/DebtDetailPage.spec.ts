@@ -718,7 +718,9 @@ describe('DebtDetailPage', () => {
 
       // Без шторки и подтверждения: весь остаток на счёт долга, сумму считает сервер.
       expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
-      expect(bodies).toEqual([{ debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1' }]);
+      expect(bodies).toEqual([
+        { id: expect.any(String), debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1' },
+      ]);
       expect(strayPayments).toEqual([]);
 
       expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
@@ -795,7 +797,12 @@ describe('DebtDetailPage', () => {
 
       // 10 000 из 30 000: долг остаётся открытым, шторка закрылась, экран — тот же.
       expect(bodies).toEqual([
-        { debtIds: [mockGivenDebtResponse.id], accountId: 'acc-1', paymentAmount: 10000 },
+        {
+          id: expect.any(String),
+          debtIds: [mockGivenDebtResponse.id],
+          accountId: 'acc-1',
+          paymentAmount: 10000,
+        },
       ]);
       expect(findInBody('[data-testid="settle-sheet"]')).toBeNull();
       expect(currentRouter!.currentRoute.value.name).toBe('debt-detail');
@@ -814,6 +821,7 @@ describe('DebtDetailPage', () => {
 
       expect(bodies).toEqual([
         {
+          id: expect.any(String),
           debtIds: [mockGivenDebtResponse.id],
           accountId: 'acc-1',
           paymentAmount: 0,

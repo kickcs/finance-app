@@ -1,6 +1,6 @@
-import { toRef, toValue, type MaybeRefOrGetter } from 'vue';
-import { useIssueDebt, useRecordEntry, type RecordedEntry } from '@/entities/debt';
-import type { ImportedTransaction } from '@/entities/imported-transaction';
+import { toValue, type MaybeRefOrGetter } from 'vue';
+import { useIssueDebt, type RecordedEntry } from '@/entities/debt';
+import { importRecordKey, type ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { useCloseAllDebts } from '@/features/pay-debt/model/useCloseAllDebts';
@@ -40,7 +40,6 @@ export function useImportRecorder(options: {
   const { recordSplit } = useSplitRecorder();
   const { closeAllDebts } = useCloseAllDebts();
   const { issueDebt } = useIssueDebt();
-  const { findRecorded } = useRecordEntry();
 
   /** Держит черновик занятым, пока идут шаги: второе нажатие и сбой посередине его не сломают. */
   async function run(
@@ -80,9 +79,13 @@ export function useImportRecorder(options: {
     }
   }
 
-  /** Под ключом черновика могла лежать и прежняя запись: импорт закрывает именно она. */
+  /**
+   * Под ключом импорта могла лежать и прежняя запись: импорт закрывает именно она. Закрыть его
+   * записью без операции нельзя — тогда `draft.record` пуст, а о ней уже сказал тост.
+   */
   function logRecorded(draft: ImportDraft, { transaction }: RecordedEntry) {
-    const { id, account_id, to_account_id } = transaction!;
+    if (!transaction) return;
+    const { id, account_id, to_account_id } = transaction;
     draft.record = {
       kind: 'transaction',
       transactionId: id,
@@ -107,7 +110,7 @@ export function useImportRecorder(options: {
           description: formData.description || null,
           moves_money: true,
         },
-        toRef(draft, 'recordKey'),
+        importRecordKey(draft.item.id),
       );
       logRecorded(draft, recorded);
       return null;
@@ -123,7 +126,7 @@ export function useImportRecorder(options: {
     quiet: boolean,
   ): Promise<string | null> {
     const { formData, split } = draft;
-    const key = toRef(draft, 'recordKey');
+    const key = importRecordKey(draft.item.id);
     try {
       const isSplit = formData.type === 'expense' && split.shares.length > 0;
       const recorded = isSplit
@@ -148,7 +151,7 @@ export function useImportRecorder(options: {
           draft.hasDebtAssign && draft.debtDirection
             ? await createDebt(draft, userId)
             : await createTransaction(draft, userId, quiet);
-        if (reason !== null) return fail(draft, reason || null);
+        if (reason !== null || !draft.record) return fail(draft, reason || null);
       }
       const outcome = await confirm(draft);
       if (outcome === 'unconfirmed' && !quiet) {
@@ -179,29 +182,25 @@ export function useImportRecorder(options: {
   /** Проводит импорт как возврат долга одного человека. */
   function repay(draft: ImportDraft, group: RepaymentGroup): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
-      const earlier = draft.record ? null : await findRecorded(toRef(draft, 'recordKey'));
-      if (earlier) {
-        logRecorded(draft, earlier);
-        return confirm(draft);
-      }
       if (!draft.record) {
         const { accountId } = draft.formData;
         if (!accountId) return fail(draft, 'Выберите счёт для транзакции');
-        let transactionId: string | null = null;
-        const ok = await closeAllDebts(group.debts, accountId, userId, {
+        const key = importRecordKey(draft.item.id);
+        const payment = await closeAllDebts(group.debts, accountId, userId, key, {
           paymentAmount: draft.bankAmount,
           // Округлили вверх — разница отдельной записью «подарок»; вниз — мелкий хвост прощаем.
           excessCategoryId: group.difference > 0 ? options.excessCategoryId(group) : undefined,
           forgiveRemainder: group.isNearMatch && group.difference < 0,
           transactionDate: draft.item.occurred_at ?? undefined,
-          onTransactionCreated: (id) => {
-            transactionId = id;
-          },
           skipSuccessToast: true,
           errorToastTitle: 'Не удалось провести платёж',
         });
-        if (!ok || !transactionId) return 'failed';
-        draft.record = { kind: 'repayment', transactionId, accountId };
+        if (payment?.earlier) {
+          logRecorded(draft, payment.earlier);
+          return draft.record ? confirm(draft) : 'failed';
+        }
+        if (!payment?.transactionId) return 'failed';
+        draft.record = { kind: 'repayment', transactionId: payment.transactionId, accountId };
       }
       return closeRepayment(draft);
     });

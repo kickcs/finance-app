@@ -2,9 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
-import { renderWithProviders } from '@/test/test-utils';
+import { clearLocalStorage, renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
-import { importRecordKey } from '@/entities/imported-transaction';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { operationDay } from '@/shared/lib/date';
@@ -949,14 +948,72 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
     ledger.dropNext('after');
     await wizard.handleSubmit();
     const [expense] = [...ledger.expenses.values()];
-    expect(importRecordKey('imp-1').value).toBe(expense.id);
 
     const { wizard: rescanned } = await readyWizard(ledger, 'imp-1');
     await rescanned.handleSubmit();
 
     expect(ledger.expenses.size).toBe(1);
     expect(confirms).toEqual([expect.objectContaining({ transactionId: expense.id })]);
-    expect(importRecordKey('imp-1').value).toBeNull();
+  });
+
+  describe('черновик чека продолжают из импорта', () => {
+    beforeEach(() => {
+      server.use(
+        http.post('*/api/telegram-import/inbox/:id/confirm', () =>
+          HttpResponse.json({ success: true, counterpartId: null }),
+        ),
+      );
+    });
+    afterEach(clearLocalStorage);
+
+    /** Чек записан, но ответ потерян; экран закрыли, черновик остался. */
+    async function loseReceipt(importedId: string | null) {
+      const { wizard, ledger } = await readyWizard(undefined, importedId);
+      wizard.currentStep.value = 2;
+      ledger.dropNext('after');
+      await wizard.handleSubmit();
+      closeLast();
+      return ledger;
+    }
+
+    function resume(importedId: string | null) {
+      const wizard = mountComposable(() =>
+        useReceiptWizard(
+          () => USER_ID,
+          () => importedId,
+        ),
+      );
+      wizard.restoreDraft();
+      return wizard;
+    }
+
+    const closeLast = () => wrappers.pop()!.unmount();
+
+    it('обычный чек: второго расхода нет', async () => {
+      const ledger = await loseReceipt(null);
+      const wizard = resume('imp-1');
+      await wizard.handleSubmit();
+
+      expect(wizard.isSuccess.value).toBe(true);
+      expect(ledger.expenses.size).toBe(1);
+    });
+
+    it('чек к другому импорту: две операции не склеились в одну', async () => {
+      const ledger = await loseReceipt('imp-1');
+      await resume('imp-2').handleSubmit();
+
+      expect(ledger.expenses.size).toBe(2);
+    });
+
+    it('чек к другому импорту, который успели открыть с Главной, — всё ещё чужой', async () => {
+      const ledger = await loseReceipt('imp-1');
+      resume(null).formData.value.description = 'правка';
+      await flushPromises();
+      closeLast();
+      await resume('imp-2').handleSubmit();
+
+      expect(ledger.expenses.size).toBe(2);
+    });
   });
 
   it('другой чек после сбоя пишется отдельно от прежнего', async () => {

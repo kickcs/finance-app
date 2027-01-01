@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils';
 import type { QueryClient } from '@tanstack/vue-query';
 import { createTestQueryClient, renderWithProviders, mockUser } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
+import type { RecordKey } from '@/shared/api/recordOnce';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { accountQueryKeys } from '@/entities/account';
 import { useToast } from '@/shared/lib/composables/useToast';
@@ -22,7 +23,7 @@ const given: DebtToIssue = {
   moves_money: true,
 };
 
-const key = ref<string | null>(null);
+const key: RecordKey = ref(null);
 let queryClient: QueryClient;
 let ledger: ReturnType<typeof createDebtLedger>;
 let wrapper: ReturnType<typeof renderWithProviders>;

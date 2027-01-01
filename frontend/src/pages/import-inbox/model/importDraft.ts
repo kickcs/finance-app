@@ -1,7 +1,7 @@
 import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue';
 import type { AccountWithBalances } from '@/entities/account';
 import type { Category } from '@/entities/category';
-import { importRecordKey, type ImportedTransaction } from '@/entities/imported-transaction';
+import type { ImportedTransaction } from '@/entities/imported-transaction';
 import {
   useTransactionForm,
   type TransactionFormData,
@@ -60,7 +60,6 @@ export function createImportDraft(source: ImportedTransaction) {
   const status = ref<'idle' | 'saving' | 'done'>('idle');
   const error = ref<string | null>(null);
   const record = ref<ImportRecord | null>(null);
-  const recordKey = importRecordKey(source.id);
   /** Вопрос на момент начала записи: пока она идёт, строка не должна сменить группу. */
   const heldQuestion = ref<QuestionKind | null>(null);
   const isOnFullScreen = ref(false);
@@ -359,7 +358,6 @@ export function createImportDraft(source: ImportedTransaction) {
     status,
     error,
     record,
-    recordKey,
     heldQuestion,
     isOnFullScreen,
 

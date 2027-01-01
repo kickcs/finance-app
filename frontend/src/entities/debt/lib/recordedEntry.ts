@@ -5,10 +5,12 @@ import { operationDay } from '@/shared/lib/date';
 import { formatCurrency, roundAmount } from '@/shared/lib/format/currency';
 import { DEBT_DIRECTION_DISPLAY, maskDebtName } from '../model/types';
 
-/** Записанное под одним ключом: операция, расход с участниками, выдача или Долг без операции. */
+/** Записанное под одним ключом: операция, расход с участниками, Долг с операцией или без, Расчёт. */
 export interface RecordedEntry {
   transaction: Transaction | null;
   debts: Debt[];
+  /** Есть только у Расчёта; `transaction` тогда — его платёж, а `debts` — задетые долги. */
+  settlement_id?: string | null;
 }
 
 type WantedDebt = Pick<Debt, 'debt_type' | 'person_name' | 'total_amount' | 'currency'> &
@@ -18,6 +20,8 @@ type WantedDebt = Pick<Debt, 'debt_type' | 'person_name' | 'total_amount' | 'cur
 export interface WantedEntry {
   transaction: Omit<TransactionInsert, 'user_id'> | null;
   debts: WantedDebt[];
+  /** Чего в ответе сервера не будет: при повторе сравниваем с отправленным раньше. */
+  unseen?: { name: string; value: string };
 }
 
 type PaymentPart = { account_id: string; amount: number } | null | undefined;
@@ -34,11 +38,11 @@ function operationFacts(tx: Omit<TransactionInsert, 'user_id'>, second: PaymentP
   return [
     tx.type,
     tx.account_id,
-    tx.category_id,
     roundAmount(tx.amount, tx.currency),
     tx.currency,
-    (tx.description ?? '').trim(),
     operationDay(tx.date),
+    // У начальной позиции категорию и описание задаёт сервер.
+    tx.type !== 'adjustment' && [tx.category_id, (tx.description ?? '').trim()],
     second && [second.account_id, roundAmount(second.amount, tx.currency)],
     tx.type === 'transfer' && [
       tx.to_account_id,
@@ -83,9 +87,28 @@ export function isSameEntry({ transaction, debts }: RecordedEntry, wanted: Wante
   );
 }
 
-/** Записано не то, что сейчас в форме: называем записанное и где его исправить. */
-export function alreadyRecordedToast({ transaction, debts }: RecordedEntry): ToastOptions {
-  const own = transaction?.is_debt_related ? null : transaction;
+function settlementText({ transaction, debts }: RecordedEntry): string {
+  const people = [...new Set(debts.map(maskDebtName))].join(', ');
+  // По нескольким долгам сервер называет лишь один из платежей — сумма вышла бы неполной.
+  const isSumKnown = transaction && debts.length === 1 && !debts[0].is_private;
+  return isSumKnown
+    ? `Платёж ${formatCurrency(transaction.amount, transaction.currency)}: ${people}`
+    : `Расчёт: ${people}`;
+}
+
+/**
+ * Записано не то, что сейчас в форме: называем записанное и где его исправить. `inDoubt` — что могло
+ * остаться от прежней попытки, хотя остальное совпало.
+ */
+export function alreadyRecordedToast(entry: RecordedEntry, inDoubt?: string): ToastOptions {
+  const { transaction, debts, settlement_id } = entry;
+  const base = { title: 'Уже записано', variant: 'warning' as const };
+  if (settlement_id) {
+    return { ...base, description: `${settlementText(entry)}. Изменить можно в «Долгах»` };
+  }
+  // У начальной позиции это поле — знак корректировки, а не связь с долгом.
+  const isDebtSide = transaction?.is_debt_related && transaction.type !== 'adjustment';
+  const own = isDebtSide ? null : transaction;
   const names = debts.map(maskDebtName).join(', ');
   const what = own
     ? `${TYPE_NAMES[own.type]} ${formatCurrency(paymentTotal(own), own.currency)}` +
@@ -97,9 +120,6 @@ export function alreadyRecordedToast({ transaction, debts }: RecordedEntry): Toa
             `${formatCurrency(debt.total_amount, debt.currency)}: ${maskDebtName(debt)}`,
         )
         .join(', ');
-  return {
-    title: 'Уже записано',
-    description: `${what}. Изменить можно в ${own ? '«Истории»' : '«Долгах»'}`,
-    variant: 'warning',
-  };
+  const action = inDoubt ? `${inDoubt} могла остаться прежней, проверьте` : 'Изменить можно';
+  return { ...base, description: `${what}. ${action} в ${own ? '«Истории»' : '«Долгах»'}` };
 }

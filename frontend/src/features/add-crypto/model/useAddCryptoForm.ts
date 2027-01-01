@@ -5,10 +5,12 @@ import { useRecordEntry } from '@/entities/debt';
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import { spendableBalance } from '@/entities/transaction/lib/operationBalance';
 import { useImportedTransactions } from '@/entities/imported-transaction/api/useImportedTransactions';
+import { importRecordKey } from '@/entities/imported-transaction/model/importRecordKey';
 import type { ImportedTransaction } from '@/entities/imported-transaction';
 import type { CryptoCatalogCoin } from '@/entities/crypto';
 import { getTodayISO, operationDay, operationMoment } from '@/shared/lib/date';
 import { isFiatCurrencyCode } from '@/shared/lib/format/currency';
+import { CATEGORY_IDS } from '@/shared/config/categoryIds';
 import type { RecordKey } from '@/shared/api/recordOnce';
 import { useToast } from '@/shared/lib/composables/useToast';
 import {
@@ -71,7 +73,7 @@ export function useAddCryptoForm(
   },
 ) {
   const { toast } = useToast();
-  const { recordOperation, findRecorded } = useRecordEntry();
+  const { recordEntry, recordOperation } = useRecordEntry();
   const { accounts, isLoading: accountsLoading } = useAccounts(userId);
   const { items: importItems, confirmImported } = useImportedTransactions(userId);
   const { currencies, usdPriceOf } = useUsdPrices({ userId, baseCurrency: options.baseCurrency });
@@ -91,7 +93,7 @@ export function useAddCryptoForm(
   // сбое связка не должна потеряться.
   const linkedImport = shallowRef<ImportedTransaction | null>(null);
   const isSubmitting = ref(false);
-  const recordKey: RecordKey = ref(null);
+  const formKey: RecordKey = ref(null);
   let preset: AddCryptoPreset = {};
 
   const sourceAccount = computed(
@@ -205,7 +207,7 @@ export function useAddCryptoForm(
   function reset(next: AddCryptoPreset = {}) {
     preset = next;
     recorder.reset();
-    recordKey.value = null;
+    formKey.value = null;
     mode.value = 'transfer';
     sent.value = 0;
     paidUsd.value = 0;
@@ -217,6 +219,19 @@ export function useAddCryptoForm(
     const source = defaultSourceAccount(accounts.value, toValue(options.defaultAccountId));
     if (source) selectSource(source.id);
     place.value = accountsLoading.value ? null : initialPlace(accounts.value);
+  }
+
+  /** Начатое формой идёт за ней и после связки, начатое инбоксом — за уведомлением. */
+  function recordKey(linked: ImportedTransaction | null): RecordKey {
+    if (!linked) return formKey;
+    const importKey = importRecordKey(linked.id);
+    const shared = computed({
+      get: () => formKey.value ?? importKey.value,
+      set: (attempt) => {
+        formKey.value = importKey.value = attempt;
+      },
+    });
+    return Object.assign(shared, { isKeptAfterRecord: true });
   }
 
   function recordRequest() {
@@ -231,17 +246,34 @@ export function useAddCryptoForm(
       const paid = paidUsd.value;
       return {
         link: null,
-        record: async (accountId: string) =>
-          (await findRecorded(recordKey)) ?? {
-            transaction: await transactionsApi.createOpeningPosition({
-              accountId,
-              currency: coinCode,
-              amount: quantity,
-              usdValue: paid > 0 ? paid : undefined,
-              date: when,
+        record: (accountId: string) =>
+          recordEntry(
+            formKey,
+            {
+              transaction: {
+                type: 'adjustment',
+                account_id: accountId,
+                category_id: CATEGORY_IDS.BALANCE_ADJUSTMENT,
+                amount: quantity,
+                currency: coinCode,
+                date: when,
+              },
+              debts: [],
+              // Без цены сервер посчитает её по курсу, и по ответу не понять, чья она.
+              unseen: { name: 'Цена покупки', value: String(paid) },
+            },
+            async (id) => ({
+              transaction: await transactionsApi.createOpeningPosition({
+                id,
+                accountId,
+                currency: coinCode,
+                amount: quantity,
+                usdValue: paid > 0 ? paid : undefined,
+                date: when,
+              }),
+              debts: [],
             }),
-            isAsWanted: true,
-          },
+          ),
       };
     }
 
@@ -252,7 +284,7 @@ export function useAddCryptoForm(
       link: linked ? { importId: linked.id, accountId: fromAccountId } : null,
       record: (toAccountId: string) =>
         recordOperation(
-          recordKey,
+          recordKey(linked),
           cryptoTransferPayload({
             userId: uid,
             fromAccountId,
@@ -278,6 +310,7 @@ export function useAddCryptoForm(
         ...recordRequest(),
       });
       if (result.status === 'failed') console.error('Failed to add crypto:', result.error);
+      if (result.status === 'done') formKey.value = null;
       const linked = mode.value === 'transfer' && !!linkedImport.value;
       if (result.status !== 'done' || result.isAsWanted) {
         toast(cryptoRecordToast(result, RECORD_TEXTS, linked));

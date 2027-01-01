@@ -13,7 +13,7 @@ export {
 export { useDebts, type UseDebtsOptions } from './useDebts';
 export { useDebtMutations } from './useDebtMutations';
 export { useIssueDebt } from './useIssueDebt';
-export { useRecordEntry, type RecordEntryResult } from './useRecordEntry';
+export { recordUnlessTaken, useRecordEntry, type RecordEntryResult } from './useRecordEntry';
 export { debtQueryKeys, type DebtQueryKeys } from './queryKeys';
 export {
   snapshotDebtCaches,

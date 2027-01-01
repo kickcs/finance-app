@@ -120,7 +120,7 @@ describe('useDebtMutations', () => {
     const { api, queryClient } = mountMutations();
     seedList(queryClient, [toDebt(mockGivenDebtResponse), toDebt(mockTakenDebtResponse)]);
 
-    const result = await api.offsetDebts('Азиз', 'UZS');
+    const result = await api.offsetDebts('offset-1', 'Азиз', 'UZS');
 
     expect(result.offset_amount).toBe(500);
     const cached = queryClient.getQueryData<Debt[]>(debtQueryKeys.list(USER_ID, 'active'));

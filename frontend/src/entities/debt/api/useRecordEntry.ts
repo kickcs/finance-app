@@ -1,6 +1,5 @@
 import { transactionsApi } from '@/entities/transaction/api/transactionsApi';
 import type { TransactionInsert } from '@/shared/api/database.types';
-import { HttpError } from '@/shared/api/http';
 import { recordOnce, type RecordKey } from '@/shared/api/recordOnce';
 import { useToast, type ToastOptions } from '@/shared/lib/composables/useToast';
 import {
@@ -9,11 +8,35 @@ import {
   type RecordedEntry,
   type WantedEntry,
 } from '../lib/recordedEntry';
-import { debtsApi, recordedUnderSameId } from './debtsApi';
+import { recordedUnderSameId } from './debtsApi';
 
 export interface RecordEntryResult extends RecordedEntry {
   /** `false` — под ключом лежит другая запись, пользователю о ней уже сказано. */
   isAsWanted: boolean;
+}
+
+/** `earlier` — под ключом нашлась другая запись, и новой нет. */
+export async function recordUnlessTaken<T>(
+  key: RecordKey,
+  send: (id: string) => Promise<T>,
+  unseen?: string,
+) {
+  const { recorded, ...attempt } = await recordOnce(
+    key,
+    async (id) => {
+      try {
+        return { entry: await send(id), earlier: null };
+      } catch (e) {
+        const earlier = recordedUnderSameId(e);
+        if (!earlier) throw e;
+        return { entry: null, earlier };
+      }
+    },
+    unseen,
+  );
+  // Подтвердить импорт записью без операции нельзя — иначе её ключ не отпустил бы его никогда.
+  if (recorded.earlier && !recorded.earlier.transaction) key.value = null;
+  return { ...recorded, ...attempt };
 }
 
 /**
@@ -29,17 +52,15 @@ export function useRecordEntry() {
     send: (id: string) => Promise<RecordedEntry>,
     notify: (outcome: ToastOptions) => unknown = toast,
   ): Promise<RecordEntryResult> {
-    const { recorded, isRepeat } = await recordOnce(key, async (id) => {
-      try {
-        return await send(id);
-      } catch (e) {
-        const other = recordedUnderSameId(e);
-        if (!other) throw e;
-        return other;
-      }
-    });
-    const isAsWanted = !isRepeat || isSameEntry(recorded, wanted);
-    if (!isAsWanted) notify(alreadyRecordedToast(recorded));
+    const { unseen } = wanted;
+    const { entry, earlier, isRepeat, attempt } = await recordUnlessTaken(key, send, unseen?.value);
+    const recorded = entry ?? earlier;
+    const looksAsWanted = !earlier && (!isRepeat || isSameEntry(recorded, wanted));
+    const isUnseenInDoubt = looksAsWanted && !!unseen && attempt.unseen.length > 1;
+    const isAsWanted = looksAsWanted && !isUnseenInDoubt;
+    if (!isAsWanted) {
+      notify(alreadyRecordedToast(recorded, isUnseenInDoubt ? unseen?.name : undefined));
+    }
     return { ...recorded, isAsWanted };
   }
 
@@ -49,9 +70,14 @@ export function useRecordEntry() {
     operation: TransactionInsert,
     notify?: (outcome: ToastOptions) => unknown,
   ): Promise<RecordEntryResult> {
+    const fee = { name: 'Комиссия', value: String(operation.fee_amount ?? 0) };
     return recordEntry(
       key,
-      { transaction: operation, debts: [] },
+      {
+        transaction: operation,
+        debts: [],
+        unseen: operation.type === 'transfer' ? fee : undefined,
+      },
       async (id) => ({
         transaction: await transactionsApi.create({ ...operation, id }),
         debts: [],
@@ -60,25 +86,5 @@ export function useRecordEntry() {
     );
   }
 
-  /**
-   * Перед записью, которой ключ не передать (возврат долга, начальная позиция): дошла ли прошлая
-   * попытка. Если дошла, пользователь об этом узнает, и писать больше нечего.
-   */
-  async function findRecorded(key: RecordKey): Promise<RecordEntryResult | null> {
-    const id = key.value;
-    if (!id) return null;
-    const transaction = await transactionsApi.getById(id).catch((e: unknown) => {
-      if (e instanceof HttpError && e.status === 404) return null;
-      throw e;
-    });
-    if (!transaction) return null;
-    const debts = (await debtsApi.getAll()).filter(
-      (debt) => debt.id === id || debt.source_transaction_id === id,
-    );
-    key.value = null;
-    toast(alreadyRecordedToast({ transaction, debts }));
-    return { transaction, debts, isAsWanted: false };
-  }
-
-  return { recordEntry, recordOperation, findRecorded };
+  return { recordEntry, recordOperation };
 }

@@ -47,8 +47,8 @@ export function useDebtMutations(userId: MaybeRefOrGetter<string | null>) {
   // Зачёт считает сервер: он трогает несколько записей разом, и предсказать результат
   // на клиенте нечем. Ответ применяется как есть.
   const offsetMutation = useMutation({
-    mutationFn: ({ personName, currency }: { personName: string; currency: string }) =>
-      debtsApi.offset(personName, currency),
+    mutationFn: (pair: { id: string; personName: string; currency: string }) =>
+      debtsApi.offset(pair.id, pair.personName, pair.currency),
     onSuccess: (result) => {
       for (const debt of result.debts) applyDebtUpdate(queryClient, debt.id, debt);
     },
@@ -58,7 +58,8 @@ export function useDebtMutations(userId: MaybeRefOrGetter<string | null>) {
   return {
     updateDebt: (id: string, updates: DebtUpdate): Promise<Debt> =>
       updateMutation.mutateAsync({ id, updates }),
-    offsetDebts: (personName: string, currency: string): Promise<OffsetResult> =>
-      offsetMutation.mutateAsync({ personName, currency }),
+    /** `id` даёт `recordUnlessTaken`. */
+    offsetDebts: (id: string, personName: string, currency: string): Promise<OffsetResult> =>
+      offsetMutation.mutateAsync({ id, personName, currency }),
   };
 }

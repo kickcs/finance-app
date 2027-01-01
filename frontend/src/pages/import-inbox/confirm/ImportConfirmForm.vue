@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, toRef } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { importRecordKey } from '@/entities/imported-transaction';
 import { UButton, UIcon, useToast } from '@/shared/ui';
 import { HeroAmount, TransferPanel, usePanelState } from '@/features/add-transaction';
 import { balanceChanges, forecastBalance } from '@/entities/transaction';
@@ -122,7 +123,7 @@ const purchase = useImportCryptoPurchase({
   }),
   ticket: props.draft.cryptoTicket,
   active: () => props.draft.isCrypto,
-  recordKey: toRef(props.draft, 'recordKey'),
+  recordKey: importRecordKey(props.draft.item.id),
   confirmImported: review.confirmPurchase(props.draft),
 });
 const { place, otherName } = purchase;

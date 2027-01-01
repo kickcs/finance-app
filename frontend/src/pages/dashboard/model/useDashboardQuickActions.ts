@@ -81,10 +81,11 @@ export function useDashboardQuickActions(
   async function createOneTap(
     action: QuickAction,
     amount: number,
-    attempt?: { shown: ToastHandle; date: string; key: RecordKey },
+    attempt?: { shown: ToastHandle; key: RecordKey },
   ): Promise<void> {
     // Полное время, а не день: голую дату сервер прочтёт как полночь UTC.
-    const { shown, date = new Date().toISOString(), key = ref(null) } = attempt ?? {};
+    const { shown, key = ref(null) } = attempt ?? {};
+    const date = key.value?.startedAt ?? new Date().toISOString();
     const uid = toValue(userId);
     if (!uid) return;
     const account = getAccountById(action.accountId);
@@ -120,7 +121,7 @@ export function useDashboardQuickActions(
       );
       notice.saved(() => operationNotice.undo(uid, recorded));
     } catch (e) {
-      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, date, key }));
+      notice.failed(e, (handle) => createOneTap(action, amount, { shown: handle, key }));
     }
   }
 
