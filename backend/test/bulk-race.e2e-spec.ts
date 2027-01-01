@@ -227,4 +227,28 @@ describe('Массовая правка рядом с другими опера�
     expect(res.status).toBe(409);
     expect((await row(id))?.category_id).toBe('food');
   });
+
+  it('разделённую после правки операцию отмена не возвращает — 409', async () => {
+    const id = await seedTransaction(ctx, {
+      type: 'transfer',
+      categoryId: 'transfer',
+      amount: 1000,
+      toAccountId: ctx.secondAccountId,
+      toAmount: 1000,
+      toCurrency: 'UZS',
+    });
+    const changed = await bulk([id], { kind: 'category', categoryId: 'transport' });
+    const split = await ctx.patch(`/debts/split/${id}`, {
+      add: [{ id: randomUUID(), personName: 'Иван', amount: 300 }],
+    });
+    expect(split.status).toBe(200);
+
+    const res = await ctx.post('/transactions/bulk/undo', {
+      undoToken: (changed.body as BulkBody).undoToken,
+    });
+
+    expect(res.status).toBe(409);
+    expect((await row(id))?.type).toBe('expense');
+    expect(await readBalance(ctx, ctx.secondAccountId, 'UZS')).toBe(START - 1000);
+  });
 });

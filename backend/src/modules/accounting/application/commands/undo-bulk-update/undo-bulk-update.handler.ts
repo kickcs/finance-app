@@ -40,19 +40,23 @@ export class UndoBulkUpdateHandler implements ICommandHandler<
     await this.dataSource.transaction(async (manager) => {
       await lockBulkOperations(manager, userId);
 
-      const locked = await this.transactionRepository.findByIdsForUpdate(
-        payload.rows.map((row) => row.id),
+      const { selected, changedMeanwhile } = await this.transactionRepository.findForBulk(
         userId,
+        { kind: 'ids', ids: payload.rows.map((row) => row.id) },
         manager,
+        { lock: true },
       );
-      const byId = new Map(locked.map((transaction) => [transaction.id, transaction]));
+      // «Вне правки» — значит, за операцией уже стоит Долг: прежний вид ему может не подойти.
+      const byId = new Map(
+        selected.filter((row) => !row.locked).map((row) => [row.transaction.id, row.transaction]),
+      );
 
       // Сверка до первой записи: одна изменённая строка отменяет отмену целиком.
       const untouched = payload.rows.every((row) => {
         const current = byId.get(row.id);
         return current !== undefined && sameRowState(snapshotRow(current), row.after);
       });
-      if (!untouched) {
+      if (!untouched || changedMeanwhile) {
         throw new ConflictException(
           'Операции уже изменились после правки, поэтому отменить её нельзя',
         );
