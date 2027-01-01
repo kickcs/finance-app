@@ -3,6 +3,7 @@ import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
 import type { IDebtRepository } from '../../domain/repositories';
 import { DEBT_CATEGORY_IDS } from '../../../accounting/domain/constants/default-categories';
+import { lockAccounts } from '../../../accounting/application/helpers/account-rows';
 import { loadOwnedDebt } from '../debt-lock';
 import {
   displayName,
@@ -51,6 +52,20 @@ export async function loadOpenDebt(
   });
   if (debt.isClosed) throw new ConflictException('Долг уже закрыт');
   return debt;
+}
+
+/** Отработка двигает деньги по счетам самих долгов: счета всех платежей запираются сразу, по id. */
+export async function lockPaymentAccounts(
+  manager: EntityManager,
+  debts: readonly Debt[],
+  accountId: string,
+  work?: WorkOff,
+): Promise<void> {
+  const workAccountIds = work ? debts.map((debt) => debt.accountId) : [];
+  await lockAccounts(
+    manager,
+    [accountId, ...workAccountIds].filter((id) => id !== null),
+  );
 }
 
 /**
