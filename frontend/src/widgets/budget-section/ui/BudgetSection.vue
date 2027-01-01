@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { type BudgetCurrentResponse, useBudgetProgress } from '@/entities/budget';
-import { EmptyState, IconBadge } from '@/shared/ui';
+import { EmptyState, IconBadge, UIcon } from '@/shared/ui';
 import { formatMasked } from '@/shared/lib/format/currency';
 import BudgetSectionSkeleton from './BudgetSectionSkeleton.vue';
 
@@ -103,5 +103,14 @@ const remainingColor = computed(() => (isOverspent.value ? 'text-danger' : 'text
         </template>
       </span>
     </div>
+
+    <p
+      v-if="budget.isIncomplete"
+      data-testid="budget-incomplete"
+      class="flex items-center gap-1.5 text-xs text-text-tertiary-light dark:text-text-tertiary-dark"
+    >
+      <UIcon name="info" size="xs" class="shrink-0" />
+      Траты неполные: у части валют нет курса
+    </p>
   </div>
 </template>
