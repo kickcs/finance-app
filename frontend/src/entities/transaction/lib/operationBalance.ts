@@ -101,19 +101,26 @@ export function forecastBalance(
   currency: string,
   changes: readonly BalanceChange[] = [],
 ): BalanceForecast {
+  const balance = balanceIn(account, currency);
   const spendable = spendableBalance(account, currency);
-  const now = spendable ?? balanceIn(account, currency);
   const delta = changes
     .filter((change) => change.accountId === account.id && change.currency === currency)
     .reduce((sum, change) => sum + change.delta, 0);
 
   if (delta === 0) {
     const isLimit = isCreditCard(account) && spendable !== null;
-    return { label: isLimit ? 'Доступно' : 'Баланс', amount: now, isShort: false };
+    return {
+      label: isLimit ? 'Доступно' : 'Баланс',
+      amount: spendable ?? balance,
+      isShort: false,
+    };
   }
-  const after = roundAmount(now + delta, currency);
-  if (delta > 0 || spendable === null) return { label: 'Станет', amount: after, isShort: false };
-  return after < 0
-    ? { label: 'Не хватает', amount: -after, isShort: true }
-    : { label: 'Останется', amount: after, isShort: false };
+  // «Станет» — о балансе счёта, «Останется» — о том, что ещё можно списать.
+  if (delta > 0 || spendable === null) {
+    return { label: 'Станет', amount: roundAmount(balance + delta, currency), isShort: false };
+  }
+  const left = roundAmount(spendable + delta, currency);
+  return left < 0
+    ? { label: 'Не хватает', amount: -left, isShort: true }
+    : { label: 'Останется', amount: left, isShort: false };
 }
