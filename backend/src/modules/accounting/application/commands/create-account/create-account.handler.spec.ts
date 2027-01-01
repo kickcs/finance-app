@@ -3,7 +3,6 @@ import { CreateAccountHandler } from './create-account.handler';
 import { CreateAccountCommand } from './create-account.command';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
 import { DataSource } from 'typeorm';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
@@ -21,17 +20,11 @@ describe('CreateAccountHandler', () => {
     existsForUser: jest.fn(),
     updateOrder: jest.fn(),
   };
-  const mockEventPublisher = {
-    publishEvents: jest.fn(),
-    publishEventsFromMultiple: jest.fn(),
-  };
-
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreateAccountHandler,
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
-        { provide: DomainEventPublisher, useValue: mockEventPublisher },
         { provide: TRANSACTION_REPOSITORY, useValue: { saveMany: jest.fn() } },
         { provide: DataSource, useValue: { transaction: jest.fn() } },
         UsdValuationService,
@@ -45,7 +38,6 @@ describe('CreateAccountHandler', () => {
 
   it('should create a basic account and return response', async () => {
     mockAccountRepository.save.mockImplementation((account) => Promise.resolve(account));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
 
     const command = new CreateAccountCommand(
       'user-1',
@@ -68,12 +60,10 @@ describe('CreateAccountHandler', () => {
     expect(result.balances[0].currency).toBe('USD');
     expect(result.balances[0].balance).toBe(1000);
     expect(mockAccountRepository.save).toHaveBeenCalledTimes(1);
-    expect(mockEventPublisher.publishEvents).toHaveBeenCalledTimes(1);
   });
 
   it('should create account with multiple balances', async () => {
     mockAccountRepository.save.mockImplementation((account) => Promise.resolve(account));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
 
     const command = new CreateAccountCommand('user-1', 'Multi', 'bank', '#000', 'basic', 0, [
       { currency: 'USD', balance: 1000 },
@@ -89,7 +79,6 @@ describe('CreateAccountHandler', () => {
 
   it('should create account with no initial balances', async () => {
     mockAccountRepository.save.mockImplementation((account) => Promise.resolve(account));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
 
     const command = new CreateAccountCommand('user-1', 'Empty', 'wallet', '#000');
 
@@ -100,7 +89,6 @@ describe('CreateAccountHandler', () => {
 
   it('should create account with type-specific fields', async () => {
     mockAccountRepository.save.mockImplementation((account) => Promise.resolve(account));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
 
     const command = new CreateAccountCommand(
       'user-1',
@@ -119,20 +107,5 @@ describe('CreateAccountHandler', () => {
     expect(result.creditLimit).toBe(5000);
     expect(result.gracePeriodDays).toBe(30);
     expect(result.billingDay).toBe(15);
-  });
-
-  it('should publish domain events after save', async () => {
-    mockAccountRepository.save.mockImplementation((account) => Promise.resolve(account));
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
-
-    const command = new CreateAccountCommand('user-1', 'Test', 'wallet', '#000');
-
-    await handler.execute(command);
-
-    expect(mockEventPublisher.publishEvents).toHaveBeenCalledTimes(1);
-    // Verify save was called before publishEvents
-    const saveOrder = mockAccountRepository.save.mock.invocationCallOrder[0];
-    const publishOrder = mockEventPublisher.publishEvents.mock.invocationCallOrder[0];
-    expect(saveOrder).toBeLessThan(publishOrder);
   });
 });

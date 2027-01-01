@@ -2,7 +2,7 @@ import { AggregateRoot } from '../../../../../shared/domain/base';
 import { Money } from '../../../../../shared/domain/value-objects';
 import { AccountType } from '../../value-objects';
 import { AccountBalance } from './account-balance.entity';
-import { AccountCreatedEvent, AccountDeletedEvent, BalanceUpdatedEvent } from '../../events';
+import { AccountCreatedEvent, BalanceUpdatedEvent } from '../../events';
 
 export interface AccountTypeFields {
   creditLimit?: number | null;
@@ -312,10 +312,6 @@ export class Account extends AggregateRoot<string> {
     } else if (delta < 0) {
       this.debit(-delta, currency);
     }
-  }
-
-  markDeleted(): void {
-    this.addDomainEvent(new AccountDeletedEvent(this.id, this._userId));
   }
 
   getTotalBalance(currency: string): number {

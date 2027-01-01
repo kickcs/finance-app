@@ -5,7 +5,6 @@ import { OPENING_POSITION_CATEGORY_ID } from '../../constants/default-categories
 import {
   TransactionCreatedEvent,
   TransactionUpdatedEvent,
-  TransactionDeletedEvent,
   TransferCompletedEvent,
 } from '../../events';
 
@@ -637,22 +636,5 @@ export class Transaction extends AggregateRoot<string> {
 
   leavePaymentGroup(): void {
     this._paymentGroupId = null;
-  }
-
-  markDeleted(): void {
-    this.addDomainEvent(
-      new TransactionDeletedEvent(
-        this.id,
-        this._userId,
-        this._accountId,
-        this._amount.amount,
-        this._amount.currencyCode,
-        this._type.value as 'income' | 'expense' | 'transfer' | 'adjustment',
-        this._isDebtRelated,
-        this._toAccountId,
-        this._toAmount?.amount ?? null,
-        this._toAmount?.currencyCode ?? null,
-      ),
-    );
   }
 }

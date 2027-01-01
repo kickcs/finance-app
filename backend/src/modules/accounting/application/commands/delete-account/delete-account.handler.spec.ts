@@ -6,7 +6,6 @@ import { DeleteAccountCommand } from './delete-account.command';
 import { ACCOUNT_REPOSITORY } from '../../../domain/repositories/account.repository.interface';
 import { TRANSACTION_REPOSITORY } from '../../../domain/repositories/transaction.repository.interface';
 import { ACCOUNT_BALANCE_REPOSITORY } from '../../../domain/repositories/account-balance.repository.interface';
-import { DomainEventPublisher } from '../../../../../shared';
 import { Account } from '../../../domain/aggregates/account';
 
 describe('DeleteAccountHandler', () => {
@@ -52,11 +51,6 @@ describe('DeleteAccountHandler', () => {
     deleteByAccountId: jest.fn(),
   };
 
-  const mockEventPublisher = {
-    publishEvents: jest.fn(),
-    publishEventsFromMultiple: jest.fn(),
-  };
-
   const mockDataSource = {
     transaction: jest.fn((cb: () => Promise<void>) => cb()),
   };
@@ -68,7 +62,6 @@ describe('DeleteAccountHandler', () => {
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_BALANCE_REPOSITORY, useValue: mockAccountBalanceRepository },
-        { provide: DomainEventPublisher, useValue: mockEventPublisher },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -76,7 +69,6 @@ describe('DeleteAccountHandler', () => {
     handler = module.get<DeleteAccountHandler>(DeleteAccountHandler);
     jest.clearAllMocks();
     mockDataSource.transaction.mockImplementation((cb: () => Promise<void>) => cb());
-    mockEventPublisher.publishEvents.mockResolvedValue(undefined);
     mockTransactionRepository.deleteByAccountId.mockResolvedValue(undefined);
     mockAccountBalanceRepository.deleteByAccountId.mockResolvedValue(undefined);
     mockAccountRepository.delete.mockResolvedValue(undefined);
@@ -91,7 +83,6 @@ describe('DeleteAccountHandler', () => {
     expect(mockTransactionRepository.deleteByAccountId).toHaveBeenCalledWith('acc-1', undefined);
     expect(mockAccountBalanceRepository.deleteByAccountId).toHaveBeenCalledWith('acc-1', undefined);
     expect(mockAccountRepository.delete).toHaveBeenCalledWith('acc-1', undefined);
-    expect(mockEventPublisher.publishEvents).toHaveBeenCalledTimes(1);
   });
 
   it('should delete related data in correct order within transaction', async () => {

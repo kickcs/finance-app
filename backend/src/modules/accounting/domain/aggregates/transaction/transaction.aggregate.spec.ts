@@ -1,6 +1,5 @@
 import { Transaction } from './transaction.aggregate';
 import { Money } from '../../../../../shared/domain/value-objects';
-import { type TransactionDeletedEvent } from '../../events/transaction-deleted.event';
 import { type TransactionUpdatedEvent } from '../../events/transaction-updated.event';
 import { TransactionType } from '../../value-objects/transaction-type.vo';
 
@@ -274,38 +273,6 @@ describe('Transaction Aggregate', () => {
 
       expect(tx.toAccountId).toBeNull();
       expect(tx.toAmount).toBeNull();
-    });
-  });
-
-  describe('markDeleted', () => {
-    it('should raise TransactionDeletedEvent for expense', () => {
-      const tx = Transaction.createExpense('tx-1', 'user-1', 'acc-1', 'cat-1', 100, 'USD', now);
-      tx.clearDomainEvents();
-
-      tx.markDeleted();
-      expect(tx.domainEvents).toHaveLength(1);
-    });
-
-    it('should include transfer info in deleted event', () => {
-      const tx = Transaction.createTransfer(
-        'tx-1',
-        'user-1',
-        'acc-1',
-        'acc-2',
-        'cat-t',
-        100,
-        'USD',
-        90,
-        'EUR',
-        now,
-      );
-      tx.clearDomainEvents();
-
-      tx.markDeleted();
-      const event = tx.domainEvents[0] as TransactionDeletedEvent;
-      expect(event.toAccountId).toBe('acc-2');
-      expect(event.toAmount).toBe(90);
-      expect(event.toCurrency).toBe('EUR');
     });
   });
 
