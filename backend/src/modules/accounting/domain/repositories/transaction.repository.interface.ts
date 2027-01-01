@@ -140,9 +140,7 @@ export interface ITransactionRepository {
   /** Все операции со стороной не в фиате, от старых к новым. */
   findWithCryptoSide(userId: string): Promise<Transaction[]>;
   /** Pass `manager` to participate in an open DB transaction. */
-  save(transaction: Transaction, manager?: EntityManager): Promise<Transaction>;
   saveMany(transactions: Transaction[], manager?: EntityManager): Promise<Transaction[]>;
-  delete(id: string, manager?: EntityManager): Promise<void>;
   deleteMany(ids: readonly string[], manager?: EntityManager): Promise<void>;
   deleteByAccountId(accountId: string, manager?: EntityManager): Promise<void>;
   countByAccountId(accountId: string): Promise<number>;

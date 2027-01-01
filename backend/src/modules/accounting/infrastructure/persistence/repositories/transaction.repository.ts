@@ -165,12 +165,6 @@ export class TransactionRepository implements ITransactionRepository {
     return entities.map((entity) => TransactionMapper.toDomain(entity));
   }
 
-  async save(transaction: Transaction, manager?: EntityManager): Promise<Transaction> {
-    const ormEntity = TransactionMapper.toOrm(transaction);
-    const savedEntity = await this.repo(manager).save(ormEntity);
-    return TransactionMapper.toDomain(savedEntity);
-  }
-
   async saveMany(transactions: Transaction[], manager?: EntityManager): Promise<Transaction[]> {
     if (transactions.length === 0) return [];
     const repo = this.repo(manager);
@@ -187,10 +181,6 @@ export class TransactionRepository implements ITransactionRepository {
     }
 
     return saved.map((entity) => TransactionMapper.toDomain(entity));
-  }
-
-  async delete(id: string, manager?: EntityManager): Promise<void> {
-    await this.repo(manager).delete(id);
   }
 
   async deleteMany(ids: readonly string[], manager?: EntityManager): Promise<void> {
