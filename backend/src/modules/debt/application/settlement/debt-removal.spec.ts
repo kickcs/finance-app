@@ -57,6 +57,7 @@ describe('removeDebtWithRecords', () => {
       if (sql.includes('settlement_id = ANY')) {
         return Promise.resolve((rows.settlementRecords ?? []).map((id) => ({ id })));
       }
+      if (sql.includes('payment_group_id AS')) return Promise.resolve([{ id: 'source-1' }]);
       if (sql.includes('EXISTS')) return Promise.resolve([{ exists: !!rows.otherDebtsOnSource }]);
       return Promise.resolve((rows.remaining ?? []).map((id) => ({ id })));
     });

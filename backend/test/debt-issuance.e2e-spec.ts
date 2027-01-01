@@ -498,6 +498,65 @@ describe('Выдача и правка Долга', () => {
       expect(await debts()).toHaveLength(1);
     });
 
+    describe('расход оплачен с двух счетов', () => {
+      const twoAccounts = async () => {
+        const { transaction, debts: shares } = await split({
+          transaction: { amount: 600, secondPart: { accountId: ctx.secondAccountId, amount: 400 } },
+          participants: [{ personName: 'Иван', amount: 300 }],
+        });
+        const [first, second] = [transaction.id, transaction.paymentSibling!.id];
+        const petr = randomUUID();
+        const added = await changeSplit(second, {
+          add: [{ id: petr, personName: 'Пётр', amount: 200 }],
+        });
+        expect(added.status).toBe(200);
+        return { first, second, ivan: shares[0].id, petr };
+      };
+      /** Так долги уже лежат в базе: участники одного расхода на разных его частях. */
+      const onBothParts = async () => {
+        const ids = await twoAccounts();
+        const debtsRepository = ctx.dataSource.getRepository(DebtOrmEntity);
+        await debtsRepository.update({ id: ids.ivan }, { sourceTransactionId: ids.first });
+        await debtsRepository.update({ id: ids.petr }, { sourceTransactionId: ids.second });
+        return ids;
+      };
+      const expectExpenseKept = async () => {
+        expect(await records()).toHaveLength(2);
+        expect(await balance()).toBe(START - 600);
+        expect(await balance(ctx.secondAccountId)).toBe(START - 400);
+      };
+
+      it('новый участник встаёт на ту же часть, что и остальные', async () => {
+        const { first, petr } = await twoAccounts();
+
+        expect(await debtOf(petr)).toMatchObject({
+          sourceTransactionId: first,
+          accountId: ctx.accountId,
+        });
+      });
+
+      it('удаление долга уносит расход только вместе с последним участником', async () => {
+        const { ivan, petr } = await onBothParts();
+
+        expect((await ctx.delete(`/debts/${ivan}`)).status).toBe(204);
+        await expectExpenseKept();
+
+        expect((await ctx.delete(`/debts/${petr}`)).status).toBe(204);
+        await expectNothingWritten();
+      });
+
+      it('участники снимаются с любой части, расход остаётся', async () => {
+        const { first, second, ivan, petr } = await onBothParts();
+
+        const left = await changeSplit(second, { remove: [ivan] });
+        expect((left.body as SplitBody).debts).toMatchObject([{ id: petr }]);
+        expect((await changeSplit(first, { remove: [petr] })).status).toBe(200);
+
+        expect(await debts()).toHaveLength(0);
+        await expectExpenseKept();
+      });
+    });
+
     it('доли больше расхода — 400, и ни одна часть правки не записана', async () => {
       const { transaction, debts: shares } = await split();
 
