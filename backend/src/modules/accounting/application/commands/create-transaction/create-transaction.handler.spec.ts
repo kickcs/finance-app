@@ -11,6 +11,7 @@ import {
   Transaction as TransactionAggregate,
   type Transaction,
 } from '../../../domain/aggregates/transaction';
+import { LinkedRecordsService } from '../../../../debt/application/linked-records';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
@@ -32,8 +33,9 @@ describe('CreateTransactionHandler', () => {
     save: jest.fn(),
   };
 
+  const manager = { query: jest.fn() } as unknown as EntityManager;
   const mockDataSource = {
-    transaction: jest.fn((cb: () => Promise<void>) => cb()),
+    transaction: jest.fn((cb: (manager: EntityManager) => Promise<void>) => cb(manager)),
   };
 
   const now = new Date('2026-03-20T12:00:00Z');
@@ -55,13 +57,14 @@ describe('CreateTransactionHandler', () => {
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
+        { provide: LinkedRecordsService, useValue: { debtsUnder: () => Promise.resolve([]) } },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
 
     handler = module.get<CreateTransactionHandler>(CreateTransactionHandler);
     jest.clearAllMocks();
-    mockDataSource.transaction.mockImplementation((cb: () => Promise<void>) => cb());
+    mockDataSource.transaction.mockImplementation((cb) => cb(manager));
     mockAccountRepository.save.mockImplementation((a) => Promise.resolve(a));
   });
 

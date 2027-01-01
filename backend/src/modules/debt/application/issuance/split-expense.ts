@@ -9,6 +9,7 @@ import type { SplitExpenseCommand } from '../commands/split-expense/split-expens
 import { assertSharesFit, sumOf } from '../linked-records';
 import { findRecord, type LedgerRecord } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
+import { RecordedOtherwise } from './recorded-otherwise';
 
 /** Расход, из которого участники должны свои доли. */
 type Expense = Pick<LedgerRecord, 'id' | 'userId' | 'accountId' | 'currency' | 'date'>;
@@ -31,16 +32,9 @@ export async function splitExpense(
   );
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
-    const recorded = await findRecord(manager, expense.id);
-    if (recorded) {
-      if (recorded.userId !== userId) throw new ConflictException('Операция с таким id уже есть');
-      const linked = await deps.linkedRecords.lock(recorded, userId, manager);
-      if (participants.length > 0 && linked.participants.length === 0) {
-        throw new ConflictException('Этот расход уже записан без участников');
-      }
-      return linked.participants;
-    }
+    await lockIssuance(manager, userId, [expense.id]);
+    const recorded = await findSplit(deps, userId, expense.id, participants.length > 0, manager);
+    if (recorded) return recorded;
 
     await deps.commandBus.execute(
       new CreateTransactionCommand(
@@ -71,6 +65,29 @@ export async function splitExpense(
     }
     return debts;
   });
+}
+
+/** Долги участников, если под этим id уже записан такой же расход. */
+async function findSplit(
+  deps: IssuanceDeps,
+  userId: string,
+  id: string,
+  wantsShares: boolean,
+  manager: EntityManager,
+): Promise<Debt[] | null> {
+  const record = (await findRecord(manager, id)) ?? null;
+  if (record && record.userId !== userId) {
+    throw new ConflictException('Операция с таким id уже есть');
+  }
+  const debts = await deps.linkedRecords.debtsUnder(id, record, userId, manager);
+  if (!record && debts.length === 0) return null;
+
+  const isExpense =
+    record?.type === 'expense' && debts.every((debt) => debt.sourceTransactionId !== null);
+  if (!isExpense || (wantsShares && debts.length === 0)) {
+    throw new RecordedOtherwise(record?.id ?? null, debts);
+  }
+  return debts;
 }
 
 export async function writeShare(

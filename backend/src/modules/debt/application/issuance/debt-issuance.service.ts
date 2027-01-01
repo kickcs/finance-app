@@ -11,13 +11,14 @@ import type { CreateDebtCommand } from '../commands/create-debt/create-debt.comm
 import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
 import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
 import type { UpdateDebtCommand } from '../commands/update-debt/update-debt.command';
-import { LinkedRecordsService } from '../linked-records';
+import { AlreadyRecordedException, LinkedRecordsService } from '../linked-records';
 import { DebtResponseMapper, type DebtResponseDto } from '../mappers/debt-response.mapper';
 import { DebtSettlementService } from '../settlement';
 import { changeSplit } from './change-split';
 import { editDebt } from './edit-debt';
 import type { IssuanceDeps } from './issuance-deps';
 import { issueDebt, recordDebt } from './issue-debt';
+import { RecordedOtherwise } from './recorded-otherwise';
 import { splitExpense } from './split-expense';
 
 type TransactionResponse = ReturnType<typeof toTransactionResponse>;
@@ -53,7 +54,7 @@ export class DebtIssuanceService {
   }
 
   async issue(command: IssueDebtCommand): Promise<IssueDebtResultDto> {
-    const debt = await issueDebt(this.deps, command);
+    const debt = await this.orRecorded(command.userId, issueDebt(this.deps, command));
     await this.eventPublisher.publishEvents(debt);
     return {
       debt: DebtResponseMapper.toResponse(debt),
@@ -75,13 +76,26 @@ export class DebtIssuanceService {
   }
 
   async split(command: SplitExpenseCommand): Promise<SplitExpenseResultDto> {
-    const debts = await splitExpense(this.deps, command);
+    const debts = await this.orRecorded(command.userId, splitExpense(this.deps, command));
     return this.splitResponse(command.expense.id, command.userId, debts);
   }
 
   async changeSplit(command: ChangeSplitCommand): Promise<SplitExpenseResultDto> {
     const debts = await changeSplit(this.deps, command);
     return this.splitResponse(command.transactionId, command.userId, debts);
+  }
+
+  private async orRecorded<T>(userId: string, written: Promise<T>): Promise<T> {
+    try {
+      return await written;
+    } catch (error) {
+      if (!(error instanceof RecordedOtherwise)) throw error;
+      const { transactionId, debts } = error;
+      throw new AlreadyRecordedException(
+        transactionId ? await this.findTransaction(transactionId, userId) : null,
+        debts,
+      );
+    }
   }
 
   private async splitResponse(

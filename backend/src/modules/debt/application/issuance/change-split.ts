@@ -31,7 +31,11 @@ export async function changeSplit(
   const { userId, transactionId, expense: data } = command;
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
+    await lockIssuance(
+      manager,
+      userId,
+      command.add.map((share) => share.id),
+    );
     const found = await loadOwnRecord(manager, userId, transactionId);
     const linked = await deps.linkedRecords.lock(found, userId, manager);
     if (linked.isDebtRecord || !isPlain(found)) {

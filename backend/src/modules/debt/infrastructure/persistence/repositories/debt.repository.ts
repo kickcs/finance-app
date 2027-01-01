@@ -23,9 +23,9 @@ export class DebtRepository implements IDebtRepository {
     return DebtMapper.toDomain(ormEntity);
   }
 
-  async findByIds(ids: readonly string[]): Promise<Debt[]> {
+  async findByIds(ids: readonly string[], manager?: EntityManager): Promise<Debt[]> {
     if (ids.length === 0) return [];
-    const ormEntities = await this.ormRepository.find({ where: { id: In([...ids]) } });
+    const ormEntities = await this.repo(manager).find({ where: { id: In([...ids]) } });
     return ormEntities.map((entity) => DebtMapper.toDomain(entity));
   }
 

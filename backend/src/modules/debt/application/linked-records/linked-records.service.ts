@@ -10,7 +10,7 @@ import {
   INFORMATIONAL_ONLY_CATEGORY_IDS,
 } from '../../../accounting/domain/constants/default-categories';
 import { changeAmount, changeDirection } from '../change-debt';
-import { DEBTS_OF_RECORDS_SQL } from './debt-links';
+import { DEBTS_OF_RECORDS_SQL, DEBTS_UNDER_KEY_SQL } from './debt-links';
 import { assertSharesFit, sumOf } from './shares';
 
 type RecordChanges = UpdateTransactionCommand['data'];
@@ -55,6 +55,25 @@ export class LinkedRecordsService {
     const debtIds = await debtIdsOf(recordIds, userId, manager);
     const debts = await this.debtRepository.findByIdsForUpdate(debtIds, userId, manager);
     return new LinkedDebts(this.debtRepository, manager, userId, recordIds, debts);
+  }
+
+  /** Долги под id клиента; `record` — операция с этим id, если она есть. */
+  async debtsUnder(
+    key: string,
+    record: RecordKey | null,
+    userId: string,
+    manager: EntityManager,
+  ): Promise<Debt[]> {
+    const parts = record ? await partsOf(record, manager) : [];
+    const rows = await manager.query<{ id: string }[]>(DEBTS_UNDER_KEY_SQL, [key, parts]);
+    const debts = await this.debtRepository.findByIds(
+      rows.map((row) => row.id),
+      manager,
+    );
+    if (debts.some((debt) => debt.userId !== userId)) {
+      throw new ConflictException('Долг с таким id уже есть');
+    }
+    return debts;
   }
 
   async lockFees(userId: string, manager: EntityManager): Promise<LockedFees> {

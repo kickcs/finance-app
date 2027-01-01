@@ -9,7 +9,7 @@ export interface IDebtRepository {
   findByUserId(userId: string, status?: 'active' | 'closed'): Promise<Debt[]>;
   findByTransactionId(transactionId: string): Promise<Debt | null>;
   /** Долги одним запросом, чужие тоже: владельца проверяет вызывающий. Несуществующие id не возвращаются. */
-  findByIds(ids: readonly string[]): Promise<Debt[]>;
+  findByIds(ids: readonly string[], manager?: EntityManager): Promise<Debt[]>;
   /**
    * Блокирует долги пользователя до конца транзакции (`FOR UPDATE`, по id — один порядок для всех
    * расчётов) и возвращает их свежими. Чужие и несуществующие id не возвращаются.

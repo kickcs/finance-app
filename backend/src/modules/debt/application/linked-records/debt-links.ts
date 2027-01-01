@@ -29,6 +29,13 @@ export function lockedByDebtSql(alias: string): string {
   )`;
 }
 
+/** Долги, которыми занят id клиента `$1`: сам Долг, выдача и доли его операции с частями `$2`. */
+export const DEBTS_UNDER_KEY_SQL = `
+  SELECT d.id FROM debts d
+  WHERE d.id = $1
+    OR d.${LINK_COLUMNS.issue} = $1
+    OR d.${LINK_COLUMNS.split} = ANY($2::uuid[])`;
+
 /** Долги пользователя за записями `$2`: по любой из ссылок и по `debt_id` самих записей. */
 export const DEBTS_OF_RECORDS_SQL = `
   SELECT d.id FROM debts d

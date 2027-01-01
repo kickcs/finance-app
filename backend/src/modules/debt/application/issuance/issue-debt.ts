@@ -15,6 +15,7 @@ import { findRecord } from '../record-locks';
 import { chargeFee } from './debt-fee';
 import { issueRecordOf } from './issue-record';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
+import { RecordedOtherwise } from './recorded-otherwise';
 
 function assertFiat(currency: string): void {
   // Расчёты по долгу не должны зависеть от курса.
@@ -35,7 +36,7 @@ export async function issueDebt(deps: IssuanceDeps, command: IssueDebtCommand): 
   }
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId);
+    await lockIssuance(manager, userId, [data.id, data.transactionId]);
     const recorded = await findIssued(deps, command, manager);
     if (recorded) return recorded;
 
@@ -112,8 +113,12 @@ async function findIssued(
   const debt = await deps.debtRepository.findById(data.id, manager);
   if (debt?.userId === userId) return debt;
   if (debt) throw new ConflictException('Долг с таким id уже есть');
-  if (data.transactionId && (await findRecord(manager, data.transactionId))) {
-    throw new ConflictException('Эта операция уже записана без долга');
+  for (const key of new Set([data.id, data.transactionId])) {
+    const record = key ? await findRecord(manager, key) : undefined;
+    if (!record) continue;
+    if (record.userId !== userId) throw new ConflictException('Операция с таким id уже есть');
+    const debts = await deps.linkedRecords.debtsUnder(record.id, record, userId, manager);
+    throw new RecordedOtherwise(record.id, debts);
   }
   return null;
 }
