@@ -14,6 +14,7 @@ import {
   CloseAllDebtsCommand,
   type CloseAllDebtsInput,
 } from '../commands/close-all-debts/close-all-debts.command';
+import { RecordKeysService } from '../linked-records';
 import { DEBT_REPOSITORY } from '../../domain/repositories';
 import { Debt } from '../../domain/aggregates/debt';
 import type {
@@ -49,6 +50,7 @@ describe('DebtSettlementService', () => {
         { provide: DEBT_REPOSITORY, useValue: mockRepository },
         { provide: CommandBus, useValue: mockCommandBus },
         { provide: DataSource, useValue: mockDataSource },
+        { provide: RecordKeysService, useValue: { claim: () => Promise.resolve(null) } },
       ],
     }).compile();
 

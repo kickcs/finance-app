@@ -15,7 +15,7 @@ export class GetTransactionByIdHandler implements IQueryHandler<GetTransactionBy
   ) {}
 
   async execute(query: GetTransactionByIdQuery) {
-    const transaction = await this.transactionRepository.findById(query.id);
+    const transaction = await this.transactionRepository.findById(query.id, query.manager);
 
     if (!transaction) {
       throw new NotFoundException(`Transaction with id ${query.id} not found`);
@@ -27,7 +27,7 @@ export class GetTransactionByIdHandler implements IQueryHandler<GetTransactionBy
 
     return toTransactionResponse(
       transaction,
-      await this.transactionRepository.findPaymentSibling(transaction),
+      await this.transactionRepository.findPaymentSibling(transaction, query.manager),
     );
   }
 }

@@ -6,10 +6,15 @@ import { isFiatCurrencyCode } from '../../../../shared/domain/value-objects';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
 import { isServiceCategoryId } from '../../../accounting/domain/constants/default-categories';
 import type { SplitExpenseCommand } from '../commands/split-expense/split-expense.command';
-import { assertSharesFit, sumOf, type ExpenseShares } from '../linked-records';
+import {
+  AlreadyRecordedException,
+  assertSharesFit,
+  sumOf,
+  type ExpenseShares,
+  type Recorded,
+} from '../linked-records';
 import { findRecordParts, type LedgerRecord } from '../record-locks';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 /** Расход, из которого участники должны свои доли. */
 type Expense = Pick<LedgerRecord, 'id' | 'userId' | 'accountId' | 'currency' | 'date'>;
@@ -32,9 +37,9 @@ export async function splitExpense(
   );
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId, [expense.id]);
-    const recorded = await findSplit(deps, userId, expense.id, participants.length > 0, manager);
-    if (recorded) return recorded;
+    await lockIssuance(manager, userId);
+    const recorded = await deps.recordKeys.claim([expense.id], userId, manager);
+    if (recorded) return sharesRecorded(recorded, participants.length > 0);
 
     await deps.commandBus.execute(
       new CreateTransactionCommand(
@@ -61,22 +66,15 @@ export async function splitExpense(
   });
 }
 
-/** Долги участников, если под этим id уже записан такой же расход. */
-async function findSplit(
-  deps: IssuanceDeps,
-  userId: string,
-  id: string,
-  wantsShares: boolean,
-  manager: EntityManager,
-): Promise<Debt[] | null> {
-  const record = await findUnderKey(manager, id, userId);
-  const debts = await deps.linkedRecords.debtsUnder(id, record, userId, manager);
-  if (!record && debts.length === 0) return null;
-
+/** Долги участников, если под этим id уже записан такой же расход; другая запись — 409. */
+function sharesRecorded(recorded: Recorded, wantsShares: boolean): Debt[] {
+  const { transaction, debts, settlementId } = recorded;
   const isExpense =
-    record?.type === 'expense' && debts.every((debt) => debt.sourceTransactionId !== null);
+    !settlementId &&
+    transaction?.type === 'expense' &&
+    debts.every((debt) => debt.sourceTransactionId !== null);
   if (!isExpense || (wantsShares && debts.length === 0)) {
-    throw new RecordedOtherwise(record?.id ?? null, debts);
+    throw new AlreadyRecordedException(recorded);
   }
   return debts;
 }

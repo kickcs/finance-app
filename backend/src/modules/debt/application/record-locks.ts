@@ -43,6 +43,17 @@ export function findRecordParts(
   ]);
 }
 
+/** Записи Расчёта в порядке создания. */
+export function findSettlementRecords(
+  manager: EntityManager,
+  settlementId: string,
+): Promise<LedgerRecord[]> {
+  return manager.query<LedgerRecord[]>(
+    `${RECORD_SQL} WHERE settlement_id = $1 ORDER BY created_at, id`,
+    [settlementId],
+  );
+}
+
 /** Части расхода, из которого выделен Долг: участники бывают на любой из них. */
 export async function expensePartsOf(
   manager: EntityManager,

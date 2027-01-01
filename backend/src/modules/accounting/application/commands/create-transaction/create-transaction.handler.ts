@@ -1,12 +1,8 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Inject, BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { CreateTransactionCommand, type CreateTransactionData } from './create-transaction.command';
 import { Transaction } from '../../../domain/aggregates/transaction';
-import {
-  ITransactionRepository,
-  TRANSACTION_REPOSITORY,
-} from '../../../domain/repositories/transaction.repository.interface';
 import { runInTransaction } from '../../../../../shared/infrastructure/run-in-transaction';
 import { PostingService } from '../../posting';
 import { toTransactionResponse } from '../../helpers/to-transaction-response';
@@ -17,23 +13,16 @@ import {
 } from '../../../domain/constants/default-categories';
 import {
   AlreadyRecordedException,
-  LinkedRecordsService,
-  lockRecordKeys,
+  plainTransactionOf,
+  RecordKeysService,
 } from '../../../../debt/application/linked-records';
 import { isFiatCurrencyCode } from '../../../../../shared/domain/value-objects';
-
-interface WrittenRecords {
-  transaction: Transaction;
-  paymentSibling: Transaction | null;
-}
 
 @CommandHandler(CreateTransactionCommand)
 export class CreateTransactionHandler implements ICommandHandler<CreateTransactionCommand> {
   constructor(
-    @Inject(TRANSACTION_REPOSITORY)
-    private readonly transactionRepository: ITransactionRepository,
     private readonly posting: PostingService,
-    private readonly linkedRecords: LinkedRecordsService,
+    private readonly recordKeys: RecordKeysService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -111,24 +100,19 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       }
     }
 
-    const { transaction, paymentSibling } = await runInTransaction(
-      this.dataSource,
-      manager,
-      (inner) => this.write(data, inner),
-    );
-    return toTransactionResponse(transaction, paymentSibling);
+    return runInTransaction(this.dataSource, manager, (inner) => this.write(data, inner));
   }
 
-  private async write(
-    data: CreateTransactionData,
-    manager: EntityManager,
-  ): Promise<WrittenRecords> {
+  private async write(data: CreateTransactionData, manager: EntityManager) {
     const { id, userId, type, secondPart } = data;
     if (id) {
       // Повтор с тем же id ждёт здесь первую запись и находит её, а не пишет вторую.
-      await lockRecordKeys(manager, [id]);
-      const recorded = await this.findRecorded(id, userId, manager);
-      if (recorded) return recorded;
+      const recorded = await this.recordKeys.claim([id], userId, manager);
+      if (recorded) {
+        const transaction = plainTransactionOf(recorded);
+        if (!transaction) throw new AlreadyRecordedException(recorded);
+        return transaction;
+      }
     }
 
     const transaction =
@@ -148,28 +132,7 @@ export class CreateTransactionHandler implements ICommandHandler<CreateTransacti
       if (record) posting.add(record);
     }
     await posting.commit();
-    return { transaction, paymentSibling };
-  }
-
-  private async findRecorded(
-    id: string,
-    userId: string,
-    manager: EntityManager,
-  ): Promise<WrittenRecords | null> {
-    const transaction = await this.transactionRepository.findById(id, manager);
-    if (transaction && transaction.userId !== userId) {
-      throw new ConflictException('Transaction id is already taken');
-    }
-    const paymentSibling =
-      transaction && (await this.transactionRepository.findPaymentSibling(transaction, manager));
-    const debts = await this.linkedRecords.debtsUnder(id, transaction, userId, manager);
-    if (debts.length > 0) {
-      throw new AlreadyRecordedException(
-        transaction && toTransactionResponse(transaction, paymentSibling),
-        debts,
-      );
-    }
-    return transaction && { transaction, paymentSibling };
+    return toTransactionResponse(transaction, paymentSibling);
   }
 }
 

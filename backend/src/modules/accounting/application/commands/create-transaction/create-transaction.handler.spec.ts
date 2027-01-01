@@ -1,5 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { CreateTransactionHandler } from './create-transaction.handler';
 import { CreateTransactionCommand } from './create-transaction.command';
@@ -11,7 +11,11 @@ import {
   Transaction as TransactionAggregate,
   type Transaction,
 } from '../../../domain/aggregates/transaction';
-import { LinkedRecordsService } from '../../../../debt/application/linked-records';
+import {
+  AlreadyRecordedException,
+  RecordKeysService,
+} from '../../../../debt/application/linked-records';
+import { toTransactionResponse } from '../../helpers/to-transaction-response';
 import { UsdValuationService } from '../../../../crypto/application/services/usd-valuation.service';
 import { EXCHANGE_RATE_CACHE } from '../../../../exchange/application/services/exchange-rate-cache.service';
 
@@ -20,12 +24,12 @@ describe('CreateTransactionHandler', () => {
 
   const save = jest.fn((record: Transaction) => Promise.resolve(record));
   const mockTransactionRepository = {
-    findById: jest.fn(),
-    findPaymentSibling: jest.fn(),
     save,
     saveMany: (records: Transaction[]) => Promise.all(records.map((record) => save(record))),
     deleteMany: jest.fn(),
   };
+
+  const mockRecordKeys = { claim: jest.fn() };
 
   const mockAccountRepository = {
     lockForUpdate: jest.fn(),
@@ -57,7 +61,7 @@ describe('CreateTransactionHandler', () => {
         { provide: EXCHANGE_RATE_CACHE, useValue: { resolve: () => null } },
         { provide: TRANSACTION_REPOSITORY, useValue: mockTransactionRepository },
         { provide: ACCOUNT_REPOSITORY, useValue: mockAccountRepository },
-        { provide: LinkedRecordsService, useValue: { debtsUnder: () => Promise.resolve([]) } },
+        { provide: RecordKeysService, useValue: mockRecordKeys },
         { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
@@ -407,9 +411,9 @@ describe('CreateTransactionHandler', () => {
 
   describe('client-supplied id', () => {
     const TX_ID = '3f0c1c1e-7a55-4d7e-9d57-0f6b0a7f2a10';
-    const expenseWithId = (userId = 'user-1') =>
+    const expenseWithId = () =>
       new CreateTransactionCommand({
-        userId,
+        userId: 'user-1',
         accountId: 'acc-1',
         categoryId: 'cat-food',
         amount: 50,
@@ -419,13 +423,18 @@ describe('CreateTransactionHandler', () => {
         description: 'Lunch',
         id: TX_ID,
       });
-    const recorded = (userId: string) =>
-      TransactionAggregate.createExpense(TX_ID, userId, 'acc-1', 'cat-food', 50, 'USD', now);
+    const recorded = (categoryId: string, settlementId: string | null = null) => ({
+      transaction: toTransactionResponse(
+        TransactionAggregate.createExpense(TX_ID, 'user-1', 'acc-1', categoryId, 50, 'USD', now),
+      ),
+      debts: [],
+      settlementId,
+    });
 
     it('records the transaction under the given id', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-      mockTransactionRepository.findById.mockResolvedValue(null);
+      mockRecordKeys.claim.mockResolvedValue(null);
 
       const result = await handler.execute(expenseWithId());
 
@@ -436,8 +445,7 @@ describe('CreateTransactionHandler', () => {
     it('returns the recorded transaction on a repeat without debiting again', async () => {
       const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 950 }]);
       mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-      mockTransactionRepository.findById.mockResolvedValue(recorded('user-1'));
-      mockTransactionRepository.findPaymentSibling.mockResolvedValue(null);
+      mockRecordKeys.claim.mockResolvedValue(recorded('cat-food'));
 
       const result = await handler.execute(expenseWithId());
 
@@ -447,14 +455,15 @@ describe('CreateTransactionHandler', () => {
       expect(mockAccountRepository.save).not.toHaveBeenCalled();
     });
 
-    it("rejects an id that belongs to another user's transaction", async () => {
-      const account = createMockAccount('acc-1', 'user-1', [{ currency: 'USD', balance: 1000 }]);
-      mockAccountRepository.findByIdForUpdate.mockResolvedValue(account);
-      mockTransactionRepository.findById.mockResolvedValue(recorded('user-2'));
+    it.each([['a settlement', recorded('debt_return_to_me', TX_ID)]])(
+      'refuses an id already taken by %s',
+      async (_, taken) => {
+        mockRecordKeys.claim.mockResolvedValue(taken);
 
-      await expect(handler.execute(expenseWithId())).rejects.toThrow(ConflictException);
-      expect(mockTransactionRepository.save).not.toHaveBeenCalled();
-    });
+        await expect(handler.execute(expenseWithId())).rejects.toThrow(AlreadyRecordedException);
+        expect(mockTransactionRepository.save).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('debt-related transactions', () => {

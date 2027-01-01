@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { Debt } from '../../domain/aggregates/debt';
 import { defaultDebtName } from '../../domain/debt-name';
@@ -12,8 +12,8 @@ import type { CreateDebtCommand } from '../commands/create-debt/create-debt.comm
 import type { IssueDebtCommand } from '../commands/issue-debt/issue-debt.command';
 import { chargeFee } from './debt-fee';
 import { issueRecordOf } from './issue-record';
+import { AlreadyRecordedException } from '../linked-records';
 import { lockIssuance, type IssuanceDeps } from './issuance-deps';
-import { findUnderKey, RecordedOtherwise } from './recorded-otherwise';
 
 function assertFiat(currency: string): void {
   // Расчёты по долгу не должны зависеть от курса.
@@ -34,9 +34,13 @@ export async function issueDebt(deps: IssuanceDeps, command: IssueDebtCommand): 
   }
 
   return deps.dataSource.transaction(async (manager) => {
-    await lockIssuance(manager, userId, [data.id, data.transactionId]);
-    const recorded = await findIssued(deps, command, manager);
-    if (recorded) return recorded;
+    await lockIssuance(manager, userId);
+    const recorded = await deps.recordKeys.claim([data.id, data.transactionId], userId, manager);
+    if (recorded) {
+      const issued = recorded.debts.find((debt) => debt.id === data.id);
+      if (!issued) throw new AlreadyRecordedException(recorded);
+      return issued;
+    }
 
     const debt = Debt.create({
       id: data.id,
@@ -101,23 +105,6 @@ export async function assertOwnRecords(
   if (rows.length < ids.length) {
     throw new NotFoundException('Операция, к которой привязан долг, не найдена');
   }
-}
-
-async function findIssued(
-  deps: IssuanceDeps,
-  { userId, data }: IssueDebtCommand,
-  manager: EntityManager,
-): Promise<Debt | null> {
-  const debt = await deps.debtRepository.findById(data.id, manager);
-  if (debt?.userId === userId) return debt;
-  if (debt) throw new ConflictException('Долг с таким id уже есть');
-  for (const key of new Set([data.id, data.transactionId])) {
-    const record = key ? await findUnderKey(manager, key, userId) : null;
-    if (!record) continue;
-    const debts = await deps.linkedRecords.debtsUnder(record.id, record, userId, manager);
-    throw new RecordedOtherwise(record.id, debts);
-  }
-  return null;
 }
 
 async function writeIssueRecord(

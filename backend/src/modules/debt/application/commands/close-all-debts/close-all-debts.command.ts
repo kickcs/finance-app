@@ -1,6 +1,8 @@
 import type { WorkOff } from '../../settlement';
 
 export interface CloseAllDebtsInput {
+  /** Ключ повтора: становится id Расчёта. */
+  id?: string;
   debtIds: string[];
   /** Счёт, на который идут платежи (и переплата). */
   accountId: string;

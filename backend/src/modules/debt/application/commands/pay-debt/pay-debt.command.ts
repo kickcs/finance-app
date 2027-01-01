@@ -19,5 +19,7 @@ export class PayDebtCommand {
      * одной информационной отметкой.
      */
     public readonly workCategoryId?: string,
+    /** Ключ повтора: становится id Расчёта. */
+    public readonly id?: string,
   ) {}
 }

@@ -1,9 +1,9 @@
 import { randomUUID } from 'crypto';
-import type { CommandBus } from '@nestjs/cqrs';
 import type { EntityManager } from 'typeorm';
 import type { Debt } from '../../domain/aggregates/debt';
-import type { IDebtRepository } from '../../domain/repositories';
 import { CreateTransactionCommand } from '../../../accounting/application/commands/create-transaction/create-transaction.command';
+import { AlreadyRecordedException } from '../linked-records';
+import type { WriterDeps } from './settlement-deps';
 
 export interface SettlementRecordInput {
   accountId: string;
@@ -23,18 +23,31 @@ export interface SettlementRecordInput {
  * одного платежа или зачёта идут через один писатель и одну транзакцию БД.
  */
 export class SettlementWriter {
-  readonly settlementId: string = randomUUID();
-
-  constructor(
-    private readonly commandBus: CommandBus,
-    private readonly debtRepository: IDebtRepository,
+  private constructor(
+    private readonly deps: WriterDeps,
     readonly manager: EntityManager,
     readonly userId: string,
+    readonly settlementId: string,
   ) {}
+
+  /**
+   * Открывать до замков на долги: `key` запирается первым. Занятый ключ — 409 с записанным, в том
+   * числе своим же Расчётом: повтор ничего не пишет.
+   */
+  static async open(
+    deps: WriterDeps,
+    manager: EntityManager,
+    userId: string,
+    key?: string,
+  ): Promise<SettlementWriter> {
+    const recorded = await deps.recordKeys.claim([key], userId, manager);
+    if (recorded) throw new AlreadyRecordedException(recorded);
+    return new SettlementWriter(deps, manager, userId, key ?? randomUUID());
+  }
 
   /** Создаёт запись расчёта и возвращает её id. */
   async record(input: SettlementRecordInput): Promise<string> {
-    const created = await this.commandBus.execute<CreateTransactionCommand, { id: string }>(
+    const created = await this.deps.commandBus.execute<CreateTransactionCommand, { id: string }>(
       new CreateTransactionCommand(
         {
           ...input,
@@ -50,6 +63,6 @@ export class SettlementWriter {
 
   /** Сохраняет долг в той же транзакции, что и записи расчёта. */
   async saveDebt(debt: Debt): Promise<void> {
-    await this.debtRepository.save(debt, this.manager);
+    await this.deps.debtRepository.save(debt, this.manager);
   }
 }

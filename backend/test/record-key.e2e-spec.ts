@@ -1,3 +1,4 @@
+import { ThrottlerStorage, type ThrottlerStorageService } from '@nestjs/throttler';
 import { randomUUID } from 'crypto';
 import {
   setupHistoryTestContext,
@@ -16,7 +17,11 @@ const START = 1_000_000;
 interface RefusedBody {
   code?: string;
   message: string;
-  recorded?: { transaction: { id: string; type: string } | null; debts: DebtResponseDto[] };
+  recorded?: {
+    transaction: { id: string; type: string; settlementId: string | null } | null;
+    debts: DebtResponseDto[];
+    settlementId: string | null;
+  };
 }
 
 /** Ответ потерялся, вид записи сменили, ключ остался прежним: второй записи быть не должно. */
@@ -33,6 +38,8 @@ describe('Один ключ на все виды записи', () => {
 
   beforeEach(async () => {
     const { userId } = ctx;
+    // Видов записи много, и за минуту файл делает больше запросов, чем разрешено одному клиенту.
+    ctx.app.get<ThrottlerStorageService>(ThrottlerStorage).storage.clear();
     await ctx.dataSource.getRepository(TransactionOrmEntity).delete({ userId });
     await ctx.dataSource.getRepository(DebtOrmEntity).delete({ userId });
     await ctx.dataSource.query(
@@ -89,11 +96,61 @@ describe('Один ключ на все виды записи', () => {
   };
   type Kind = keyof typeof kinds;
 
+  /** Встречные долги нового человека: 1000 должны вам, 400 должны вы. */
+  const seedDebts = async () => {
+    const personName = `Борис ${randomUUID()}`;
+    const [given, taken] = [randomUUID(), randomUUID()];
+    for (const [id, debtType, amount] of [
+      [given, 'given', 1000],
+      [taken, 'taken', 400],
+    ] as const) {
+      const res = await ctx.post('/debts/issue', {
+        id,
+        transactionId: null,
+        debtType,
+        personName,
+        amount,
+        currency: 'UZS',
+        date: DATE,
+      });
+      expect(res.status).toBe(201);
+    }
+    return { personName, given, taken };
+  };
+  type Debts = Awaited<ReturnType<typeof seedDebts>>;
+
+  const pay = (debts: Debts, id: string | undefined, over: object = {}) =>
+    ctx.post(`/debts/${debts.given}/payments`, {
+      id,
+      amount: 300,
+      accountId: ctx.accountId,
+      date: DATE,
+      ...over,
+    });
+  const closeAll = ({ given, taken }: Debts, id: string | undefined, over: object = {}) =>
+    ctx.post('/debts/close-all', {
+      id,
+      debtIds: [given, taken],
+      accountId: ctx.accountId,
+      date: DATE,
+      ...over,
+    });
+  const offset = ({ personName }: Debts, id: string | undefined) =>
+    ctx.post('/debts/offset', { id, personName, currency: 'UZS' });
+
+  const settlements = { платёж: pay, '«Вернул всё»': closeAll, зачёт: offset };
+  type SettlementKind = keyof typeof settlements;
+  const settlementKinds = Object.keys(settlements) as SettlementKind[];
+  const plainKinds = Object.keys(kinds) as Kind[];
+  const pairsOf = <A, B>(first: readonly A[], second: readonly B[]): [A, B][] =>
+    first.flatMap((a) => second.map((b): [A, B] => [a, b]));
+
   const snapshot = async () => {
     const where = { userId: ctx.userId };
     return {
       records: await ctx.dataSource.getRepository(TransactionOrmEntity).count({ where }),
       debts: await ctx.dataSource.getRepository(DebtOrmEntity).count({ where }),
+      remaining: await ctx.dataSource.getRepository(DebtOrmEntity).sum('remainingAmount', where),
       balance: await readBalance(ctx, ctx.accountId, 'UZS'),
       second: await readBalance(ctx, ctx.secondAccountId, 'UZS'),
     };
@@ -134,6 +191,7 @@ describe('Один ключ на все виды записи', () => {
     expect(message).toBe('Эта запись уже сделана в другом виде');
     expect(recorded?.transaction?.id ?? null).toBe(was === 'Долг без операции' ? null : key);
     expect(recorded?.debts.map((debt) => debt.personName)).toEqual(Array(debts).fill('Аня'));
+    expect(recorded?.settlementId).toBeNull();
     expect(await snapshot()).toEqual(before);
   });
 
@@ -170,6 +228,156 @@ describe('Один ключ на все виды записи', () => {
 
       expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
     }
+  });
+
+  describe('Расчёт', () => {
+    it.each(pairsOf(settlementKinds, plainKinds))(
+      'записан %s, повтор — %s: 409 с Расчётом',
+      async (was, next) => {
+        const [debts, key] = [await seedDebts(), randomUUID()];
+        expect((await settlements[was](debts, key)).status).toBe(201);
+        const before = await snapshot();
+
+        const res = await kinds[next](key);
+
+        expect(res.status).toBe(409);
+        const { code, recorded } = res.body as RefusedBody;
+        expect(code).toBe('ALREADY_RECORDED');
+        expect(recorded?.settlementId).toBe(key);
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it.each(pairsOf(plainKinds, settlementKinds))(
+      'записан %s, повтор — %s: 409 с записанным',
+      async (was, next) => {
+        const [debts, key] = [await seedDebts(), randomUUID()];
+        expect((await kinds[was](key)).status).toBe(201);
+        const before = await snapshot();
+
+        const res = await settlements[next](debts, key);
+
+        expect(res.status).toBe(409);
+        const { code, recorded } = res.body as RefusedBody;
+        expect(code).toBe('ALREADY_RECORDED');
+        expect(recorded?.transaction?.id ?? null).toBe(was === 'Долг без операции' ? null : key);
+        expect(recorded?.settlementId).toBeNull();
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it.each(pairsOf(settlementKinds, settlementKinds))(
+      'записан %s, повтор — %s: 409, второго Расчёта нет',
+      async (was, next) => {
+        const [debts, key] = [await seedDebts(), randomUUID()];
+        expect((await settlements[was](debts, key)).status).toBe(201);
+        const before = await snapshot();
+
+        const res = await settlements[next](debts, key);
+
+        expect(res.status).toBe(409);
+        expect((res.body as RefusedBody).recorded?.settlementId).toBe(key);
+        expect(await snapshot()).toEqual(before);
+      },
+    );
+
+    it.each(pairsOf(settlementKinds, [...plainKinds, ...settlementKinds]))(
+      '%s и %s одновременно: записано что-то одно',
+      async (first, second) => {
+        for (let round = 0; round < 3; round++) {
+          const [debts, key] = [await seedDebts(), randomUUID()];
+          const both = await Promise.all([
+            settlements[first](debts, key),
+            second in kinds
+              ? kinds[second as Kind](key)
+              : settlements[second as SettlementKind](debts, key),
+          ]);
+
+          expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+          const refused = both.find((res) => res.status === 409)?.body as RefusedBody;
+          expect(refused.code).toBe('ALREADY_RECORDED');
+        }
+      },
+    );
+
+    it('ответ несёт главную запись и Долги в нынешнем состоянии', async () => {
+      const [debts, key] = [await seedDebts(), randomUUID()];
+      const paid = await closeAll(debts, key, {
+        paymentAmount: 650,
+        excessCategoryId: 'other_income',
+      });
+      const { paymentTransactionIds } = paid.body as { paymentTransactionIds: string[] };
+
+      const { recorded } = (await kinds['доход'](key)).body as RefusedBody;
+
+      expect(recorded?.transaction).toMatchObject({
+        id: paymentTransactionIds[0],
+        amount: 600,
+        settlementId: key,
+      });
+      expect(new Set(recorded?.debts.map((debt) => debt.id))).toEqual(
+        new Set([debts.given, debts.taken]),
+      );
+      expect(recorded?.debts.every((debt) => debt.isClosed)).toBe(true);
+    });
+
+    it.each([
+      ['зачёт', (debts: Debts, key: string) => offset(debts, key)],
+      ['прощение', (debts, key) => pay(debts, key, { amount: 0, forgiveRemainder: true })],
+      ['отработка', (debts, key) => pay(debts, key, { settleWithWork: true })],
+    ] as [string, (debts: Debts, key: string) => ReturnType<typeof pay>][])(
+      '%s без движения денег: записанной операции в ответе нет',
+      async (_, settle) => {
+        const [debts, key] = [await seedDebts(), randomUUID()];
+        expect((await settle(debts, key)).status).toBe(201);
+
+        const { recorded } = (await settle(debts, key)).body as RefusedBody;
+
+        expect(recorded).toMatchObject({ transaction: null, settlementId: key });
+        expect(recorded?.debts.map((debt) => debt.id)).toContain(debts.given);
+      },
+    );
+
+    it('отменённый Расчёт освобождает ключ', async () => {
+      const [debts, key] = [await seedDebts(), randomUUID()];
+      const before = await snapshot();
+      await closeAll(debts, key);
+      const paid = await snapshot();
+
+      expect((await ctx.post(`/debts/settlements/${key}/reverse`, {})).status).toBe(204);
+      expect(await snapshot()).toEqual(before);
+
+      expect((await closeAll(debts, key)).status).toBe(201);
+      expect(await snapshot()).toEqual(paid);
+    });
+
+    it('без ключа два платежа — это два платежа', async () => {
+      const debts = await seedDebts();
+
+      const both = [await pay(debts, undefined), await pay(debts, undefined)];
+
+      expect(both.map((res) => res.status)).toEqual([201, 201]);
+      expect(await readBalance(ctx, ctx.accountId, 'UZS')).toBe(START + 600);
+    });
+
+    it('чужой Расчёт под этим ключом не раскрывается', async () => {
+      const { userId } = await createOtherUser(ctx);
+      const [debts, key] = [await seedDebts(), randomUUID()];
+      await pay(debts, key);
+      await ctx.dataSource
+        .getRepository(TransactionOrmEntity)
+        .update({ settlementId: key }, { userId });
+
+      const answers = [
+        ...(await Promise.all(plainKinds.map((kind) => kinds[kind](key)))),
+        ...(await Promise.all(settlementKinds.map((kind) => settlements[kind](debts, key)))),
+      ];
+
+      for (const res of answers) {
+        expect(res.status).toBe(409);
+        expect(res.body).not.toHaveProperty('recorded');
+      }
+    });
   });
 
   it('прежний клиент привязывает операцию к Долгу сам: повтор отвечает записанным', async () => {

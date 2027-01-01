@@ -82,7 +82,9 @@ export class DebtsController {
   // Объявлен до `:id`, иначе Nest примет "offset" за идентификатор долга.
   @Post('offset')
   async offset(@CurrentUser('sub') userId: string, @Body() dto: OffsetDebtsDto): Promise<unknown> {
-    return this.commandBus.execute(new OffsetDebtsCommand(userId, dto.personName, dto.currency));
+    return this.commandBus.execute(
+      new OffsetDebtsCommand(userId, dto.personName, dto.currency, dto.id),
+    );
   }
 
   // Оба объявлены до `:id`, иначе Nest примет "close-all" за идентификатор долга.
@@ -93,6 +95,7 @@ export class DebtsController {
   ): Promise<unknown> {
     return this.commandBus.execute(
       new CloseAllDebtsCommand(userId, {
+        id: dto.id,
         debtIds: dto.debtIds,
         accountId: dto.accountId,
         date: dto.date ? new Date(dto.date) : new Date(),
@@ -270,6 +273,7 @@ export class DebtsController {
         dto.settleWithWork ?? false,
         dto.workNote,
         dto.workCategoryId,
+        dto.id,
       ),
     );
   }
