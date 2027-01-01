@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import type { QueryClient } from '@tanstack/vue-query';
 import {
   bodyText,
+  clearLocalStorage,
   createTestQueryClient,
   createTestRouter,
   mockUser,
@@ -127,7 +128,7 @@ afterEach(async () => {
   wrapper = null;
   document.body.innerHTML = '';
   await flushPromises();
-  localStorage.clear();
+  clearLocalStorage();
 });
 
 describe('ImportInboxPage: группы', () => {
@@ -658,6 +659,23 @@ describe('ImportInboxPage: вопросы', () => {
       expect(warnings()[0].title).toBe('Уже записано');
       expect(warnings()[0].description.replace(/\s/g, ' ')).toContain('500 000');
       expect(warnings()[0].description).toContain('Иван');
+    });
+
+    it('импорт не подтвердился, страницу перезагрузили: расход второй раз не пишется', async () => {
+      const calls = serveImports({ inbox: [inboxItem('imp-1')], failConfirm: 1 });
+      const ledger = createDebtLedger();
+      server.use(...ledger.handlers);
+      await renderPage();
+      await recordAll().trigger('click');
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(1));
+      await flushPromises();
+      page().unmount();
+      await renderPage();
+      await recordAll().trigger('click');
+
+      await vi.waitFor(() => expect(calls.confirms).toHaveLength(2));
+      expect(ledger.expenses.size).toBe(1);
+      expect(calls.confirms[1].body).toEqual(calls.confirms[0].body);
     });
 
     it('страницу перезагрузили: повтор узнаёт записанный расход', async () => {

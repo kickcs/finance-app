@@ -1,6 +1,6 @@
-import { toRef, toValue, type MaybeRefOrGetter } from 'vue';
+import { toValue, type MaybeRefOrGetter } from 'vue';
 import { useIssueDebt, useRecordEntry, type RecordedEntry } from '@/entities/debt';
-import type { ImportedTransaction } from '@/entities/imported-transaction';
+import { importRecordKey, type ImportedTransaction } from '@/entities/imported-transaction';
 import { useSubmitTransaction } from '@/features/add-transaction/model/useSubmitTransaction';
 import { useSplitRecorder } from '@/features/split-expense/model/useSplitRecorder';
 import { useCloseAllDebts } from '@/features/pay-debt/model/useCloseAllDebts';
@@ -107,7 +107,7 @@ export function useImportRecorder(options: {
           description: formData.description || null,
           moves_money: true,
         },
-        toRef(draft, 'recordKey'),
+        importRecordKey(draft.item.id),
       );
       logRecorded(draft, recorded);
       return null;
@@ -123,7 +123,7 @@ export function useImportRecorder(options: {
     quiet: boolean,
   ): Promise<string | null> {
     const { formData, split } = draft;
-    const key = toRef(draft, 'recordKey');
+    const key = importRecordKey(draft.item.id);
     try {
       const isSplit = formData.type === 'expense' && split.shares.length > 0;
       const recorded = isSplit
@@ -179,7 +179,7 @@ export function useImportRecorder(options: {
   /** Проводит импорт как возврат долга одного человека. */
   function repay(draft: ImportDraft, group: RepaymentGroup): Promise<RecordOutcome> {
     return run(draft, async (userId) => {
-      const earlier = draft.record ? null : await findRecorded(toRef(draft, 'recordKey'));
+      const earlier = draft.record ? null : await findRecorded(importRecordKey(draft.item.id));
       if (earlier) {
         logRecorded(draft, earlier);
         return confirm(draft);

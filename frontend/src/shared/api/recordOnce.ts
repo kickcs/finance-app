@@ -15,7 +15,10 @@ export interface RecordAttempt {
  * `null` — незаконченной записи нет. Живёт столько же, сколько форма или черновик: повтор с тем же
  * id сервер узнаёт и второй раз не пишет.
  */
-export type RecordKey = Ref<RecordAttempt | null>;
+export type RecordKey = Ref<RecordAttempt | null> & {
+  /** Забывает ключ не запись, а то, что идёт за ней: у импорта — его подтверждение. */
+  isKeptAfterRecord?: boolean;
+};
 
 /** `isRepeat` — прошлая попытка могла дойти, и в ответе бывает записанное ею, а не этим запросом. */
 export async function recordOnce<T>(
@@ -34,7 +37,7 @@ export async function recordOnce<T>(
   key.value = attempt;
   try {
     const recorded = await send(attempt.id);
-    key.value = null;
+    if (!key.isKeptAfterRecord) key.value = null;
     return { recorded, isRepeat: earlier !== null, attempt };
   } catch (e) {
     // Отказ повтору не говорит, записалась ли первая попытка.

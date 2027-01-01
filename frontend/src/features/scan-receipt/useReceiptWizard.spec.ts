@@ -4,7 +4,6 @@ import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders } from '@/test/test-utils';
 import { server } from '@/test/mocks/server';
-import { importRecordKey } from '@/entities/imported-transaction';
 import { createDebtLedger } from '@/test/mocks/debtLedger';
 import { useToast } from '@/shared/lib/composables/useToast';
 import { operationDay } from '@/shared/lib/date';
@@ -949,14 +948,12 @@ describe('useSubmitStep via useReceiptWizard — handleSubmit', () => {
     ledger.dropNext('after');
     await wizard.handleSubmit();
     const [expense] = [...ledger.expenses.values()];
-    expect(importRecordKey('imp-1').value?.id).toBe(expense.id);
 
     const { wizard: rescanned } = await readyWizard(ledger, 'imp-1');
     await rescanned.handleSubmit();
 
     expect(ledger.expenses.size).toBe(1);
     expect(confirms).toEqual([expect.objectContaining({ transactionId: expense.id })]);
-    expect(importRecordKey('imp-1').value).toBeNull();
   });
 
   it('другой чек после сбоя пишется отдельно от прежнего', async () => {

@@ -1,4 +1,5 @@
 import { http } from '@/shared/api/http';
+import { importRecordKey } from '../model/importRecordKey';
 import type {
   ImportedTransaction,
   TelegramCard,
@@ -57,11 +58,18 @@ export const importedTransactionsApi = {
     id: string,
     payload: { transactionId: string; accountId: string; toAccountId?: string },
   ): Promise<{ success: boolean; counterpartId: string | null }> {
-    return http.post(`/telegram-import/inbox/${id}/confirm`, payload);
+    const result = await http.post<{ success: boolean; counterpartId: string | null }>(
+      `/telegram-import/inbox/${id}/confirm`,
+      payload,
+    );
+    importRecordKey(id).value = null;
+    return result;
   },
 
   async dismiss(id: string): Promise<{ success: boolean }> {
-    return http.post(`/telegram-import/inbox/${id}/dismiss`);
+    const result = await http.post<{ success: boolean }>(`/telegram-import/inbox/${id}/dismiss`);
+    importRecordKey(id).value = null;
+    return result;
   },
 
   async getLinkStatus(): Promise<TelegramLinkStatus> {

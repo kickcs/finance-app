@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import {
+  clearLocalStorage,
   createTestQueryClient,
   createTestRouter,
   mockUser,
@@ -119,7 +120,7 @@ afterEach(async () => {
   wrapper = null;
   document.body.innerHTML = '';
   await flushPromises();
-  localStorage.clear();
+  clearLocalStorage();
 });
 
 describe('ImportConfirmPage: остаток после записи', () => {

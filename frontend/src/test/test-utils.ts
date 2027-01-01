@@ -25,6 +25,12 @@ export function createTestQueryClient() {
   });
 }
 
+/** Одного `localStorage.clear()` мало: уже созданные `useLocalStorage` держат прежнее значение. */
+export function clearLocalStorage() {
+  localStorage.clear();
+  window.dispatchEvent(new StorageEvent('storage', { key: null, storageArea: localStorage }));
+}
+
 interface RenderOptions extends ComponentMountingOptions<any> {
   router?: ReturnType<typeof createTestRouter>;
   queryClient?: QueryClient;
