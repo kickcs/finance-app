@@ -39,9 +39,8 @@ export class PostingService {
 }
 
 /**
- * Проводка: обработчик говорит, какие операции появились, изменились и ушли, а остатки, замки
- * счетов и снимок USD выводит `commit`. Правленые и удаляемые операции уже должны быть под замком:
- * порядок замков — долги, операции, счета.
+ * Проводка (см. GLOSSARY): остатки, замки счетов и снимок USD выводит `commit`. Правленые и
+ * удаляемые операции запирают до неё: порядок замков — долги, операции, счета.
  */
 export class Posting {
   private readonly ledger = new BalanceLedger();
@@ -50,7 +49,7 @@ export class Posting {
   /** Счета, по которым идут деньги. */
   private readonly moved = new Set<string>();
   /** Счета, которые операция назвала заново: чужой не пройдёт, даже если деньги по нему не идут. */
-  private readonly named = new Set<string>();
+  private readonly mustBeOwned = new Set<string>();
   private readonly opened = new Set<string>();
   private readonly locked = new Set<string>();
   /** Каждый счёт в одном экземпляре: второе сохранение затёрло бы первое. */
@@ -88,7 +87,7 @@ export class Posting {
 
   add(record: Transaction): void {
     this.move([], effectsOf(record));
-    this.name(accountsOf(record));
+    this.requireOwned(accountsOf(record));
     this.written.add(record);
   }
 
@@ -98,7 +97,7 @@ export class Posting {
     const accountsBefore = accountsOf(record);
     change();
     this.move(effectsBefore, effectsOf(record));
-    this.name(accountsOf(record).filter((id) => !accountsBefore.includes(id)));
+    this.requireOwned(accountsOf(record).filter((id) => !accountsBefore.includes(id)));
     this.written.add(record);
   }
 
@@ -116,7 +115,7 @@ export class Posting {
   async commit(): Promise<void> {
     await this.lock([...this.moved]);
     for (const id of this.moved) await this.load(id);
-    for (const id of this.named) {
+    for (const id of this.mustBeOwned) {
       if (this.accounts.has(id)) continue;
       await assertAccountOwnership(this.accountRepository, id, this.userId, this.manager);
     }
@@ -146,8 +145,8 @@ export class Posting {
     for (const effect of [...before, ...after]) this.moved.add(effect.accountId);
   }
 
-  private name(accountIds: string[]): void {
-    for (const id of accountIds) this.named.add(id);
+  private requireOwned(accountIds: string[]): void {
+    for (const id of accountIds) this.mustBeOwned.add(id);
   }
 
   /** Свой счёт; несуществующий — 404, чужой — 403. */
